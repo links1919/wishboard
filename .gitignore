@@ -1,0 +1,17 @@
+# Dependencies and local configuration
+node_modules/
+.env
+.env.*
+!.env.example
+*.local
+*.log
+
+# Generated outputs and temporary files
+out/
+dist/
+coverage/
+.cache/
+tmp/
+
+# Third-party reference checkouts (keep outside this repository)
+refs/
