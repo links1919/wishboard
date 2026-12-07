@@ -25,3 +25,5 @@
 - [EasyEDA CLI Skill](https://github.com/easyeda/easyeda-cli-skill)
 - [EasyEDA eprj3 Skill](https://github.com/easyeda/easyeda-eprj3-skill)
 - [easyeda-agent](https://github.com/zhoushoujianwork/easyeda-agent)（设计思路参考；未复制其代码）
+
+致谢：布局子 Skill（`skills/wishboard-layout/`）中的部分 PCB 布局知识改写自 easyeda-agent（MIT 许可，Copyright (c) 2026 zhoushoujianwork and contributors），感谢原作者；许可全文见 [NOTICE](NOTICE)，逐条来源见 [sources.md](skills/wishboard-layout/references/sources.md)。
