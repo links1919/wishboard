@@ -1,0 +1,538 @@
+{
+  "version": "2.0.0",
+  "projectId": "d8853731101430d0712b36ef54522afe03ee6131311aa90cb6a45ed339711ee8",
+  "parts": [
+    {
+      "ref": "C1",
+      "name": "={Value}",
+      "device": "CL21A106KAYNNNE_C15850",
+      "footprint": "C0805",
+      "pins": {
+        "1": "VBUS",
+        "2": ""
+      }
+    },
+    {
+      "ref": "C2",
+      "name": "={Value}",
+      "device": "CL21A106KAYNNNE_C15850",
+      "footprint": "C0805",
+      "pins": {
+        "1": "$1N87",
+        "2": "$1N91"
+      }
+    },
+    {
+      "ref": "C3",
+      "name": "CC0603KRX7R9BB104",
+      "device": "CC0603KRX7R9BB104",
+      "footprint": "C0603",
+      "pins": {
+        "1": "DW_VCC",
+        "2": "BAT_N"
+      }
+    },
+    {
+      "ref": "C4",
+      "name": "={Value}",
+      "device": "CL21A106KAYNNNE_C15850",
+      "footprint": "C0805",
+      "pins": {
+        "1": "$1N105",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "C5",
+      "name": "CC0603KRX7R9BB104",
+      "device": "CC0603KRX7R9BB104",
+      "footprint": "C0603",
+      "pins": {
+        "1": "VSYS",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "C6",
+      "name": "={Value}",
+      "device": "CL21A106KAYNNNE_C15850",
+      "footprint": "C0805",
+      "pins": {
+        "1": "$1N111",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "C7",
+      "name": "0603B103K500NT",
+      "device": "0603B103K500NT",
+      "footprint": "C0603",
+      "pins": {
+        "1": "TMR_CV",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "C8",
+      "name": "={Value}",
+      "device": "CL21A226MAQNNNE",
+      "footprint": "C0805",
+      "pins": {
+        "1": "$1N115",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "D1",
+      "name": "={Manufacturer Part}",
+      "device": "KT-0603R",
+      "footprint": "LED-SMD_L1.6-W0.8-R-RD",
+      "pins": {
+        "1": "D1_A",
+        "2": "CHRG"
+      }
+    },
+    {
+      "ref": "D2",
+      "name": "19-217/GHC-YR1S2/3T",
+      "device": "19-217/GHC-YR1S2/3T",
+      "footprint": "LED0603-RD",
+      "pins": {
+        "1": "STDBY",
+        "2": "D2_A"
+      }
+    },
+    {
+      "ref": "D3",
+      "name": "={Manufacturer Part}",
+      "device": "NCD0805R1",
+      "footprint": "LED0805-RD",
+      "pins": {
+        "1": "LED_K",
+        "2": "LED_A"
+      }
+    },
+    {
+      "ref": "J1",
+      "name": "TYPE-C 6PIN",
+      "device": "TYPE-C 6PIN",
+      "footprint": "USB-SMD_TYPE-C-6PIN",
+      "pins": {
+        "1": "$1N79",
+        "2": "$1N78",
+        "3": "$1N77",
+        "4": "GND",
+        "B12": "GND",
+        "B9": "VBUS",
+        "A5": "CC1",
+        "B5": "CC2",
+        "A9": "VBUS",
+        "A12": "$1N75"
+      }
+    },
+    {
+      "ref": "J2",
+      "name": "={Manufacturer Part}",
+      "device": "S2B-PH-SM4-TB(LF)(SN)",
+      "footprint": "CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN",
+      "pins": {
+        "1": "VBAT",
+        "2": "",
+        "3": "",
+        "4": ""
+      }
+    },
+    {
+      "ref": "Q1",
+      "name": "={Manufacturer Part}",
+      "device": "FS8205A_C16052",
+      "footprint": "TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2",
+      "pins": {
+        "1": "FET_D",
+        "2": "GND",
+        "3": "$1N96",
+        "4": "DW_OC",
+        "5": "DW_OD",
+        "6": "$1N98",
+        "7": "BAT_N",
+        "8": "FET_D"
+      }
+    },
+    {
+      "ref": "Q2",
+      "name": "={Manufacturer Part}",
+      "device": "S8050 J3Y(RANGE:200-350)",
+      "footprint": "SOT-23-3_L3.0-W1.7-P0.95-LS2.9-BR",
+      "pins": {
+        "1": "Q2_B",
+        "2": "GND",
+        "3": "LED_K"
+      }
+    },
+    {
+      "ref": "R1",
+      "name": "={Value}",
+      "device": "0603WAF5101T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "CC1",
+        "2": "$1N81"
+      }
+    },
+    {
+      "ref": "R2",
+      "name": "={Value}",
+      "device": "0603WAF5101T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "CC2",
+        "2": ""
+      }
+    },
+    {
+      "ref": "R3",
+      "name": "={Value}",
+      "device": "0603WAF3901T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "PROG",
+        "2": "$1N92"
+      }
+    },
+    {
+      "ref": "R4",
+      "name": "={Value}",
+      "device": "0603WAF1001T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "$1N84",
+        "2": "D1_A"
+      }
+    },
+    {
+      "ref": "R5",
+      "name": "={Value}",
+      "device": "0603WAF1001T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "",
+        "2": "D2_A"
+      }
+    },
+    {
+      "ref": "R6",
+      "name": "={Value}",
+      "device": "0603WAF1000T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "VBAT",
+        "2": "$1N100"
+      }
+    },
+    {
+      "ref": "R7",
+      "name": "={Value}",
+      "device": "0603WAF1001T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "DW_VM",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "R8",
+      "name": "={Value}",
+      "device": "0603WAF4702T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "$1N109",
+        "2": "$1N110"
+      }
+    },
+    {
+      "ref": "R9",
+      "name": "={Value}",
+      "device": "0603WAF3303T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "$1N110",
+        "2": "$1N111"
+      }
+    },
+    {
+      "ref": "R10",
+      "name": "={Value}",
+      "device": "0603WAF4702T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "TMR_OUT",
+        "2": "BREATH"
+      }
+    },
+    {
+      "ref": "R11",
+      "name": "={Value}",
+      "device": "0603WAF4702T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "BREATH",
+        "2": "Q2_B"
+      }
+    },
+    {
+      "ref": "R12",
+      "name": "={Value}",
+      "device": "0603WAF1500T5E",
+      "footprint": "R0603",
+      "pins": {
+        "1": "VSYS",
+        "2": "LED_A"
+      }
+    },
+    {
+      "ref": "SW1",
+      "name": "={Manufacturer Part}",
+      "device": "SK12D07VG4",
+      "footprint": "SW-TH_SK12D07VG4",
+      "pins": {
+        "1": "",
+        "2": "VSYS",
+        "3": "VBAT",
+        "4": "",
+        "5": ""
+      }
+    },
+    {
+      "ref": "U1",
+      "name": "={Manufacturer Part}",
+      "device": "TP4056-42-ESOP8",
+      "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+      "pins": {
+        "1": "$1N90",
+        "2": "PROG",
+        "3": "$1N91",
+        "4": "$1N86",
+        "5": "$1N87",
+        "6": "STDBY",
+        "7": "CHRG",
+        "8": "$1N85",
+        "9": ""
+      }
+    },
+    {
+      "ref": "U2",
+      "name": "={Manufacturer Part}",
+      "device": "DW01A_C351410",
+      "footprint": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+      "pins": {
+        "1": "DW_OD",
+        "2": "DW_VM",
+        "3": "DW_OC",
+        "4": "",
+        "5": "DW_VCC",
+        "6": "BAT_N"
+      }
+    },
+    {
+      "ref": "U3",
+      "name": "={Manufacturer Part}",
+      "device": "LMC555CMX/NOPB",
+      "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "pins": {
+        "1": "GND",
+        "2": "TMR_CAP",
+        "3": "TMR_OUT",
+        "4": "VSYS",
+        "5": "TMR_CV",
+        "6": "TMR_CAP",
+        "7": "TMR_DIS",
+        "8": "VSYS"
+      }
+    }
+  ],
+  "nets": {
+    "$1N100": [
+      "R6.2"
+    ],
+    "$1N105": [
+      "C4.1"
+    ],
+    "$1N109": [
+      "R8.1"
+    ],
+    "$1N110": [
+      "R8.2",
+      "R9.1"
+    ],
+    "$1N111": [
+      "C6.1",
+      "R9.2"
+    ],
+    "$1N115": [
+      "C8.1"
+    ],
+    "$1N75": [
+      "J1.A12"
+    ],
+    "$1N77": [
+      "J1.3"
+    ],
+    "$1N78": [
+      "J1.2"
+    ],
+    "$1N79": [
+      "J1.1"
+    ],
+    "$1N81": [
+      "R1.2"
+    ],
+    "$1N84": [
+      "R4.1"
+    ],
+    "$1N85": [
+      "U1.8"
+    ],
+    "$1N86": [
+      "U1.4"
+    ],
+    "$1N87": [
+      "C2.1",
+      "U1.5"
+    ],
+    "$1N90": [
+      "U1.1"
+    ],
+    "$1N91": [
+      "C2.2",
+      "U1.3"
+    ],
+    "$1N92": [
+      "R3.2"
+    ],
+    "$1N96": [
+      "Q1.3"
+    ],
+    "$1N98": [
+      "Q1.6"
+    ],
+    "BAT_N": [
+      "C3.2",
+      "Q1.7",
+      "U2.6"
+    ],
+    "BREATH": [
+      "R10.2",
+      "R11.1"
+    ],
+    "CC1": [
+      "J1.A5",
+      "R1.1"
+    ],
+    "CC2": [
+      "J1.B5",
+      "R2.1"
+    ],
+    "CHRG": [
+      "D1.2",
+      "U1.7"
+    ],
+    "D1_A": [
+      "D1.1",
+      "R4.2"
+    ],
+    "D2_A": [
+      "D2.2",
+      "R5.2"
+    ],
+    "DW_OC": [
+      "Q1.4",
+      "U2.3"
+    ],
+    "DW_OD": [
+      "Q1.5",
+      "U2.1"
+    ],
+    "DW_VCC": [
+      "C3.1",
+      "U2.5"
+    ],
+    "DW_VM": [
+      "R7.1",
+      "U2.2"
+    ],
+    "FET_D": [
+      "Q1.1",
+      "Q1.8"
+    ],
+    "GND": [
+      "C4.2",
+      "C5.2",
+      "C6.2",
+      "C7.2",
+      "C8.2",
+      "J1.4",
+      "J1.B12",
+      "Q1.2",
+      "Q2.2",
+      "R7.2",
+      "U3.1"
+    ],
+    "LED_A": [
+      "D3.2",
+      "R12.2"
+    ],
+    "LED_K": [
+      "D3.1",
+      "Q2.3"
+    ],
+    "PROG": [
+      "R3.1",
+      "U1.2"
+    ],
+    "Q2_B": [
+      "Q2.1",
+      "R11.2"
+    ],
+    "STDBY": [
+      "D2.1",
+      "U1.6"
+    ],
+    "TMR_CAP": [
+      "U3.2",
+      "U3.6"
+    ],
+    "TMR_CV": [
+      "C7.1",
+      "U3.5"
+    ],
+    "TMR_DIS": [
+      "U3.7"
+    ],
+    "TMR_OUT": [
+      "R10.1",
+      "U3.3"
+    ],
+    "VBAT": [
+      "J2.1",
+      "R6.1",
+      "SW1.3"
+    ],
+    "VBUS": [
+      "C1.1",
+      "J1.A9",
+      "J1.B9"
+    ],
+    "VSYS": [
+      "C5.1",
+      "R12.1",
+      "SW1.2",
+      "U3.4",
+      "U3.8"
+    ]
+  },
+  "stats": {
+    "parts": 31,
+    "pins": 99,
+    "nets": 45
+  }
+}

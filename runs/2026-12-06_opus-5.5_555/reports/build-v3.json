@@ -1,0 +1,565 @@
+{
+  "dir": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project",
+  "design": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\design\\design.json",
+  "name": "LiPo-555-Breathing-LED",
+  "schematic": {
+    "parts": 31,
+    "blocks": [
+      "USB-C INPUT",
+      "LI-ION CHARGER TP4056",
+      "BATTERY + PROTECTION",
+      "POWER SWITCH",
+      "555 ASTABLE (CMOS)",
+      "BREATHING LED DRIVER"
+    ],
+    "wiring": "ai-authored",
+    "segments": 143,
+    "flags": 22,
+    "ports": 0,
+    "layout": {
+      "strategy": "ai-authored"
+    }
+  },
+  "pcb": {
+    "parts": 31,
+    "mode": "routed",
+    "source": "client-update",
+    "layout": "ai-authored",
+    "tracks": 126,
+    "vias": 19,
+    "board": {
+      "width": 1900,
+      "height": 1100
+    },
+    "rats": 0
+  },
+  "bom": [
+    {
+      "ref": "J1",
+      "device": "TYPE-C 6PIN",
+      "value": null,
+      "footprint": "USB-SMD_TYPE-C-6PIN",
+      "lcsc": "C7507406"
+    },
+    {
+      "ref": "R1",
+      "device": "0603WAF5101T5E",
+      "value": "5.1k",
+      "footprint": "R0603",
+      "lcsc": "C23186"
+    },
+    {
+      "ref": "R2",
+      "device": "0603WAF5101T5E",
+      "value": "5.1k",
+      "footprint": "R0603",
+      "lcsc": "C23186"
+    },
+    {
+      "ref": "C1",
+      "device": "CL21A106KAYNNNE_C15850",
+      "value": "10uF",
+      "footprint": "C0805",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "U1",
+      "device": "TP4056-42-ESOP8",
+      "value": null,
+      "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+      "lcsc": "C16581"
+    },
+    {
+      "ref": "R3",
+      "device": "0603WAF3901T5E",
+      "value": "3.9k",
+      "footprint": "R0603",
+      "lcsc": "C23018"
+    },
+    {
+      "ref": "R4",
+      "device": "0603WAF1001T5E",
+      "value": "1k",
+      "footprint": "R0603",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "D1",
+      "device": "KT-0603R",
+      "value": "RED",
+      "footprint": "LED-SMD_L1.6-W0.8-R-RD",
+      "lcsc": "C2286"
+    },
+    {
+      "ref": "R5",
+      "device": "0603WAF1001T5E",
+      "value": "1k",
+      "footprint": "R0603",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "D2",
+      "device": "19-217/GHC-YR1S2/3T",
+      "value": "GREEN",
+      "footprint": "LED0603-RD",
+      "lcsc": "C72043"
+    },
+    {
+      "ref": "C2",
+      "device": "CL21A106KAYNNNE_C15850",
+      "value": "10uF",
+      "footprint": "C0805",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "J2",
+      "device": "S2B-PH-SM4-TB(LF)(SN)",
+      "value": null,
+      "footprint": "CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN",
+      "lcsc": "C295747"
+    },
+    {
+      "ref": "U2",
+      "device": "DW01A_C351410",
+      "value": null,
+      "footprint": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+      "lcsc": "C351410"
+    },
+    {
+      "ref": "Q1",
+      "device": "FS8205A_C16052",
+      "value": null,
+      "footprint": "TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2",
+      "lcsc": "C16052"
+    },
+    {
+      "ref": "R6",
+      "device": "0603WAF1000T5E",
+      "value": "100R",
+      "footprint": "R0603",
+      "lcsc": "C22775"
+    },
+    {
+      "ref": "C3",
+      "device": "CC0603KRX7R9BB104",
+      "value": "100nF",
+      "footprint": "C0603",
+      "lcsc": "C14663"
+    },
+    {
+      "ref": "R7",
+      "device": "0603WAF1001T5E",
+      "value": "1k",
+      "footprint": "R0603",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "SW1",
+      "device": "SK12D07VG4",
+      "value": null,
+      "footprint": "SW-TH_SK12D07VG4",
+      "lcsc": "C393937"
+    },
+    {
+      "ref": "C4",
+      "device": "CL21A106KAYNNNE_C15850",
+      "value": "10uF",
+      "footprint": "C0805",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "U3",
+      "device": "LMC555CMX/NOPB",
+      "value": null,
+      "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "lcsc": "C90760"
+    },
+    {
+      "ref": "C5",
+      "device": "CC0603KRX7R9BB104",
+      "value": "100nF",
+      "footprint": "C0603",
+      "lcsc": "C14663"
+    },
+    {
+      "ref": "R8",
+      "device": "0603WAF4702T5E",
+      "value": "47k",
+      "footprint": "R0603",
+      "lcsc": "C25819"
+    },
+    {
+      "ref": "R9",
+      "device": "0603WAF3303T5E",
+      "value": "330k",
+      "footprint": "R0603",
+      "lcsc": "C23137"
+    },
+    {
+      "ref": "C6",
+      "device": "CL21A106KAYNNNE_C15850",
+      "value": "10uF",
+      "footprint": "C0805",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C7",
+      "device": "0603B103K500NT",
+      "value": "10nF",
+      "footprint": "C0603",
+      "lcsc": "C57112"
+    },
+    {
+      "ref": "R10",
+      "device": "0603WAF4702T5E",
+      "value": "47k",
+      "footprint": "R0603",
+      "lcsc": "C25819"
+    },
+    {
+      "ref": "C8",
+      "device": "CL21A226MAQNNNE",
+      "value": "22uF",
+      "footprint": "C0805",
+      "lcsc": "C45783"
+    },
+    {
+      "ref": "R11",
+      "device": "0603WAF4702T5E",
+      "value": "47k",
+      "footprint": "R0603",
+      "lcsc": "C25819"
+    },
+    {
+      "ref": "Q2",
+      "device": "S8050 J3Y(RANGE:200-350)",
+      "value": null,
+      "footprint": "SOT-23-3_L3.0-W1.7-P0.95-LS2.9-BR",
+      "lcsc": "C2146"
+    },
+    {
+      "ref": "R12",
+      "device": "0603WAF1500T5E",
+      "value": "150R",
+      "footprint": "R0603",
+      "lcsc": "C22808"
+    },
+    {
+      "ref": "D3",
+      "device": "NCD0805R1",
+      "value": "RED",
+      "footprint": "LED0805-RD",
+      "lcsc": "C84256"
+    }
+  ],
+  "elapsed_ms": 87743,
+  "generatedAt": "2026-12-07T10:23:05.658Z",
+  "issues": [],
+  "schDrc": {
+    "passed": true,
+    "counts": {
+      "fatalError": 0,
+      "error": 0,
+      "warn": 1
+    },
+    "total": 1,
+    "violations": [
+      {
+        "type": "warn",
+        "rule": "ATTRMATCHCODE",
+        "net": null,
+        "primitives": [
+          {
+            "name": "C3($1I17)",
+            "designator": null,
+            "sheet": "6aa87ec35a78f156",
+            "id": "d592d3298c0a64ae"
+          },
+          {
+            "name": "C5($1I22)",
+            "designator": null,
+            "sheet": "6aa87ec35a78f156",
+            "id": "94b0009053bf84d1"
+          },
+          {
+            "name": "C7($1I26)",
+            "designator": null,
+            "sheet": "6aa87ec35a78f156",
+            "id": "f031f98502164902"
+          }
+        ]
+      }
+    ]
+  },
+  "validate": {
+    "errors": [],
+    "warnings": []
+  },
+  "erc": {
+    "errors": [],
+    "warnings": [],
+    "stats": {
+      "sheets": [
+        {
+          "sheet": "Schematic1/P1",
+          "components": 54,
+          "pins": 121,
+          "nets": 25,
+          "unconnected": 6
+        }
+      ],
+      "pcbs": [
+        {
+          "pcb": "PCB1",
+          "pads": 99,
+          "nets": 25
+        }
+      ]
+    }
+  },
+  "netcheck": {
+    "match": true,
+    "summary": {
+      "schematic": {
+        "pins": 93,
+        "nets": 25,
+        "parts": 31
+      },
+      "pcb": [
+        {
+          "pcb": "PCB1",
+          "pads": 99
+        }
+      ],
+      "unconnected": 0
+    },
+    "issues": []
+  },
+  "audit": {
+    "ok": true,
+    "specAvailable": true,
+    "netcheck": {
+      "match": true,
+      "summary": {
+        "schematic": {
+          "pins": 93,
+          "nets": 25,
+          "parts": 31
+        },
+        "pcb": [
+          {
+            "pcb": "PCB1",
+            "pads": 99
+          }
+        ],
+        "unconnected": 0
+      },
+      "issues": []
+    },
+    "diff": {
+      "ok": true,
+      "nets": []
+    },
+    "missingPins": [],
+    "pinTwice": {
+      "spec": [],
+      "built": []
+    },
+    "ncViolations": [],
+    "suspicions": []
+  },
+  "intent": {
+    "errors": [],
+    "warnings": [],
+    "checks": [
+      {
+        "id": "polarity",
+        "parts": 3
+      },
+      {
+        "id": "decoupling"
+      },
+      {
+        "id": "valueRange",
+        "ref": "R3"
+      },
+      {
+        "id": "valueRange",
+        "ref": "R1"
+      },
+      {
+        "id": "valueRange",
+        "ref": "R2"
+      },
+      {
+        "id": "valueRange",
+        "ref": "R12"
+      }
+    ],
+    "stats": {
+      "rules": 8,
+      "ran": 6
+    }
+  },
+  "lint": {
+    "sheets": [
+      {
+        "sheet": "Schematic1/P1",
+        "file": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project\\sch\\Schematic1\\P1.esch2",
+        "findings": [
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 845,675 touches nothing",
+            "at": "845,675"
+          },
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 995,675 touches nothing",
+            "at": "995,675"
+          },
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 330,235 touches nothing",
+            "at": "330,235"
+          },
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 330,225 touches nothing",
+            "at": "330,225"
+          },
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 330,215 touches nothing",
+            "at": "330,215"
+          },
+          {
+            "code": "L010",
+            "level": "warn",
+            "msg": "wire endpoint 730,200 touches nothing",
+            "at": "730,200"
+          }
+        ],
+        "score": 88,
+        "counts": {
+          "parts": 31,
+          "wires": 143
+        }
+      }
+    ],
+    "findings": [
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 845,675 touches nothing",
+        "at": "845,675"
+      },
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 995,675 touches nothing",
+        "at": "995,675"
+      },
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 330,235 touches nothing",
+        "at": "330,235"
+      },
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 330,225 touches nothing",
+        "at": "330,225"
+      },
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 330,215 touches nothing",
+        "at": "330,215"
+      },
+      {
+        "code": "L010",
+        "level": "warn",
+        "msg": "wire endpoint 730,200 touches nothing",
+        "at": "730,200"
+      }
+    ],
+    "errors": 0,
+    "warnings": 6,
+    "score": 88
+  },
+  "drc": {
+    "mode": "routed",
+    "skipped": [],
+    "findings": [
+      {
+        "code": "D006",
+        "level": "warn",
+        "msg": "no copper pour on the board (expected a ground plane)",
+        "fix": "add the ground pour in the EasyEDA client (this skill never pours); or record why a plane is not required"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad J1.3 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+        "net": "GND",
+        "ref": "J1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad J1.4 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+        "net": "GND",
+        "ref": "J1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad J1.2 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+        "net": "GND",
+        "ref": "J1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad J1.1 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+        "net": "GND",
+        "ref": "J1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad SW1.4 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+        "net": "",
+        "ref": "SW1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      },
+      {
+        "code": "D010",
+        "level": "warn",
+        "msg": "pad SW1.5 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+        "net": "",
+        "ref": "SW1",
+        "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+      }
+    ],
+    "errors": 0,
+    "warnings": 7,
+    "score": 78,
+    "counts": {
+      "pads": 99,
+      "tracks": 126,
+      "vias": 19,
+      "pours": 0
+    }
+  }
+}

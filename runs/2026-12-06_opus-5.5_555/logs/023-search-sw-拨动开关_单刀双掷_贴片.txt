@@ -1,0 +1,12 @@
+$ node scripts/eda.js search --q $'æ\213¨å\212¨å¼\200å\205³ å\215\225å\210\200å\217\214æ\216· è´´ç\211\207' --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:39:21
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 0,
+    "items": []
+  }
+}
+# exit: 0  end: 2026-12-06 18:39:34

@@ -1,0 +1,5 @@
+$ node scripts/report.js --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --design $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/design/design.json' --report $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/reports/build-v5.json' --out $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/reports/project-report.md'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:58:45
+report: wrote c:\Users\42040\Desktop\text\my text\AIç”»PCBé¡¹ç›®\wishboard\runs\2026-12-06_fable-5.2_555\reports\project-report.md (31 parts, 25 nets)
+# exit: 0  end: 2026-12-07 02:58:45

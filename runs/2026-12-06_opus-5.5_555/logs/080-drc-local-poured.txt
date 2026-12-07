@@ -1,0 +1,18 @@
+$ node scripts/drc.js --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --design $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/design/design.json'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:45:17
+warn D010: pad J1.3 has a -3.9 mil annular ring (copper 39.37, drill 47.244) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+warn D010: pad J1.4 has a -3.9 mil annular ring (copper 39.37, drill 47.244) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+warn D010: pad J1.2 has a -3.9 mil annular ring (copper 39.37, drill 47.244) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+warn D010: pad J1.1 has a -3.9 mil annular ring (copper 39.37, drill 47.244) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+warn D010: pad SW1.4 has a -3.9 mil annular ring (copper 55.118, drill 62.992) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+warn D010: pad SW1.5 has a -3.9 mil annular ring (copper 55.118, drill 62.992) â€” min 4
+  fix: grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil
+drc 99 pads, 126 tracks, 19 vias, 4 pours
+drc score 82/100 (0 error(s), 6 warning(s))
+# exit: 0  end: 2026-12-07 02:45:18

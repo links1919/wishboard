@@ -1,0 +1,48 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/pour_fill.js' --pcb --timeout 300000
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:40:56
+{
+  "ok": true,
+  "value": {
+    "ready": true,
+    "borders": [
+      {
+        "id": "e75c8cb2bbb8bba5",
+        "net": "GND",
+        "layer": 1,
+        "name": "GND POUR",
+        "priority": 1,
+        "preserveSilos": false,
+        "polygon": [
+          "R",
+          20,
+          -1080,
+          1860,
+          1060,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "16d3f5894b693e12",
+        "net": "GND",
+        "layer": 2,
+        "name": "GND POUR1",
+        "priority": 1,
+        "preserveSilos": false,
+        "polygon": [
+          "R",
+          20,
+          -1080,
+          1860,
+          1060,
+          0,
+          0
+        ]
+      }
+    ],
+    "poured": [],
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-07 02:41:21

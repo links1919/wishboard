@@ -1,0 +1,4 @@
+$ node scripts/eda.js pins --batch $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/lib/candidates-1.json' --out $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/lib/resolved-1.json'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:37:47
+# exit: 0  end: 2026-12-06 18:38:06

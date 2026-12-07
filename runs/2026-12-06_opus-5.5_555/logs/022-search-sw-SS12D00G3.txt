@@ -1,0 +1,46 @@
+$ node scripts/eda.js search --q SS12D00G3 --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:39:07
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 3,
+    "items": [
+      {
+        "name": "SS12D00G3",
+        "uuid": "63db75dc4a6549ae8eda846186cdc626",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900018735",
+        "manufacturer": null,
+        "manufacturerPart": "SS12D00G3",
+        "symbolName": "SS12D00G3",
+        "footprintName": "SW-TH_SS-12D01-GX",
+        "description": ""
+      },
+      {
+        "name": "SS12D00G3_C50377147",
+        "uuid": "8564f0c05e614ac7a729ed3bfe757d52",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C50377147",
+        "manufacturer": "YIZHI(逸致)",
+        "manufacturerPart": "SS12D00G3",
+        "symbolName": "SS12D00G3_C50377147",
+        "footprintName": "SW-TH_SS12D00G3",
+        "description": "单排2档直插 2P2T 3脚拨动开关"
+      },
+      {
+        "name": "SS-12D00-G3",
+        "uuid": "45ee71bd0f8f476aab3d9b1d51b55ec7",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C22355741",
+        "manufacturer": "SOFNG(硕方)",
+        "manufacturerPart": "SS-12D00-G3",
+        "symbolName": "SS-12D00-G3",
+        "footprintName": "SW-TH_3P-L8.8-W3.9-P2.50_SS12D00G3",
+        "description": "电路结构:单刀双掷;安装方式:直插;开关颜色:黑色;"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:39:20

@@ -1,0 +1,5 @@
+$ python tools/netdiff.py review/build-v5/netlist-pre.json review/build-v5/netlist-post.json
+# cwd: /c/Users/42040/Desktop/text/my text/AI画PCB项目/wishboard/runs/2026-12-06_fable-5.2_555
+# start: 2026-12-07 02:37:26
+pins: 93 vs 93; nets: 25 vs 25; differences: 0
+# exit: 0  end: 2026-12-07 02:37:26

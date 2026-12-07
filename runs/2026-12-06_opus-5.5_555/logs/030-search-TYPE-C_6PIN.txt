@@ -1,0 +1,123 @@
+$ node scripts/eda.js search --q TYPE-C\ 6PIN --limit 10
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:54:22
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 10,
+    "items": [
+      {
+        "name": "UC.01.51-11-0017,typec",
+        "uuid": "fff14e59ff36442c889af5442d358da4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900066641",
+        "manufacturer": null,
+        "manufacturerPart": "UC.01.51-11-0017,typec",
+        "symbolName": "UC.01.51-11-0017,TYPEC",
+        "footprintName": "TYPE-C-SMD_UC.01.51-11-0017",
+        "description": ""
+      },
+      {
+        "name": "TYPE-C16PIN母座 板上四脚三次molding",
+        "uuid": "1a971da2aebe4423aab6d767cc2d591b",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900000202",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE-C16PIN母座 板上四脚三次molding",
+        "symbolName": "TYPE-C16PIN母座 板上四脚三次MOLDING",
+        "footprintName": "USB-SMD_TYPE-C16PIN",
+        "description": ""
+      },
+      {
+        "name": "USB-TYPE-C-SMD6",
+        "uuid": "edb070cbf6f241f6b7c8413cfe08922a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900008800",
+        "manufacturer": null,
+        "manufacturerPart": "USB-TYPE-C-SMD6",
+        "symbolName": "USB-TYPE-C-SMD6",
+        "footprintName": "MICRO-USB-SMD_USB-TYPE-C-SMD6",
+        "description": ""
+      },
+      {
+        "name": "TypeC-16PIN",
+        "uuid": "d01f2f074f2a419fbf606383a3ad7508",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900016187",
+        "manufacturer": null,
+        "manufacturerPart": "TypeC-16PIN",
+        "symbolName": "TYPEC-16PIN",
+        "footprintName": "USB-C-SMD_TYPE-C-6PIN-2MD-073",
+        "description": ""
+      },
+      {
+        "name": "TYPEC12PINCONN",
+        "uuid": "d1de42d48f0048559f87baf48b9d56f3",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900004950",
+        "manufacturer": null,
+        "manufacturerPart": "TYPEC12PINCONN",
+        "symbolName": "TYPEC12PINCONN",
+        "footprintName": "USB-C-SMD_TYPE-C16PIN",
+        "description": ""
+      },
+      {
+        "name": "PTP403-G0326-7R",
+        "uuid": "3259978bca8e4da394f36c9205599335",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900000187",
+        "manufacturer": null,
+        "manufacturerPart": "PTP403-G0326-7R",
+        "symbolName": "PTP403-G0326-7R",
+        "footprintName": "USB-SMD_PTP403-G0326-7R",
+        "description": ""
+      },
+      {
+        "name": "TYPE-C 16P 贴片四脚插 L=7.35",
+        "uuid": "b6d432d8e026415eae8ec982bf90e6d0",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900004817",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE-C 16P 贴片四脚插 L=7.35",
+        "symbolName": "TYPE-C 16P 贴片四脚插 L=7.35",
+        "footprintName": "USB-C-SMD_TYPE-C-6PIN-2MD-073",
+        "description": ""
+      },
+      {
+        "name": "Type-C 16PIN 立贴 SMT 型L=10.0-模型",
+        "uuid": "9c1ced372bf84f92a04af30593830a40",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900007549",
+        "manufacturer": null,
+        "manufacturerPart": "Type-C 16PIN 立贴 SMT 型L=10.0-模型",
+        "symbolName": "TYPE-C 16PIN 立贴 SMT 型L=10.0-模型",
+        "footprintName": "TYPE-C-SMD_TYPE-C16PIN",
+        "description": ""
+      },
+      {
+        "name": "Type-C CF 16PIN MT CH=6.7",
+        "uuid": "cb4e7fcd8eae420aa6fb96c7b9fcbf17",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900062844",
+        "manufacturer": null,
+        "manufacturerPart": "Type-C CF 16PIN MT CH=6.7",
+        "symbolName": "TYPE-C CF 16PIN MT CH=6.7",
+        "footprintName": "USB-C-SMD_918-518K2023S50000",
+        "description": ""
+      },
+      {
+        "name": "TYPE-C 6PIN",
+        "uuid": "1100c1c74b0c4b55b35c6db82129b15c",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C7507406",
+        "manufacturer": "SHOU HAN(首韩)",
+        "manufacturerPart": "TYPE-C 6PIN",
+        "symbolName": "TYPE-C 6PIN",
+        "footprintName": "USB-SMD_TYPE-C-6PIN",
+        "description": "连接器类型:Type-C;协议标准:USB 3.1;公母:母;安装方式:卧贴;触点数量:6P;端口数量:1;额定电流 - 电源:3A;工作温度:-30℃~+80℃;"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:54:36

@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q ICM7555 --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:35:01
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "ICM7555IJA",
+        "uuid": "ba60298b1b0f4f9cbdc956d4e2f8dd81",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3301036",
+        "manufacturer": "ADI(亚德诺)/MAXIM(美信)",
+        "manufacturerPart": "ICM7555IJA",
+        "symbolName": "ICM7555IJA",
+        "footprintName": "DIP-8_L10.1-W6.3-P2.54-LS7.6-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555M/TR",
+        "uuid": "4213c954c6d145f7acead9733d408ecb",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C434506",
+        "manufacturer": "HGSEMI(华冠)",
+        "manufacturerPart": "ICM7555M/TR",
+        "symbolName": "ICM7555M/TR",
+        "footprintName": "SOP-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "ICM7555是CMOS版本555系列通用定时器。该ICM7555可提供产生精确的时间延迟和频率，具有非常低的功率损耗和电源电流尖峰。当芯片作为触发延时使用时，时间延时由一个单一的外部电阻和电容精确控制。在稳定模式下，振荡频率和占空比准确由两个外接电阻和一个电容器设定。"
+      },
+      {
+        "name": "ICM7555IPA",
+        "uuid": "a25a49213d4b49e4a766802a9218be86",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304074",
+        "manufacturer": "RENESAS(瑞萨)/IDT",
+        "manufacturerPart": "ICM7555IPA",
+        "symbolName": "ICM7555IPA",
+        "footprintName": "DIP-8_L10.1-W6.3-P2.54-LS7.6-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555IBAT",
+        "uuid": "aabca8784ff14ebe9cd7a7664cb004f8",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304417",
+        "manufacturer": "RENESAS(瑞萨)/IDT",
+        "manufacturerPart": "ICM7555IBAT",
+        "symbolName": "ICM7555IBAT",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555CBA_C3304423",
+        "uuid": "17ae5a801fbe4da99c6e23c5062e719d",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304423",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "ICM7555CBA",
+        "symbolName": "ICM7555CBA_C3304423",
+        "footprintName": "SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555IBA",
+        "uuid": "0bf3e1deaefc4adcad81b16c106d4ebc",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304403",
+        "manufacturer": "RENESAS(瑞萨)/IDT",
+        "manufacturerPart": "ICM7555IBA",
+        "symbolName": "ICM7555IBA",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555CBA-T_C3304413",
+        "uuid": "3c5b867552e64b6999c1016cf509e355",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304413",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "ICM7555CBA-T",
+        "symbolName": "ICM7555CBA-T_C3304413",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": ""
+      },
+      {
+        "name": "ICM7555ESA+T",
+        "uuid": "182de9ff30ca49d6818aa60adf94b711",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2651357",
+        "manufacturer": "ADI(亚德诺)/MAXIM(美信)",
+        "manufacturerPart": "ICM7555ESA+T",
+        "symbolName": "ICM7555ESA+T",
+        "footprintName": "SOIC-8_L5.0-W4.0-P1.27-LS6.1-BL",
+        "description": "MaXim ICM7555 和 ICM7556 分别是单功能和双功能通用 RC 定时器，能够生成精确的时间延迟或频率。其主要特点是极低的电源电流，使得该器件非常适合电池供电系统。其他特点包括低阈值、触发和复位电流，宽工作电源电压范围，以及在高频下的改进性能。这些 CMOS 低功耗器件相比标准的 555 和 556 双极定时器提供了显著的性能优势。低功耗加上输出转换期间几乎不存在的电流尖峰，使这些定时器成为许多应用中的最佳解决方案。"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:35:13

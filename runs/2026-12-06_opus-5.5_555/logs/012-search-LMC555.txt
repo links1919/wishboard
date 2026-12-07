@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q LMC555 --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:34:47
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "LMC555CTP/NOPB",
+        "uuid": "ef75fef29ef24f57b67ef60580939db8",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2651355",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CTP/NOPB",
+        "symbolName": "LMC555CTP/NOPB",
+        "footprintName": "DSBGA-8_L1.4-W1.4-P0.50-TL_LMC555CTP",
+        "description": "LMC555 业界最小的 555 计时器，具有低功耗、高精度和 3MHz 的最大频率"
+      },
+      {
+        "name": "LMC555CBPX",
+        "uuid": "bfa9c4c8e603448aad2f98df5c781106",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3301020",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CBPX",
+        "symbolName": "LMC555CBPX",
+        "footprintName": "BGA-8_L1.4-W1.4-P0.50-BL_LMC8101TPX",
+        "description": "频率:3MHz;"
+      },
+      {
+        "name": "LMC555CMX",
+        "uuid": "1bd49018ef1844c1a5ea1ba8efebae25",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3304414",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CMX",
+        "symbolName": "LMC555CMX",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "频率:3MHz;"
+      },
+      {
+        "name": "LMC555CMX/NOPB",
+        "uuid": "75cbdbdf816a45198c98a5e73665ef28",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C90760",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CMX/NOPB",
+        "symbolName": "LMC555CMX/NOPB",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "LMC555 业界最小的 555 计时器，具有低功耗、高精度和 3MHz 的最大频率"
+      },
+      {
+        "name": "LMC555MM/TR",
+        "uuid": "c43be9c57a0242f0838b85e6f055f792",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C5160090",
+        "manufacturer": "HGSEMI(华冠)",
+        "manufacturerPart": "LMC555MM/TR",
+        "symbolName": "LMC555MM/TR",
+        "footprintName": "MSOP-8_L3.0-W3.0-P0.65-LS4.9-BL",
+        "description": "LMC555是CMOS版本555系列通用定时器。该LMC555可提供产生精确的时间延迟和频率，具有非常低的功率损耗和电源电流尖峰。当芯片作为触发延时使用时，时间延时由一个单一的外部电阻和电容精确控制。在稳定模式下，振荡频率和占空比准确由两个外接电阻和一个电容器设定。"
+      },
+      {
+        "name": "LMC555CMMX",
+        "uuid": "083dba1c51b44a90b3f30bb9ca6705e0",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C5215071",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CMMX",
+        "symbolName": "LMC555CMMX",
+        "footprintName": "VSSOP-8_L3.0-W3.0-P0.65-LS4.9-BL",
+        "description": "频率:3MHz;"
+      },
+      {
+        "name": "LMC555CMX/SL110229",
+        "uuid": "e3fac0e21acb43e5b17bdad853d3ae05",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C5752016",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CMX/SL110229",
+        "symbolName": "LMC555CMX/SL110229",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": ""
+      },
+      {
+        "name": "LMC555CM/NOPB",
+        "uuid": "d62dc4a103b64a2faba17191532b9837",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C1520183",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "LMC555CM/NOPB",
+        "symbolName": "LMC555CM/NOPB",
+        "footprintName": "SOP-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "LMC555 业界最小的 555 计时器，具有低功耗、高精度和 3MHz 的最大频率"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:35:00

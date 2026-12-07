@@ -1,0 +1,464 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/sch_polish.gen.js'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 20:13:04
+{
+  "ok": true,
+  "value": {
+    "identity": {
+      "projectId": "d8853731101430d0712b36ef54522afe03ee6131311aa90cb6a45ed339711ee8",
+      "schematicName": "Schematic1",
+      "pageName": "P1"
+    },
+    "attrs": [],
+    "labels": [
+      {
+        "id": "2f554b1c49fee01d",
+        "net": "CC2",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "be70ea7c1be5370c",
+        "net": "CC1",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "2406cae6d4bcf6ee",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "f6593d39ce21bea8",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5b43113faba79d43",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "c465287e7f899a61",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "4ef08a283ba011b5",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "dc68077ac40e37a7",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "2fa7aa8e5afb483e",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "6b18a8a77d8b4719",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "ea96df92c9682c7a",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5f9a612a2a33e5c2",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "2c1d942285a6ff37",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "9aa87a5267ef4e7e",
+        "net": "LED_STDBY_A",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "c110a08a91d928b5",
+        "net": "STDBY",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "56361560736bd217",
+        "net": "LED_CHRG_A",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5e4719f74ed78432",
+        "net": "CHRG",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "c4d952f9b1b67ca2",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "6c1b5374809b73fd",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "0f7867099e9c5657",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "43e3b79a302dd5bf",
+        "net": "VBUS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "78daebefb9d24047",
+        "net": "VBAT",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "53d16ed3015e4da0",
+        "net": "VBAT",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "2ff8b229f7e64b34",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "85b9fb686b74cb97",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "034774dd2a344462",
+        "net": "PROG",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "09cbaabd0ff3c1f1",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "c3f5a33fd9dba912",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "b2653316debd1907",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5bd19c0818e9d29e",
+        "net": "DW_OC",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "f0b7c2a725378807",
+        "net": "DW_OD",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5957b1e8882de4a8",
+        "net": "DW_VM",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "672b9acced7dbf3c",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "b503789b74fb0a92",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "d44549ce9d7b43c3",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "22d17e6fe442e9c7",
+        "net": "FET_D",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "263cbfb7834c6e9e",
+        "net": "FET_D",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "ae437af91b4060ed",
+        "net": "BAT_N",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "a06f3d6001a3c4b3",
+        "net": "BAT_N",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "1a2a67b9b06b75e1",
+        "net": "BAT_N",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "ed6818dee5af3023",
+        "net": "BAT_N",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "8af94e3e5dfd6ffd",
+        "net": "DW_VCC",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "ae5bc798c46a00a2",
+        "net": "DW_VCC",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "8d92affe60bc8df2",
+        "net": "VBAT",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "7923ac5c405c6f14",
+        "net": "VBAT",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "a55d9c8f8dccb99b",
+        "net": "VBAT",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "ab530f4f74af31b0",
+        "net": "VSYS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "b68188988cb1b673",
+        "net": "VSYS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "68e8886e8f0f22ad",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "7cc6459a68847e0a",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "4de9cdab2a0d3c97",
+        "net": "TMR_CAP",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "86787e4b1bcfa517",
+        "net": "TMR_OUT",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "12e414221e41a953",
+        "net": "VSYS",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "df31a1a00c3795ff",
+        "net": "VSYS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "7a64a8b76b15f905",
+        "net": "VSYS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "2defc80a8260a851",
+        "net": "TMR_DIS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "328f3893dcf1ee3c",
+        "net": "TMR_DIS",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "f7ed72a4d881448a",
+        "net": "TMR_CAP",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "94bd146c60ad3012",
+        "net": "TMR_CAP",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "93aaeada86301bb7",
+        "net": "TMR_CV",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "41cc07eccb09ad94",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "bafae1a12fb8ccb3",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "cb6d47efc257a59e",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "900a959a8a49a661",
+        "net": "TMR_OUT",
+        "visible": true,
+        "ok": true
+      },
+      {
+        "id": "600305996b544fde",
+        "net": "BREATH",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "bafb222c22a202cb",
+        "net": "BREATH",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "cc59e1172f5b78f6",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "5003c9fd3558d67e",
+        "net": "Q2_B",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "c695e348521cc30e",
+        "net": "GND",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "06d577eb27b555da",
+        "net": "LED_K",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "ad1496bea98badb7",
+        "net": "LED_A",
+        "visible": false,
+        "ok": true
+      },
+      {
+        "id": "6179aa17d6c6a0cf",
+        "net": "VSYS",
+        "visible": false,
+        "ok": true
+      }
+    ],
+    "persist": {
+      "ok": true,
+      "value": {
+        "waitedMs": 1,
+        "pendingDocs": []
+      }
+    },
+    "ready": true,
+    "saved": true,
+    "summary": {
+      "attrsOk": 0,
+      "attrs": 0,
+      "labelsOk": 72,
+      "labels": 72
+    }
+  }
+}
+# exit: 0  end: 2026-12-06 20:13:24

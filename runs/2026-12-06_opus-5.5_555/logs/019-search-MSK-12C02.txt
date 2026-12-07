@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q MSK-12C02 --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:36:59
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "MSK-12C02-1_5H",
+        "uuid": "0d9bb9ac6b374791b06266d3e3df888c",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900018305",
+        "manufacturer": null,
+        "manufacturerPart": "MSK-12C02-1_5H",
+        "symbolName": "MSK-12C02-1_5H",
+        "footprintName": "SW-TH_MSK12C02",
+        "description": ""
+      },
+      {
+        "name": "拨键开关MSK-12C02",
+        "uuid": "55d0636ed5ca439c8ae0433bbb7379ac",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900021285",
+        "manufacturer": null,
+        "manufacturerPart": "拨键开关MSK-12C02",
+        "symbolName": "拨键开关MSK-12C02",
+        "footprintName": "SW-SMD_3P-MSK12C02",
+        "description": ""
+      },
+      {
+        "name": "MSK12C02G20-B",
+        "uuid": "bd82ed2f47ab478cb522229b87040d87",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C22435662",
+        "manufacturer": "HanElectricity(瀚源)",
+        "manufacturerPart": "MSK12C02G20-B",
+        "symbolName": "MSK12C02G20-B",
+        "footprintName": "SW-SMD_MSK12C02GX-X",
+        "description": "电路结构:单刀双掷;安装方式:卧贴;开关颜色:黑色;额定电流:100mA;额定电压:12V;"
+      },
+      {
+        "name": "MSK12C02-HB2.0",
+        "uuid": "975ed28e2e5b4c5289e2b502b5ca2d08",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C47020935",
+        "manufacturer": "SHOU HAN(首韩)",
+        "manufacturerPart": "MSK12C02-HB2.0",
+        "symbolName": "MSK12C02-HB2.0",
+        "footprintName": "SW-TH_MSK12C02-HB2.0",
+        "description": "电路结构:单刀双掷;安装方式:卧贴;开关颜色:黑色;额定电流:100mA;额定电压:12V;工作寿命:1万次;"
+      },
+      {
+        "name": "MSK12C02-SZ",
+        "uuid": "d0d5a4c4d8ad470ca07ba578a0f7667f",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2681568",
+        "manufacturer": "SHOU HAN(首韩)",
+        "manufacturerPart": "MSK12C02-SZ",
+        "symbolName": "MSK12CO2-SZ",
+        "footprintName": "SW-TH_MSK12C02",
+        "description": "电路结构:单刀双掷;安装方式:卧贴;开关颜色:-;额定电流:50mA;额定电压:12V;工作寿命:1万次;"
+      },
+      {
+        "name": "MSK12C02G15-B",
+        "uuid": "c38de104b3284b54b93773c25f3f466a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C22435661",
+        "manufacturer": "HanElectricity(瀚源)",
+        "manufacturerPart": "MSK12C02G15-B",
+        "symbolName": "MSK12C02G15-B",
+        "footprintName": "SW-SMD_MSK12C02G15-B",
+        "description": "七脚小拨动 贴片 侧拨两档 黑柄1.5H"
+      },
+      {
+        "name": "MSK12C02",
+        "uuid": "1aa6b866f39b446b9eb9c0cdb8aac8ab",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C431540",
+        "manufacturer": "SHOU HAN(首韩)",
+        "manufacturerPart": "MSK12C02",
+        "symbolName": "MSK12C02",
+        "footprintName": "SW-TH_MSK12C02",
+        "description": "电路结构:单刀双掷;安装方式:卧贴;开关颜色:-;额定电流:50mA;额定电压:12V;工作寿命:1万次;"
+      },
+      {
+        "name": "MINI MSK12C02",
+        "uuid": "eabab402f53c498696a30e8b17596038",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C5182595",
+        "manufacturer": null,
+        "manufacturerPart": "MINI MSK12C02",
+        "symbolName": "MINI MSK12C02",
+        "footprintName": "SW-SMD_MINIMSK12C02",
+        "description": ""
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:37:13

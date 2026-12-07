@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q TYPE-C\ 6P --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:36:18
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "Type-C-TOP",
+        "uuid": "f5f114c1c0f74a0996bc12679ba8e9b4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900004366",
+        "manufacturer": null,
+        "manufacturerPart": "Type-C-TOP",
+        "symbolName": "TYPE-C-TOP",
+        "footprintName": "USB-SMD_TYPE-C16PIN-1",
+        "description": ""
+      },
+      {
+        "name": "TCR22_32X11602-XX",
+        "uuid": "f4067e226cac4bd7ad04d35bf5707af5",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900023125",
+        "manufacturer": null,
+        "manufacturerPart": "TCR22_32X11602-XX",
+        "symbolName": "TCR22_32X11602-XX",
+        "footprintName": "TYPE-C-SMD_16P-UCB11L69P16",
+        "description": ""
+      },
+      {
+        "name": "Type-C-TOP_1",
+        "uuid": "d15d81a4d8c94b449baad201cc76b8d1",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900005857",
+        "manufacturer": null,
+        "manufacturerPart": "Type-C-TOP_1",
+        "symbolName": "TYPE-C-TOP_1",
+        "footprintName": "USB-C-SMD_TYPE-C16PIN",
+        "description": ""
+      },
+      {
+        "name": "TYPE_C_SMD_6P",
+        "uuid": "1863614d786646349b71fbcbbfd0d4cf",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900003080",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE_C_SMD_6P",
+        "symbolName": "TYPE_C_SMD_6P",
+        "footprintName": "TYPE-C-SMD_TYPE-C-6P",
+        "description": ""
+      },
+      {
+        "name": "CQ-USB- TYPE-C 16P母座四脚插板有柱",
+        "uuid": "54c94980268f426e8bb21072f22d936b",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900026759",
+        "manufacturer": null,
+        "manufacturerPart": "CQ-USB- TYPE-C 16P母座四脚插板有柱",
+        "symbolName": "CQ-USB- TYPE-C 16P母座四脚插板有柱",
+        "footprintName": "USB-C-SMD_CQ-USB-TYPE-C",
+        "description": ""
+      },
+      {
+        "name": "TYPE-C_C9900008394",
+        "uuid": "7ac17a146e154db7bf623a53fd39b361",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900008394",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE-C",
+        "symbolName": "TYPE-C",
+        "footprintName": "USB-C-SMD_TYPE-C-16P-1",
+        "description": ""
+      },
+      {
+        "name": "TYPE-C-16PIN",
+        "uuid": "9f13c156ab864763858f62761224479e",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900062935",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE-C-16PIN",
+        "symbolName": "TYPE-C-16PIN",
+        "footprintName": "USB-TYPE-C-SMD_C9900062935",
+        "description": ""
+      },
+      {
+        "name": "UC.01.51-11-0017,typec",
+        "uuid": "fff14e59ff36442c889af5442d358da4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900066641",
+        "manufacturer": null,
+        "manufacturerPart": "UC.01.51-11-0017,typec",
+        "symbolName": "UC.01.51-11-0017,TYPEC",
+        "footprintName": "TYPE-C-SMD_UC.01.51-11-0017",
+        "description": ""
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:36:31

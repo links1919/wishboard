@@ -1,0 +1,6 @@
+$ lceda-pro session list
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:33:07
+
+{"ok":true,"value":[{"sessionId":"c2514180-6b66-4325-93e3-0e6192999b60","renderId":2,"status":"alive","headless":false,"origin":"user","path":null,"title":"嘉立创EDA(专业版) - V4.1.126"}],"logs":[],"durationMs":0}
+# exit: 0  end: 2026-12-06 18:33:08

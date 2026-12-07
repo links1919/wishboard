@@ -1,0 +1,16 @@
+$ node scripts/eda.js screenshot --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --out $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/review/build-v1'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 20:00:28
+{
+  "ok": true,
+  "value": {
+    "dir": "c:\\Users\\42040\\Desktop\\text\\my text\\AIç”»PCBé¡¹ç›®\\wishboard\\runs\\2026-12-06_fable-5.2_555\\review\\build-v1",
+    "files": [
+      {
+        "file": "c:\\Users\\42040\\Desktop\\text\\my text\\AIç”»PCBé¡¹ç›®\\wishboard\\runs\\2026-12-06_fable-5.2_555\\review\\build-v1\\P1.png",
+        "size": 208252
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 20:00:49

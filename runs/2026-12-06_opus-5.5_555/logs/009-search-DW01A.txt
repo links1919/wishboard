@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q DW01A --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:34:06
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "DW01A",
+        "uuid": "63854695116349d88df1336b353513c8",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2927799",
+        "manufacturer": "YONGYUTAI(永裕泰)",
+        "manufacturerPart": "DW01A",
+        "symbolName": "DW01A_C2927799",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+        "description": "工作电压:1.5V~8V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01A_C41398501",
+        "uuid": "70f1a079150f4610b484c7c627d18a34",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C41398501",
+        "manufacturer": "PJSEMI(平晶微)",
+        "manufacturerPart": "DW01A",
+        "symbolName": "DW01A_C41398501",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "工作电压:1V~5.5V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01A-JSM",
+        "uuid": "16186d521e134e66858440228fa01d25",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C39846919",
+        "manufacturer": "JSMSEMI(杰盛微)",
+        "manufacturerPart": "DW01A-JSM",
+        "symbolName": "DW01A-JSM",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "工作电压:300mV~6V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01-A/J",
+        "uuid": "a8a750694289470f9b0c574a9e1d89b1",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C18186335",
+        "manufacturer": "FM(富满)",
+        "manufacturerPart": "DW01-A/J",
+        "symbolName": "DW01-A/J",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "工作电压:1.5V~9V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "FHDW01A",
+        "uuid": "6e3554058bf04672ade0ebf343a4e049",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2929050",
+        "manufacturer": "鑫飞宏",
+        "manufacturerPart": "FHDW01A",
+        "symbolName": "FHDW01A",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "工作电压:1.5V~10V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01A_C351410",
+        "uuid": "1614f5ebef30448c9e5f4a485e577b7a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C351410",
+        "manufacturer": "PUOLOP(迪浦)",
+        "manufacturerPart": "DW01A",
+        "symbolName": "DW01A_C351410",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+        "description": "工作电压:300mV~10V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01A_C42380662",
+        "uuid": "4b0b6e4dd2ff4d388303e4f382698533",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C42380662",
+        "manufacturer": "Slkor(萨科微)",
+        "manufacturerPart": "DW01A",
+        "symbolName": "DW01A_C42380662",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.9-BL",
+        "description": "工作电压:1.5V~10V;最大充电电流:-;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "DW01A_C85680",
+        "uuid": "c2475a78b0b74cdca9f3e50fa1d1af58",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C85680",
+        "manufacturer": null,
+        "manufacturerPart": "DW01A",
+        "symbolName": "DW01A",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+        "description": "锂电池保护IC"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:34:19

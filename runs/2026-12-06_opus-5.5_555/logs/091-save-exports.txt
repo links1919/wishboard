@@ -1,0 +1,77 @@
+$ python tools/save_exports.py logs/088-export-manufacturing.txt outputs
+# cwd: /c/Users/42040/Desktop/text/my text/AI画PCB项目/wishboard/runs/2026-12-06_fable-5.2_555
+# start: 2026-12-07 03:06:35
+gerber: Gerber_LiPo-555-Breathing-LED.zip (58948 bytes)
+    Gerber_TopLayer.GTL                                 62597
+    Gerber_BottomLayer.GBL                              11505
+    Gerber_TopSilkscreenLayer.GTO                       33580
+    Gerber_BottomSilkscreenLayer.GBO                      631
+    Gerber_TopSolderMaskLayer.GTS                        4243
+    Gerber_BottomSolderMaskLayer.GBS                      925
+    Gerber_TopPasteMaskLayer.GTP                        12978
+    Gerber_BoardOutlineLayer.GKO                          742
+    Gerber_DocumentLayer.GDL                             3028
+    Gerber_DrillDrawingLayer.GDD                        88840
+    Drill_PTH_Through.DRL                                 877
+    Drill_PTH_Through_Via.DRL                             478
+    FlyingProbeTesting.json                             10928
+    PCB下单必读.txt                                            94
+bom: BOM_LiPo-555-Breathing-LED.xlsx (8488 bytes)
+    No. | Quantity | Comment | Designator | Footprint | Value | Manufacturer Part | Manufacturer | Supplier Part | Supplier
+    1 | 4 | 10uF | C1,C2,C4,C6 | C0805 | 10uF | CL21A106KAYNNNE | SAMSUNG(三星) | C15850 | LCSC
+    2 | 2 | CC0603KRX7R9BB104 | C3,C5 | C0603 | 100nF | CC0603KRX7R9BB104 | YAGEO(国巨) | C14663 | LCSC
+    3 | 1 | 0603B103K500NT | C7 | C0603 | 10nF | 0603B103K500NT | FH(风华) | C57112 | LCSC
+    4 | 1 | 22uF | C8 | C0805 | 22uF | CL21A226MAQNNNE | SAMSUNG(三星) | C45783 | LCSC
+    5 | 1 | KT-0603R | D1 | LED-SMD_L1.6-W0.8-R-RD |  | KT-0603R | KENTO | C2286 | LCSC
+    6 | 1 | 19-217/GHC-YR1S2/3T | D2 | LED0603-RD |  | 19-217/GHC-YR1S2/3T | EVERLIGHT(亿光) | C72043 | LCSC
+    7 | 1 | NCD0805R1 | D3 | LED0805-RD |  | NCD0805R1 | 国星光电 | C84256 | LCSC
+    8 | 1 | TYPE-C 6PIN | J1 | USB-SMD_TYPE-C-6PIN |  | TYPE-C 6PIN | SHOU HAN(首韩) | C7507406 | LCSC
+    9 | 1 | S2B-PH-SM4-TB(LF)(SN) | J2 | CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN |  | S2B-PH-SM4-TB(LF)(SN) | JST | C295747 | LCSC
+    10 | 1 | FS8205A | Q1 | TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2 |  | FS8205A | FORTUNE(富晶) | C16052 | LCSC
+    11 | 1 | S8050 J3Y(RANGE:200-350) | Q2 | SOT-23-3_L3.0-W1.7-P0.95-LS2.9-BR |  | S8050 J3Y(RANGE:200-350) | CJ(江苏长电/长晶) | C2146 | LCSC
+    12 | 2 | 5.1kΩ | R1,R2 | R0603 | 5.1kΩ | 0603WAF5101T5E | UNI-ROYAL(厚声) | C23186 | LCSC
+    13 | 1 | 3.9kΩ | R3 | R0603 | 3.9kΩ | 0603WAF3901T5E | UNI-ROYAL(厚声) | C23018 | LCSC
+    14 | 3 | 1kΩ | R4,R5,R7 | R0603 | 1kΩ | 0603WAF1001T5E | UNI-ROYAL(厚声) | C21190 | LCSC
+    15 | 1 | 100Ω | R6 | R0603 | 100Ω | 0603WAF1000T5E | UNI-ROYAL(厚声) | C22775 | LCSC
+    16 | 3 | 47kΩ | R8,R10,R11 | R0603 | 47kΩ | 0603WAF4702T5E | UNI-ROYAL(厚声) | C25819 | LCSC
+    17 | 1 | 330kΩ | R9 | R0603 | 330kΩ | 0603WAF3303T5E | UNI-ROYAL(厚声) | C23137 | LCSC
+    18 | 1 | 150Ω | R12 | R0603 | 150Ω | 0603WAF1500T5E | UNI-ROYAL(厚声) | C22808 | LCSC
+    19 | 1 | SK12D07VG4 | SW1 | SW-TH_SK12D07VG4 |  | SK12D07VG4 | SHOU HAN(首韩) | C393937 | LCSC
+    20 | 1 | TP4056-42-ESOP8 | U1 | ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP |  | TP4056-42-ESOP8 | TOPPOWER(南京拓微) | C16581 | LCSC
+    21 | 1 | DW01A | U2 | SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL |  | DW01A | PUOLOP(迪浦) | C351410 | LCSC
+    22 | 1 | LMC555CMX/NOPB | U3 | SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL |  | LMC555CMX/NOPB | TI(德州仪器) | C90760 | LCSC
+     |  |  |  |  |  |  |  |  | 
+pnp: PickAndPlace_LiPo-555-Breathing-LED.xlsx (10143 bytes)
+    Designator | Device | Footprint | Mid X | Mid Y | Ref X | Ref Y | Pad X | Pad Y | Pins | Layer | Rotation | SMD | Comment | Value | Type | Supplier | Datasheet
+    C1 | CL21A106KAYNNNE_C15850 | C0805 | 14.224mm | 16.256mm | 14.224mm | 16.256mm | 14.224mm | 17.256mm | 2 | T | 270 | Yes | 10uF | 10uF |  | LCSC | https://item.szlcsc.com/datasheet/CL21A106KAYNNNE/16532.html
+    C2 | CL21A106KAYNNNE_C15850 | C0805 | 22.86mm | 22.482mm | 22.86mm | 22.482mm | 22.86mm | 23.482mm | 2 | T | 270 | Yes | 10uF | 10uF |  | LCSC | https://item.szlcsc.com/datasheet/CL21A106KAYNNNE/16532.html
+    C3 | CC0603KRX7R9BB104 | C0603 | 31.115mm | 10.668mm | 31.115mm | 10.668mm | 31.115mm | 9.968mm | 2 | T | 90 | Yes | CC0603KRX7R9BB104 | 100nF |  | LCSC | https://item.szlcsc.com/datasheet/CC0603KRX7R9BB104/15331.html
+    C4 | CL21A106KAYNNNE_C15850 | C0805 | 29.21mm | 6.604mm | 29.21mm | 6.604mm | 29.21mm | 7.604mm | 2 | T | 270 | Yes | 10uF | 10uF |  | LCSC | https://item.szlcsc.com/datasheet/CL21A106KAYNNNE/16532.html
+    C5 | CC0603KRX7R9BB104 | C0603 | 17.907mm | 12.7mm | 17.907mm | 12.7mm | 18.607mm | 12.7mm | 2 | T | 180 | Yes | CC0603KRX7R9BB104 | 100nF |  | LCSC | https://item.szlcsc.com/datasheet/CC0603KRX7R9BB104/15331.html
+    C6 | CL21A106KAYNNNE_C15850 | C0805 | 20.32mm | 5.588mm | 20.32mm | 5.588mm | 20.32mm | 6.588mm | 2 | T | 270 | Yes | 10uF | 10uF |  | LCSC | https://item.szlcsc.com/datasheet/CL21A106KAYNNNE/16532.html
+    C7 | 0603B103K500NT | C0603 | 18.288mm | 4.953mm | 18.288mm | 4.953mm | 18.288mm | 5.653mm | 2 | T | 270 | Yes | 0603B103K500NT | 10nF |  | LCSC | https://item.szlcsc.com/datasheet/0603B103K500NT/58143.html
+    C8 | CL21A226MAQNNNE | C0805 | 8.458mm | 5.588mm | 8.458mm | 5.588mm | 8.458mm | 6.588mm | 2 | T | 270 | Yes | 22uF | 22uF |  | LCSC | https://item.szlcsc.com/datasheet/CL21A226MAQNNNE/46786.html
+    D1 | KT-0603R | LED-SMD_L1.6-W0.8-R-RD | 13.208mm | 24.511mm | 13.208mm | 24.511mm | 12.458mm | 24.511mm | 2 | T | 180 | Yes | KT-0603R |  |  | LCSC | https://item.szlcsc.com/datasheet/KT-0603R/2659.html
+    D2 | 19-217/GHC-YR1S2/3T | LED0603-RD | 13.208mm | 26.289mm | 13.208mm | 26.289mm | 13.957mm | 26.289mm | 2 | T | 180 | Yes | 19-217/GHC-YR1S2/3T |  |  | LCSC | 
+    D3 | NCD0805R1 | LED0805-RD | 3.749mm | 3.556mm | 3.749mm | 3.556mm | 3.749mm | 4.656mm | 2 | T | 270 | Yes | NCD0805R1 |  |  | LCSC | https://item.szlcsc.com/datasheet/NCD0805R1/85425.html
+    J1 | TYPE-C 6PIN | USB-SMD_TYPE-C-6PIN | 4.826mm | 20.32mm | 4.826mm | 20.32mm | 6.535mm | 24.64mm | 10 | T | 270 | No | TYPE-C 6PIN |  |  | LCSC | https://item.szlcsc.com/datasheet/TYPE-C%25206PIN/8598428.html
+    J2 | S2B-PH-SM4-TB(LF)(SN) | CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN | 36.322mm | 22.991mm | 36.322mm | 22.991mm | 37.322mm | 20.066mm | 4 | T | 180 | Yes | S2B-PH-SM4-TB(LF)(SN) |  |  | LCSC | https://item.szlcsc.com/datasheet/S2B-PH-SM4-TB(LF)(SN)/280164.html
+    Q1 | FS8205A_C16052 | TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2 | 28.194mm | 20.066mm | 28.194mm | 20.066mm | 24.994mm | 21.041mm | 8 | T | 270 | Yes | FS8205A |  | N沟道 | LCSC | https://item.szlcsc.com/datasheet/FS8205A/16734.html
+    Q2 | S8050 J3Y(RANGE:200-350) | SOT-23-3_L3.0-W1.7-P0.95-LS2.9-BR | 3.749mm | 7.408mm | 3.749mm | 7.408mm | 4.699mm | 8.509mm | 3 | T | 90 | Yes | S8050 J3Y(RANGE:200-350) |  |  | LCSC | https://item.szlcsc.com/datasheet/S8050%2520J3Y(RANGE%253A200-350)/2503.html
+    R1 | 0603WAF5101T5E | R0603 | 9.144mm | 20.82mm | 9.144mm | 20.82mm | 8.391mm | 20.82mm | 2 | T | 0 | Yes | 5.1kΩ | 5.1kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF5101T5E/23913.html
+    R2 | 0603WAF5101T5E | R0603 | 12.192mm | 19.82mm | 12.192mm | 19.82mm | 11.439mm | 19.82mm | 2 | T | 0 | Yes | 5.1kΩ | 5.1kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF5101T5E/23913.html
+    R3 | 0603WAF3901T5E | R0603 | 18.415mm | 15.494mm | 18.415mm | 15.494mm | 18.415mm | 16.247mm | 2 | T | 270 | Yes | 3.9kΩ | 3.9kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF3901T5E/23745.html
+    R4 | 0603WAF1001T5E | R0603 | 10.033mm | 24.511mm | 10.033mm | 24.511mm | 9.28mm | 24.511mm | 2 | T | 0 | Yes | 1kΩ | 1kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF1001T5E/21904.html
+    R5 | 0603WAF1001T5E | R0603 | 10.033mm | 26.289mm | 10.033mm | 26.289mm | 9.28mm | 26.289mm | 2 | T | 0 | Yes | 1kΩ | 1kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF1001T5E/21904.html
+    R6 | 0603WAF1000T5E | R0603 | 33.782mm | 9.968mm | 33.782mm | 9.968mm | 34.535mm | 9.968mm | 2 | T | 180 | Yes | 100Ω | 100Ω | 厚膜电阻 | LCSC | https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+    R7 | 0603WAF1001T5E | R0603 | 28.194mm | 16.637mm | 28.194mm | 16.637mm | 28.194mm | 15.884mm | 2 | T | 90 | Yes | 1kΩ | 1kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF1001T5E/21904.html
+    R8 | 0603WAF4702T5E | R0603 | 20.32mm | 12.192mm | 20.32mm | 12.192mm | 20.32mm | 12.945mm | 2 | T | 270 | Yes | 47kΩ | 47kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF4702T5E/26562.html
+    R9 | 0603WAF3303T5E | R0603 | 20.32mm | 9.144mm | 20.32mm | 9.144mm | 20.32mm | 9.897mm | 2 | T | 270 | Yes | 330kΩ | 330kΩ | 厚膜电阻 | LCSC | https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+    R10 | 0603WAF4702T5E | R0603 | 10.033mm | 8.509mm | 10.033mm | 8.509mm | 10.786mm | 8.509mm | 2 | T | 180 | Yes | 47kΩ | 47kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF4702T5E/26562.html
+    R11 | 0603WAF4702T5E | R0603 | 6.858mm | 8.509mm | 6.858mm | 8.509mm | 7.611mm | 8.509mm | 2 | T | 180 | Yes | 47kΩ | 47kΩ | 厚膜电阻 | LCSC | https://item.szlcsc.com/datasheet/0603WAF4702T5E/26562.html
+    R12 | 0603WAF1500T5E | R0603 | 6.35mm | 2.456mm | 6.35mm | 2.456mm | 7.103mm | 2.456mm | 2 | T | 180 | Yes | 150Ω | 150Ω | 厚膜电阻 | LCSC | https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+    SW1 | SK12D07VG4 | SW-TH_SK12D07VG4 | 35.322mm | 5.004mm | 35.322mm | 5.004mm | 33.322mm | 5.004mm | 5 | T | 0 | No | SK12D07VG4 |  |  | LCSC | https://item.szlcsc.com/datasheet/SK12D07VG4/372549.html
+    U1 | TP4056-42-ESOP8 | ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP | 19.05mm | 20.574mm | 19.05mm | 20.574mm | 17.145mm | 17.666mm | 9 | T | 0 | Yes | TP4056-42-ESOP8 |  |  | LCSC | https://item.szlcsc.com/datasheet/TP4056-42-ESOP8/17264.html
+    U2 | DW01A_C351410 | SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL | 28.194mm | 13.208mm | 28.194mm | 13.208mm | 29.144mm | 14.357mm | 6 | T | 180 | Yes | DW01A |  |  | LCSC | https://item.szlcsc.com/datasheet/DW01A/327628.html
+    U3 | LMC555CMX/NOPB | SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL | 15.24mm | 9.144mm | 15.24mm | 9.144mm | 12.64mm | 11.049mm | 8 | T | 270 | Yes | LMC555CMX/NOPB |  |  | LCSC | https://www.ti.com/cn/lit/gpn/lmc555
+# exit: 0  end: 2026-12-07 03:06:36

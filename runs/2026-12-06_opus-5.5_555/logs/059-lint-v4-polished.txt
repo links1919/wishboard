@@ -1,0 +1,7 @@
+$ node scripts/lint-layout.js --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:32:34
+warn L009: label "DW_VCC" sits on R6.1
+  Schematic1/P1: 31 parts, 143 wire segments, score 98
+layout score 98/100 (0 error(s), 1 warning(s))
+# exit: 0  end: 2026-12-07 02:32:34

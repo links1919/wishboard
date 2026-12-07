@@ -1,0 +1,24 @@
+$ node scripts/eda.js search --lcsc C16581
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:33:53
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 1,
+    "items": [
+      {
+        "name": "TP4056-42-ESOP8",
+        "uuid": "030d737ed3ea4c3ba2427a65e1c362f7",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C16581",
+        "manufacturer": "TOPPOWER(南京拓微)",
+        "manufacturerPart": "TP4056-42-ESOP8",
+        "symbolName": "TP4056",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+        "description": "工作电压:4V~8V;最大充电电流:1A;电池类型:锂电池;电池节数:1;"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:34:05

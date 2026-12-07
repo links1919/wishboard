@@ -1,0 +1,21 @@
+{
+ "ok": true,
+ "value": {
+  "ready": true,
+  "attrs": [
+   {
+    "id": "2f554b1c49fee01d",
+    "key": "Name",
+    "value": "CC2",
+    "visible": true
+   },
+   {
+    "id": "56361560736bd217",
+    "key": "Name",
+    "value": "LED_CHRG_A",
+    "visible": true
+   }
+  ],
+  "png": "(dropped)"
+ }
+}

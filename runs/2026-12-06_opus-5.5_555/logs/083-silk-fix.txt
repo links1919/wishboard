@@ -1,0 +1,293 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/silk_fix.gen.js' --pcb --timeout 400000
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:54:16
+{
+  "ok": true,
+  "value": {
+    "moved": [
+      {
+        "ref": "C1",
+        "ok": true,
+        "got": [
+          465,
+          650,
+          0
+        ]
+      },
+      {
+        "ref": "C2",
+        "ok": true,
+        "got": [
+          945,
+          880,
+          0
+        ]
+      },
+      {
+        "ref": "C3",
+        "ok": true,
+        "got": [
+          1200,
+          490,
+          0
+        ]
+      },
+      {
+        "ref": "C4",
+        "ok": true,
+        "got": [
+          1062,
+          243,
+          0
+        ]
+      },
+      {
+        "ref": "C5",
+        "ok": true,
+        "got": [
+          612,
+          528,
+          0
+        ]
+      },
+      {
+        "ref": "C6",
+        "ok": true,
+        "got": [
+          848,
+          205,
+          0
+        ]
+      },
+      {
+        "ref": "C7",
+        "ok": true,
+        "got": [
+          635,
+          180,
+          0
+        ]
+      },
+      {
+        "ref": "C8",
+        "ok": true,
+        "got": [
+          380,
+          205,
+          0
+        ]
+      },
+      {
+        "ref": "D1",
+        "ok": true,
+        "got": [
+          500,
+          895,
+          0
+        ]
+      },
+      {
+        "ref": "D2",
+        "ok": true,
+        "got": [
+          590,
+          1022,
+          0
+        ]
+      },
+      {
+        "ref": "D3",
+        "ok": true,
+        "got": [
+          45,
+          125,
+          0
+        ]
+      },
+      {
+        "ref": "J1",
+        "ok": true,
+        "got": [
+          110,
+          1010,
+          0
+        ]
+      },
+      {
+        "ref": "J2",
+        "ok": true,
+        "got": [
+          1395,
+          660,
+          0
+        ]
+      },
+      {
+        "ref": "Q1",
+        "ok": true,
+        "got": [
+          1090,
+          880,
+          0
+        ]
+      },
+      {
+        "ref": "Q2",
+        "ok": true,
+        "got": [
+          110,
+          372,
+          0
+        ]
+      },
+      {
+        "ref": "R1",
+        "ok": true,
+        "got": [
+          330,
+          752,
+          0
+        ]
+      },
+      {
+        "ref": "R2",
+        "ok": true,
+        "got": [
+          445,
+          712,
+          0
+        ]
+      },
+      {
+        "ref": "R3",
+        "ok": true,
+        "got": [
+          795,
+          590,
+          0
+        ]
+      },
+      {
+        "ref": "R4",
+        "ok": true,
+        "got": [
+          370,
+          895,
+          0
+        ]
+      },
+      {
+        "ref": "R5",
+        "ok": true,
+        "got": [
+          285,
+          1025,
+          0
+        ]
+      },
+      {
+        "ref": "R6",
+        "ok": true,
+        "got": [
+          1305,
+          428,
+          0
+        ]
+      },
+      {
+        "ref": "R7",
+        "ok": true,
+        "got": [
+          1145,
+          640,
+          0
+        ]
+      },
+      {
+        "ref": "R8",
+        "ok": true,
+        "got": [
+          840,
+          465,
+          0
+        ]
+      },
+      {
+        "ref": "R9",
+        "ok": true,
+        "got": [
+          840,
+          345,
+          0
+        ]
+      },
+      {
+        "ref": "R10",
+        "ok": true,
+        "got": [
+          370,
+          372,
+          0
+        ]
+      },
+      {
+        "ref": "R11",
+        "ok": true,
+        "got": [
+          240,
+          372,
+          0
+        ]
+      },
+      {
+        "ref": "R12",
+        "ok": true,
+        "got": [
+          318,
+          82,
+          0
+        ]
+      },
+      {
+        "ref": "SW1",
+        "ok": true,
+        "got": [
+          1290,
+          300,
+          0
+        ]
+      },
+      {
+        "ref": "U1",
+        "ok": true,
+        "got": [
+          625,
+          958,
+          0
+        ]
+      },
+      {
+        "ref": "U2",
+        "ok": true,
+        "got": [
+          1000,
+          505,
+          0
+        ]
+      },
+      {
+        "ref": "U3",
+        "ok": true,
+        "got": [
+          565,
+          470,
+          0
+        ]
+      }
+    ],
+    "ready": true,
+    "saved": true,
+    "summary": "31/31"
+  }
+}
+# exit: 0  end: 2026-12-07 02:54:49

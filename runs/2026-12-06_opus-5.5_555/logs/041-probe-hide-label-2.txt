@@ -1,0 +1,29 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIÁ\224ªPCBÈ°πÁ\233Æ/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIÁ\224ªPCBÈ°πÁ\233Æ/wishboard/runs/2026-12-06_fable-5.2_555/tools/probe_hide_label.js' --args \{\"wid\":\"3490578161e7ae61\"\}
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 20:07:18
+{
+  "ok": true,
+  "value": {
+    "identity": {
+      "projectId": "d8853731101430d0712b36ef54522afe03ee6131311aa90cb6a45ed339711ee8",
+      "schematicName": "Schematic1",
+      "pageName": "P1"
+    },
+    "wid": "3490578161e7ae61",
+    "update": {
+      "ok": false,
+      "error": {
+        "code": "PRIMITIVE_NOT_FOUND",
+        "message": "ÂõæÂÖÉ‰∏çÂ≠òÂú®: 3490578161e7ae61"
+      }
+    },
+    "persist": {
+      "ok": true,
+      "value": {
+        "waitedMs": 0,
+        "pendingDocs": []
+      }
+    }
+  }
+}
+# exit: 0  end: 2026-12-06 20:07:32

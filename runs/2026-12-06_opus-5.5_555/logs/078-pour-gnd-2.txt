@@ -1,0 +1,73 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/pour_gnd.js' --pcb --args \{\"inset\":20\} --timeout 400000
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:43:30
+{
+  "ok": true,
+  "value": {
+    "ready": true,
+    "boardOutline": [
+      "R",
+      0,
+      1100,
+      1900,
+      1100,
+      0,
+      0
+    ],
+    "border": [
+      "R",
+      20,
+      1080,
+      1860,
+      1060,
+      0,
+      0
+    ],
+    "deleted": true,
+    "created": [
+      {
+        "layer": 1,
+        "id": "1e0620f2bb8b27b5",
+        "src": [
+          "R",
+          20,
+          1080,
+          1860,
+          1060,
+          0,
+          0
+        ]
+      },
+      {
+        "layer": 2,
+        "id": "524458e39eff051d",
+        "src": [
+          "R",
+          20,
+          1080,
+          1860,
+          1060,
+          0,
+          0
+        ]
+      }
+    ],
+    "rebuilt": 2,
+    "fills": [
+      {
+        "id": "1e0620f2bb8b27b5",
+        "PourPrimitiveId": "1e0620f2bb8b27b5",
+        "Layer": 1,
+        "regions": 67
+      },
+      {
+        "id": "524458e39eff051d",
+        "PourPrimitiveId": "524458e39eff051d",
+        "Layer": 2,
+        "regions": 17
+      }
+    ],
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-07 02:43:56

@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q PH2.0\ 2P --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:36:45
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "PH2.0-2P",
+        "uuid": "75bc055d35c146329791a7986359a361",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900095162",
+        "manufacturer": null,
+        "manufacturerPart": "PH2.0-2P",
+        "symbolName": "PH2.0-2P_C9900095162",
+        "footprintName": "CONN-TH_2P-P2.00_BOSSIE_BX-PH2.0-2PZZ",
+        "description": ""
+      },
+      {
+        "name": "A2001LF-02A",
+        "uuid": "f3958734cfbd4ccc9df9dbd857f1cd7e",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900020047",
+        "manufacturer": null,
+        "manufacturerPart": "A2001LF-02A",
+        "symbolName": "A2001LF-02A_C9900020047",
+        "footprintName": "CONN-SMD_PH2.0-1X2PW",
+        "description": ""
+      },
+      {
+        "name": "PH2.0-LI-4P",
+        "uuid": "63bda598a7f84e8fb959386e86f92857",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900014055",
+        "manufacturer": null,
+        "manufacturerPart": "PH2.0-LI-4P",
+        "symbolName": "PH2.0-LI-4P",
+        "footprintName": "CONN-TH_4P-P2.00_HX20007-4A",
+        "description": ""
+      },
+      {
+        "name": "PH2.0-WS-3P",
+        "uuid": "092efa2f183d41e594e87dab26771d83",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900009414",
+        "manufacturer": null,
+        "manufacturerPart": "PH2.0-WS-3P",
+        "symbolName": "PH2.0-WS-3P_C9900009414",
+        "footprintName": "CONN-SMD_3P-P2.00_C9900009414",
+        "description": ""
+      },
+      {
+        "name": "XH2.0MM-8P-卧贴,逆变",
+        "uuid": "58750618df4944c0b7adad928039b6b5",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900021466",
+        "manufacturer": null,
+        "manufacturerPart": "XH2.0MM-8P-卧贴,逆变",
+        "symbolName": "XH2.0MM-8P-卧贴,逆变",
+        "footprintName": "CONN-SMD_8P-P2.00_XH2.0MM-8P",
+        "description": ""
+      },
+      {
+        "name": "PH2.02X3PSMT",
+        "uuid": "81f0c0c131234601b90c43f360df2640",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900013123",
+        "manufacturer": null,
+        "manufacturerPart": "PH2.02X3PSMT",
+        "symbolName": "PH2.02X3PSMT",
+        "footprintName": "HDR-SMD_6P-P2.00-V-F-R2-C3-LS6.5",
+        "description": ""
+      },
+      {
+        "name": "1-1775333-6",
+        "uuid": "17fe6a8c596a4b71b1afafcf3ea90f7d",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900129337",
+        "manufacturer": null,
+        "manufacturerPart": "1-1775333-6",
+        "symbolName": "1-1775333-6",
+        "footprintName": "FPC-SMD_16P-P0.50_1-1775333-6",
+        "description": ""
+      },
+      {
+        "name": "BetteryPH2.0H=5.3mm公座",
+        "uuid": "0a29266c2b1d405bb456f4e9f340c628",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900012667",
+        "manufacturer": null,
+        "manufacturerPart": "BetteryPH2.0H=5.3mm公座",
+        "symbolName": "BETTERYPH2.0H=5.3MM公座",
+        "footprintName": "BAT-SMD_ETTERYPH2.0H",
+        "description": ""
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:36:58

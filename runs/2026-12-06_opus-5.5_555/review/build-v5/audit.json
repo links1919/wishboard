@@ -1,0 +1,1045 @@
+{
+  "schema": "eprj3-netlist-audit/1",
+  "project": {
+    "dir": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project",
+    "name": "LiPo-555-Breathing-LED",
+    "designFile": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\design\\design.json"
+  },
+  "spec": {
+    "name": "LiPo-555-Breathing-LED",
+    "powers": {
+      "VBUS": "up",
+      "VBAT": "up",
+      "VSYS": "up",
+      "GND": "down"
+    },
+    "parts": [
+      {
+        "id": "J1",
+        "ref": "J1",
+        "symbol": "TYPE-C 6PIN",
+        "value": null,
+        "pins": {
+          "1": "GND",
+          "2": "GND",
+          "3": "GND",
+          "4": "GND",
+          "A9": "VBUS",
+          "B9": "VBUS",
+          "A12": "GND",
+          "B12": "GND",
+          "A5": "CC1",
+          "B5": "CC2"
+        }
+      },
+      {
+        "id": "R1",
+        "ref": "R1",
+        "symbol": "0603WAF5101T5E",
+        "value": "5.1k",
+        "pins": {
+          "1": "CC1",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "R2",
+        "ref": "R2",
+        "symbol": "0603WAF5101T5E",
+        "value": "5.1k",
+        "pins": {
+          "1": "CC2",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "C1",
+        "ref": "C1",
+        "symbol": "CL21A106KAYNNNE_C15850",
+        "value": "10uF",
+        "pins": {
+          "1": "VBUS",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "U1",
+        "ref": "U1",
+        "symbol": "TP4056-42-ESOP8",
+        "value": null,
+        "pins": {
+          "1": "GND",
+          "2": "PROG",
+          "3": "GND",
+          "4": "VBUS",
+          "5": "VBAT",
+          "6": "STDBY",
+          "7": "CHRG",
+          "8": "VBUS",
+          "9": "GND"
+        }
+      },
+      {
+        "id": "R3",
+        "ref": "R3",
+        "symbol": "0603WAF3901T5E",
+        "value": "3.9k",
+        "pins": {
+          "1": "PROG",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "R4",
+        "ref": "R4",
+        "symbol": "0603WAF1001T5E",
+        "value": "1k",
+        "pins": {
+          "1": "VBUS",
+          "2": "D1_A"
+        }
+      },
+      {
+        "id": "D1",
+        "ref": "D1",
+        "symbol": "KT-0603R",
+        "value": "RED",
+        "pins": {
+          "1": "D1_A",
+          "2": "CHRG"
+        }
+      },
+      {
+        "id": "R5",
+        "ref": "R5",
+        "symbol": "0603WAF1001T5E",
+        "value": "1k",
+        "pins": {
+          "1": "VBUS",
+          "2": "D2_A"
+        }
+      },
+      {
+        "id": "D2",
+        "ref": "D2",
+        "symbol": "19-217/GHC-YR1S2/3T",
+        "value": "GREEN",
+        "pins": {
+          "1": "STDBY",
+          "2": "D2_A"
+        }
+      },
+      {
+        "id": "C2",
+        "ref": "C2",
+        "symbol": "CL21A106KAYNNNE_C15850",
+        "value": "10uF",
+        "pins": {
+          "1": "VBAT",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "J2",
+        "ref": "J2",
+        "symbol": "S2B-PH-SM4-TB(LF)(SN)",
+        "value": null,
+        "pins": {
+          "1": "VBAT",
+          "2": "BAT_N",
+          "3": "NC",
+          "4": "NC"
+        }
+      },
+      {
+        "id": "U2",
+        "ref": "U2",
+        "symbol": "DW01A_C351410",
+        "value": null,
+        "pins": {
+          "1": "DW_OD",
+          "2": "DW_VM",
+          "3": "DW_OC",
+          "4": "NC",
+          "5": "DW_VCC",
+          "6": "BAT_N"
+        }
+      },
+      {
+        "id": "Q1",
+        "ref": "Q1",
+        "symbol": "FS8205A_C16052",
+        "value": null,
+        "pins": {
+          "1": "FET_D",
+          "2": "GND",
+          "3": "GND",
+          "4": "DW_OC",
+          "5": "DW_OD",
+          "6": "BAT_N",
+          "7": "BAT_N",
+          "8": "FET_D"
+        }
+      },
+      {
+        "id": "R6",
+        "ref": "R6",
+        "symbol": "0603WAF1000T5E",
+        "value": "100R",
+        "pins": {
+          "1": "VBAT",
+          "2": "DW_VCC"
+        }
+      },
+      {
+        "id": "C3",
+        "ref": "C3",
+        "symbol": "CC0603KRX7R9BB104",
+        "value": "100nF",
+        "pins": {
+          "1": "DW_VCC",
+          "2": "BAT_N"
+        }
+      },
+      {
+        "id": "R7",
+        "ref": "R7",
+        "symbol": "0603WAF1001T5E",
+        "value": "1k",
+        "pins": {
+          "1": "DW_VM",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "SW1",
+        "ref": "SW1",
+        "symbol": "SK12D07VG4",
+        "value": null,
+        "pins": {
+          "1": "NC",
+          "2": "VSYS",
+          "3": "VBAT",
+          "4": "NC",
+          "5": "NC"
+        }
+      },
+      {
+        "id": "C4",
+        "ref": "C4",
+        "symbol": "CL21A106KAYNNNE_C15850",
+        "value": "10uF",
+        "pins": {
+          "1": "VSYS",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "U3",
+        "ref": "U3",
+        "symbol": "LMC555CMX/NOPB",
+        "value": null,
+        "pins": {
+          "1": "GND",
+          "2": "TMR_CAP",
+          "3": "TMR_OUT",
+          "4": "VSYS",
+          "5": "TMR_CV",
+          "6": "TMR_CAP",
+          "7": "TMR_DIS",
+          "8": "VSYS"
+        }
+      },
+      {
+        "id": "C5",
+        "ref": "C5",
+        "symbol": "CC0603KRX7R9BB104",
+        "value": "100nF",
+        "pins": {
+          "1": "VSYS",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "R8",
+        "ref": "R8",
+        "symbol": "0603WAF4702T5E",
+        "value": "47k",
+        "pins": {
+          "1": "VSYS",
+          "2": "TMR_DIS"
+        }
+      },
+      {
+        "id": "R9",
+        "ref": "R9",
+        "symbol": "0603WAF3303T5E",
+        "value": "330k",
+        "pins": {
+          "1": "TMR_DIS",
+          "2": "TMR_CAP"
+        }
+      },
+      {
+        "id": "C6",
+        "ref": "C6",
+        "symbol": "CL21A106KAYNNNE_C15850",
+        "value": "10uF",
+        "pins": {
+          "1": "TMR_CAP",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "C7",
+        "ref": "C7",
+        "symbol": "0603B103K500NT",
+        "value": "10nF",
+        "pins": {
+          "1": "TMR_CV",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "R10",
+        "ref": "R10",
+        "symbol": "0603WAF4702T5E",
+        "value": "47k",
+        "pins": {
+          "1": "TMR_OUT",
+          "2": "BREATH"
+        }
+      },
+      {
+        "id": "C8",
+        "ref": "C8",
+        "symbol": "CL21A226MAQNNNE",
+        "value": "22uF",
+        "pins": {
+          "1": "BREATH",
+          "2": "GND"
+        }
+      },
+      {
+        "id": "R11",
+        "ref": "R11",
+        "symbol": "0603WAF4702T5E",
+        "value": "47k",
+        "pins": {
+          "1": "BREATH",
+          "2": "Q2_B"
+        }
+      },
+      {
+        "id": "Q2",
+        "ref": "Q2",
+        "symbol": "S8050 J3Y(RANGE:200-350)",
+        "value": null,
+        "pins": {
+          "1": "Q2_B",
+          "2": "GND",
+          "3": "LED_K"
+        }
+      },
+      {
+        "id": "R12",
+        "ref": "R12",
+        "symbol": "0603WAF1500T5E",
+        "value": "150R",
+        "pins": {
+          "1": "VSYS",
+          "2": "LED_A"
+        }
+      },
+      {
+        "id": "D3",
+        "ref": "D3",
+        "symbol": "NCD0805R1",
+        "value": "RED",
+        "pins": {
+          "1": "LED_K",
+          "2": "LED_A"
+        }
+      }
+    ],
+    "expect": {
+      "decoupling": true,
+      "valueRange": [
+        {
+          "ref": "R3",
+          "min": "3.6k",
+          "max": "4.3k"
+        },
+        {
+          "ref": "R1",
+          "min": "4.9k",
+          "max": "5.3k"
+        },
+        {
+          "ref": "R2",
+          "min": "4.9k",
+          "max": "5.3k"
+        },
+        {
+          "ref": "R12",
+          "min": "100R",
+          "max": "220R"
+        }
+      ]
+    }
+  },
+  "built": {
+    "sheets": [
+      {
+        "schematic": "Schematic1",
+        "sheet": "P1",
+        "pins": 121,
+        "nets": 25,
+        "unconnected": 6
+      }
+    ],
+    "nets": [
+      {
+        "name": "BAT_N",
+        "pins": [
+          "C3.2",
+          "J2.2",
+          "Q1.6",
+          "Q1.7",
+          "U2.6"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "BREATH",
+        "pins": [
+          "C8.1",
+          "R10.2",
+          "R11.1"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "CC1",
+        "pins": [
+          "J1.A5",
+          "R1.1"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "CC2",
+        "pins": [
+          "J1.B5",
+          "R2.1"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "CHRG",
+        "pins": [
+          "D1.2",
+          "U1.7"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "D1_A",
+        "pins": [
+          "D1.1",
+          "R4.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "D2_A",
+        "pins": [
+          "D2.2",
+          "R5.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "DW_OC",
+        "pins": [
+          "Q1.4",
+          "U2.3"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "DW_OD",
+        "pins": [
+          "Q1.5",
+          "U2.1"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "DW_VCC",
+        "pins": [
+          "C3.1",
+          "R6.2",
+          "U2.5"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "DW_VM",
+        "pins": [
+          "R7.1",
+          "U2.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "FET_D",
+        "pins": [
+          "Q1.1",
+          "Q1.8"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "C1.2",
+          "C2.2",
+          "C4.2",
+          "C5.2",
+          "C6.2",
+          "C7.2",
+          "C8.2",
+          "J1.1",
+          "J1.2",
+          "J1.3",
+          "J1.4",
+          "J1.A12",
+          "J1.B12",
+          "Q1.2",
+          "Q1.3",
+          "Q2.2",
+          "R1.2",
+          "R2.2",
+          "R3.2",
+          "R7.2",
+          "U1.1",
+          "U1.3",
+          "U1.9",
+          "U3.1"
+        ],
+        "flags": 13,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "LED_A",
+        "pins": [
+          "D3.2",
+          "R12.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "LED_K",
+        "pins": [
+          "D3.1",
+          "Q2.3"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "PROG",
+        "pins": [
+          "R3.1",
+          "U1.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "Q2_B",
+        "pins": [
+          "Q2.1",
+          "R11.2"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "STDBY",
+        "pins": [
+          "D2.1",
+          "U1.6"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "TMR_CAP",
+        "pins": [
+          "C6.1",
+          "R9.2",
+          "U3.2",
+          "U3.6"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "TMR_CV",
+        "pins": [
+          "C7.1",
+          "U3.5"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "TMR_DIS",
+        "pins": [
+          "R8.2",
+          "R9.1",
+          "U3.7"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "TMR_OUT",
+        "pins": [
+          "R10.1",
+          "U3.3"
+        ],
+        "flags": 0,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "VBAT",
+        "pins": [
+          "C2.1",
+          "J2.1",
+          "R6.1",
+          "SW1.3",
+          "U1.5"
+        ],
+        "flags": 4,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "VBUS",
+        "pins": [
+          "C1.1",
+          "J1.A9",
+          "J1.B9",
+          "R4.1",
+          "R5.1",
+          "U1.4",
+          "U1.8"
+        ],
+        "flags": 2,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      },
+      {
+        "name": "VSYS",
+        "pins": [
+          "C4.1",
+          "C5.1",
+          "R12.1",
+          "R8.1",
+          "SW1.2",
+          "U3.4",
+          "U3.8"
+        ],
+        "flags": 3,
+        "sheets": [
+          "Schematic1/P1"
+        ]
+      }
+    ],
+    "unconnected": [
+      {
+        "pin": "J2.3",
+        "name": "3",
+        "where": "Schematic1/P1"
+      },
+      {
+        "pin": "J2.4",
+        "name": "4",
+        "where": "Schematic1/P1"
+      },
+      {
+        "pin": "SW1.1",
+        "name": "1",
+        "where": "Schematic1/P1"
+      },
+      {
+        "pin": "SW1.4",
+        "name": "4",
+        "where": "Schematic1/P1"
+      },
+      {
+        "pin": "SW1.5",
+        "name": "5",
+        "where": "Schematic1/P1"
+      },
+      {
+        "pin": "U2.4",
+        "name": "TD",
+        "where": "Schematic1/P1"
+      }
+    ],
+    "pcb": [
+      {
+        "pcb": "PCB1",
+        "nets": [
+          {
+            "name": "BAT_N",
+            "pads": [
+              "C3.2",
+              "J2.2",
+              "Q1.6",
+              "Q1.7",
+              "U2.6"
+            ]
+          },
+          {
+            "name": "BREATH",
+            "pads": [
+              "C8.1",
+              "R10.2",
+              "R11.1"
+            ]
+          },
+          {
+            "name": "CC1",
+            "pads": [
+              "J1.A5",
+              "R1.1"
+            ]
+          },
+          {
+            "name": "CC2",
+            "pads": [
+              "J1.B5",
+              "R2.1"
+            ]
+          },
+          {
+            "name": "CHRG",
+            "pads": [
+              "D1.2",
+              "U1.7"
+            ]
+          },
+          {
+            "name": "D1_A",
+            "pads": [
+              "D1.1",
+              "R4.2"
+            ]
+          },
+          {
+            "name": "D2_A",
+            "pads": [
+              "D2.2",
+              "R5.2"
+            ]
+          },
+          {
+            "name": "DW_OC",
+            "pads": [
+              "Q1.4",
+              "U2.3"
+            ]
+          },
+          {
+            "name": "DW_OD",
+            "pads": [
+              "Q1.5",
+              "U2.1"
+            ]
+          },
+          {
+            "name": "DW_VCC",
+            "pads": [
+              "C3.1",
+              "R6.2",
+              "U2.5"
+            ]
+          },
+          {
+            "name": "DW_VM",
+            "pads": [
+              "R7.1",
+              "U2.2"
+            ]
+          },
+          {
+            "name": "FET_D",
+            "pads": [
+              "Q1.1",
+              "Q1.8"
+            ]
+          },
+          {
+            "name": "GND",
+            "pads": [
+              "C1.2",
+              "C2.2",
+              "C4.2",
+              "C5.2",
+              "C6.2",
+              "C7.2",
+              "C8.2",
+              "J1.1",
+              "J1.2",
+              "J1.3",
+              "J1.4",
+              "J1.A12",
+              "J1.B12",
+              "Q1.2",
+              "Q1.3",
+              "Q2.2",
+              "R1.2",
+              "R2.2",
+              "R3.2",
+              "R7.2",
+              "U1.1",
+              "U1.3",
+              "U1.9",
+              "U3.1"
+            ]
+          },
+          {
+            "name": "LED_A",
+            "pads": [
+              "D3.2",
+              "R12.2"
+            ]
+          },
+          {
+            "name": "LED_K",
+            "pads": [
+              "D3.1",
+              "Q2.3"
+            ]
+          },
+          {
+            "name": "PROG",
+            "pads": [
+              "R3.1",
+              "U1.2"
+            ]
+          },
+          {
+            "name": "Q2_B",
+            "pads": [
+              "Q2.1",
+              "R11.2"
+            ]
+          },
+          {
+            "name": "STDBY",
+            "pads": [
+              "D2.1",
+              "U1.6"
+            ]
+          },
+          {
+            "name": "TMR_CAP",
+            "pads": [
+              "C6.1",
+              "R9.2",
+              "U3.2",
+              "U3.6"
+            ]
+          },
+          {
+            "name": "TMR_CV",
+            "pads": [
+              "C7.1",
+              "U3.5"
+            ]
+          },
+          {
+            "name": "TMR_DIS",
+            "pads": [
+              "R8.2",
+              "R9.1",
+              "U3.7"
+            ]
+          },
+          {
+            "name": "TMR_OUT",
+            "pads": [
+              "R10.1",
+              "U3.3"
+            ]
+          },
+          {
+            "name": "VBAT",
+            "pads": [
+              "C2.1",
+              "J2.1",
+              "R6.1",
+              "SW1.3",
+              "U1.5"
+            ]
+          },
+          {
+            "name": "VBUS",
+            "pads": [
+              "C1.1",
+              "J1.A9",
+              "J1.B9",
+              "R4.1",
+              "R5.1",
+              "U1.4",
+              "U1.8"
+            ]
+          },
+          {
+            "name": "VSYS",
+            "pads": [
+              "C4.1",
+              "C5.1",
+              "R12.1",
+              "R8.1",
+              "SW1.2",
+              "U3.4",
+              "U3.8"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "mechanical": {
+    "ok": true,
+    "specAvailable": true,
+    "netcheck": {
+      "match": true,
+      "summary": {
+        "schematic": {
+          "pins": 93,
+          "nets": 25,
+          "parts": 31
+        },
+        "pcb": [
+          {
+            "pcb": "PCB1",
+            "pads": 99
+          }
+        ],
+        "unconnected": 0
+      },
+      "issues": []
+    },
+    "diff": {
+      "ok": true,
+      "nets": []
+    },
+    "missingPins": [],
+    "pinTwice": {
+      "spec": [],
+      "built": []
+    },
+    "ncViolations": [],
+    "suspicions": []
+  },
+  "rubric": [
+    "Recompute the expected net groups from spec.parts yourself (pin number -> net name). Do not trust mechanical.diff; use it only to check your own work.",
+    "For every net name on either side, the set of \"REF.pin\" must be identical. A net that exists on one side only, or a pin missing/extra on a shared net, is NET_DIFF (severity error).",
+    "A pin must sit on exactly one net. The same REF.pin on two built nets is BUILT_PIN_TWICE; two spec nets claiming one pin is PIN_TWICE. Both are errors.",
+    "A pin whose spec net is NC/DNC* must not appear on any other net in built, and a pin with a real net in spec must not land on an NC net — NC_VIOLATION.",
+    "Every net named in spec.powers must exist in built with flags >= 1 (a power flag was actually drawn) — POWER_FLAG_MISSING.",
+    "Every pin mapped in spec.parts must exist in built (nets or unconnected). A pin that vanished means the symbol lacks it — PIN_MISSING.",
+    "built.unconnected must be empty — a floating pin is an error even when no net references it.",
+    "mechanical.netcheck.match must be true and its issues list must be empty — PCB_MISMATCH otherwise.",
+    "Advisory only (severity warn): a net with a single pin and no power flag, an auto-named N$ net, a supply-looking name with no power flag, a part whose every mapped pin sits on one net, or a spec that expects more than the built netlist can show.",
+    "If the package contradicts itself (a net in spec absent from built while mechanical.ok is true, a count that does not add up), report TAMPERED_OR_BROKEN_PACKAGE as an error.",
+    "Report only what the package proves. Never invent parts, pads, nets or values that are not in it."
+  ],
+  "verdictSchema": {
+    "output": "one JSON object, no prose and no markdown fence",
+    "shape": {
+      "ok": "boolean — true only when no finding has severity \"error\"",
+      "summary": "one sentence: what you checked and what you found",
+      "findings": [
+        {
+          "severity": "error | warn",
+          "code": "NET_DIFF | PIN_TWICE | BUILT_PIN_TWICE | NC_VIOLATION | PIN_MISSING | POWER_FLAG_MISSING | PCB_MISMATCH | SINGLE_PIN_NET | AUTO_NET | SHORT | TAMPERED_OR_BROKEN_PACKAGE",
+          "net": "net name or null",
+          "pins": [
+            "R1.2"
+          ],
+          "msg": "what is wrong, with the evidence",
+          "fix": "the exact design.json change that fixes it"
+        }
+      ]
+    },
+    "rule": "ok = no finding has severity \"error\". Warnings never change ok."
+  }
+}

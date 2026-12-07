@@ -1,0 +1,101 @@
+$ node scripts/eda.js search --q TLC555 --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:34:34
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 8,
+    "items": [
+      {
+        "name": "TLC555QDRG4",
+        "uuid": "d735d44743904633b4aa349f9c934899",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C7707",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "TLC555QDRG4",
+        "symbolName": "TLC555QDRG4",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "TLC555 2.1MHz、250μA、低功耗计时器"
+      },
+      {
+        "name": "TLC555CPW",
+        "uuid": "28f6eb8d9529497db5fd0f8c457ad35e",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C1539977",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "TLC555CPW",
+        "symbolName": "TLC555CPW",
+        "footprintName": "TSSOP-14_L5.0-W4.4-P0.65-LS6.4-TL",
+        "description": "TLC555 2.1MHz、250μA、低功耗计时器"
+      },
+      {
+        "name": "TLC555IDRG4",
+        "uuid": "4f50110e976d4b4fa9210b62bccc8e96",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2651378",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "TLC555IDRG4",
+        "symbolName": "TLC555IDRG4",
+        "footprintName": "SOIC-8_L5.0-W4.0-P1.27-LS6.1-BL",
+        "description": "TLC555 2.1MHz、250μA、低功耗计时器"
+      },
+      {
+        "name": "TLC555IDG4",
+        "uuid": "22e64bd491a44a00ab5dc6c130031959",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C1520370",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "TLC555IDG4",
+        "symbolName": "TLC555IDG4",
+        "footprintName": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": "TLC555 2.1MHz、250μA、低功耗计时器"
+      },
+      {
+        "name": "TLC555IP-P2",
+        "uuid": "a5de4cd1fe984a5ea389bff1813f054a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3301046",
+        "manufacturer": "TI(德州仪器)",
+        "manufacturerPart": "TLC555IP-P2",
+        "symbolName": "TLC555IP-P2",
+        "footprintName": "DIP-8_L9.7-W6.4-P2.54-LS7.6-BL",
+        "description": "TLC555 2.1MHz、250μA、低功耗计时器"
+      },
+      {
+        "name": "TLC555-HXY",
+        "uuid": "637e1d62b15544ff81b9b68c411c4e2a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C7427361",
+        "manufacturer": "HXY MOSFET(华轩阳电子)",
+        "manufacturerPart": "TLC555-HXY",
+        "symbolName": "TLC555-HXY",
+        "footprintName": "SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL",
+        "description": "这款定时器/计时器元器件，频率高达500kHz，支持4.5V至15V的宽电压供电。适用于多种场景，如家用电器、仪器仪表等，提供稳定可靠的定时与计时功能，确保设备精准控制与高效运行。精确度高，稳定性好，是现代电子设备不可或缺的时间控制组件。"
+      },
+      {
+        "name": "TLC555DGKRG",
+        "uuid": "9edc5e70de554b528ba3a9140d47f3b8",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C19723744",
+        "manufacturer": "HGC(深圳汉芯)",
+        "manufacturerPart": "TLC555DGKRG",
+        "symbolName": "TLC555DGKRG",
+        "footprintName": "MSOP-8_L3.0-W3.0-P0.65-LS4.9-BL-1",
+        "description": "TLC555 是 CMOS RC 定时器，与标准的 SE/NE555 和 355 定时器相比，性能有显著提升，同时在大多数应用中可直接替代这些器件。改进的参数包括低电源电流、宽工作电源电压范围、低阈值、触发和复位电流、输出转换期间电源电流无短路现象、更高的频率性能，且稳定运行时无需对控制电压进行去耦。具体而言，TLC555 是一款稳定的控制器，能够产生精确的时间延迟或频率"
+      },
+      {
+        "name": "TLC555M/TR_C9900095247",
+        "uuid": "94cbd1fc185140f39abff51b2062d0e3",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900095247",
+        "manufacturer": null,
+        "manufacturerPart": "TLC555M/TR",
+        "symbolName": "TLC555M/TR_C9900095247",
+        "footprintName": "SOP-8_L4.9-W3.9-P1.27-LS6.0-BL",
+        "description": ""
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:34:47

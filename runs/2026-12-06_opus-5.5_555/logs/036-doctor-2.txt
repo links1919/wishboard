@@ -1,0 +1,6 @@
+$ $'D:/ç«\213å\210\233EDA/lceda-pro/lceda-pro.exe' doctor
+# cwd: /c/Users/42040/Desktop/text/my text/AIç”»PCBé¡¹ç›®/wishboard/runs/2026-12-06_fable-5.2_555
+# start: 2026-12-06 19:55:30
+
+{"ok":true,"value":{"endpoint":"JLCEDAProa7873fe2","connected":true,"bridgeVersion":"4.1.126.e878aa07","versionMatch":true,"resultChannel":true},"logs":[],"durationMs":3}
+# exit: 0  end: 2026-12-06 19:55:31

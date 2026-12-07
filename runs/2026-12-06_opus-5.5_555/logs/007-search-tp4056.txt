@@ -1,0 +1,123 @@
+$ node scripts/eda.js search --q TP4056 --limit 10
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:33:18
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 10,
+    "items": [
+      {
+        "name": "TP4056",
+        "uuid": "72b7171a34974d9b9a48555d7ee01359",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900002169",
+        "manufacturer": null,
+        "manufacturerPart": "TP4056",
+        "symbolName": "TP4056_C9900002169",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+        "description": ""
+      },
+      {
+        "name": "TP4056充电源模块板(Type-C)",
+        "uuid": "3aa84456264e47708e126cdf52ec3c68",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900049108",
+        "manufacturer": null,
+        "manufacturerPart": "TP4056充电源模块板(Type-C)",
+        "symbolName": "TP4056充电源模块板(TYPE-C)",
+        "footprintName": "PWRM-TH_TP4056",
+        "description": ""
+      },
+      {
+        "name": "TP4056_C17702041",
+        "uuid": "03fdd635efbd4b21bb93806692b9ac2e",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C17702041",
+        "manufacturer": null,
+        "manufacturerPart": "TP4056",
+        "symbolName": "TP4056_C17702041",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP-1",
+        "description": "工作电压:4V~8V;最大充电电流:1A;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "TP4056-42-EMSOP8",
+        "uuid": "66397aa8afea4a4dbe4f078fd7490509",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C21417",
+        "manufacturer": "TOPPOWER(南京拓微)",
+        "manufacturerPart": "TP4056-42-EMSOP8",
+        "symbolName": "TP4056M",
+        "footprintName": "MSOP-8_L3.0-W3.0-P0.65-LS5.0-BL-EP",
+        "description": "工作电压:4V~8V;最大充电电流:1A;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "TP4056X-435-ESOP8",
+        "uuid": "120d2a052f2040d492f7026adab657d4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C3294513",
+        "manufacturer": "TOPPOWER(南京拓微)",
+        "manufacturerPart": "TP4056X-435-ESOP8",
+        "symbolName": "TP4056X-435-ESOP8",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+        "description": "工作电压:4V~8V;最大充电电流:1A;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "TP4056-MS-N1",
+        "uuid": "ea5aaff2b4d44e0aa6e0d7ea2c208b2b",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C54863579",
+        "manufacturer": "MSKSEMI(美森科)",
+        "manufacturerPart": "TP4056-MS-N1",
+        "symbolName": "TP4056-MS-N1",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP-1",
+        "description": "TP4056-MS-N1为1A线性锂电池充电芯片，是TP4056-MS的升级版，更适配便携设备，支持USB与适配器供电。内置防反充电路，无需外接隔离二极管，充电截止电压 4.2V，充电电流可外接电阻调节。电流降至设定值十分之一即停止充电，断电后超低功耗待机，耗电低于 1μA，带电停机电流仅 50μA"
+      },
+      {
+        "name": "TP4056_C49045948",
+        "uuid": "86ec7fd8a6944cb5bec11ba65b7e0a91",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C49045948",
+        "manufacturer": "HICHON(海川)",
+        "manufacturerPart": "TP4056",
+        "symbolName": "TP4056_C49045948",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP-1",
+        "description": "工作电压:4V~6V;最大充电电流:1.2A;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "TP4056-MS",
+        "uuid": "e66394649d334710a15aacee5c9c6c39",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C7473158",
+        "manufacturer": "MSKSEMI(美森科)",
+        "manufacturerPart": "TP4056-MS",
+        "symbolName": "TP4056-MS",
+        "footprintName": "SOP-8_L4.9-W3.9-P1.27-LS6.0-TL-EP",
+        "description": "工作电压:4.2V~5.5V;最大充电电流:1A;电池类型:锂电池;电池节数:1;"
+      },
+      {
+        "name": "TP4056A",
+        "uuid": "e1f95119b1054b4babc5512e01444332",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C56208850",
+        "manufacturer": "GOODWORK(固得沃克)",
+        "manufacturerPart": "TP4056A",
+        "symbolName": "TP4056A",
+        "footprintName": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP-1",
+        "description": "工作电压:4V~6V;电池类型:锂电池;"
+      },
+      {
+        "name": "TP4056X",
+        "uuid": "078ede6a00944e06a67083ee5b2f15db",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C191323",
+        "manufacturer": null,
+        "manufacturerPart": "TP4056X",
+        "symbolName": "TP4056X",
+        "footprintName": "SOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP",
+        "description": "单节锂离子电池充电专用IC，本芯片(TP4056X)属于改进型，与拓微的老版本TP4056相比主要是增加：带电池正负极反接保护、输入电源正负极反接保护。"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:33:45

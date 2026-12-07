@@ -1,0 +1,43 @@
+$ node scripts/eda.js sch-drc --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:38:01
+{
+  "ok": true,
+  "value": {
+    "passed": true,
+    "counts": {
+      "fatalError": 0,
+      "error": 0,
+      "warn": 1
+    },
+    "total": 1,
+    "violations": [
+      {
+        "type": "warn",
+        "rule": "ATTRMATCHCODE",
+        "net": null,
+        "primitives": [
+          {
+            "name": "C3($1I17)",
+            "designator": null,
+            "sheet": "a4e40f1a7b632d5e",
+            "id": "8ad55493e62e7fbe"
+          },
+          {
+            "name": "C5($1I22)",
+            "designator": null,
+            "sheet": "a4e40f1a7b632d5e",
+            "id": "5e9c2e1ac4243a69"
+          },
+          {
+            "name": "C7($1I26)",
+            "designator": null,
+            "sheet": "a4e40f1a7b632d5e",
+            "id": "e308216286c76047"
+          }
+        ]
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-07 02:38:20

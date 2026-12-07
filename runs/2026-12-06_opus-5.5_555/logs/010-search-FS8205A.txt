@@ -1,0 +1,68 @@
+$ node scripts/eda.js search --q FS8205A --limit 8
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:34:20
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 5,
+    "items": [
+      {
+        "name": "FS8205A",
+        "uuid": "8e993e704d0040e682fc7b5b2230276d",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C2830320",
+        "manufacturer": "TECH PUBLIC(台舟)",
+        "manufacturerPart": "FS8205A",
+        "symbolName": "FS8205A_C2830320",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "数量:2个N沟道;漏源电压(Vdss):20V;连续漏极电流(Id):6A;导通电阻(RDS(on)):31.5mΩ@2.5V;耗散功率(Pd):1.5W;阈值电压(Vgs(th)):1.2V;"
+      },
+      {
+        "name": "FS8205A_C56622842",
+        "uuid": "c0e18b0b5dff4d6faf1b57ee48f1b035",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C56622842",
+        "manufacturer": "FOSAN(富捷/富信)",
+        "manufacturerPart": "FS8205A",
+        "symbolName": "FS8205A_C56622842",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.9-BL-1",
+        "description": ""
+      },
+      {
+        "name": "FS8205A_C16052",
+        "uuid": "1f14e56dd3044a2ca49548fc76150500",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C16052",
+        "manufacturer": "FORTUNE(富晶)",
+        "manufacturerPart": "FS8205A",
+        "symbolName": "FS8205A",
+        "footprintName": "TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2",
+        "description": "数量:2个N沟道;漏源电压(Vdss):20V;连续漏极电流(Id):9A;导通电阻(RDS(on)):35mΩ@2.5V;耗散功率(Pd):1W;阈值电压(Vgs(th)):1V;"
+      },
+      {
+        "name": "FS8205A_C14212",
+        "uuid": "293cf3dd185b4fd198f5ee505dcbbeca",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C14212",
+        "manufacturer": null,
+        "manufacturerPart": "FS8205A",
+        "symbolName": "8205A_C14212",
+        "footprintName": "TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2",
+        "description": "类型:2个N沟道;漏源电压(Vdss):20V;连续漏极电流(Id):6A;功率(Pd):1.5W;导通电阻(RDS(on)@Vgs,Id):38mΩ@2.5V,5.2A;阈值电压(Vgs(th)@Id):1.5V@250uA;"
+      },
+      {
+        "name": "FS8205A_C908265",
+        "uuid": "2033351350ea4ddca05728342fb14205",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C908265",
+        "manufacturer": "FUXINSEMI(富芯森美)",
+        "manufacturerPart": "FS8205A",
+        "symbolName": "FS8205A_C908265",
+        "footprintName": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+        "description": "数量:2个N沟道;漏源电压(Vdss):20V;连续漏极电流(Id):6A;导通电阻(RDS(on)):18mΩ@4.5V;耗散功率(Pd):1.5W;阈值电压(Vgs(th)):1.2V;"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:34:33

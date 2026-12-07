@@ -1,0 +1,123 @@
+$ node scripts/eda.js search --q $'USB-C 6P �\215座' --limit 10
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:54:37
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 10,
+    "items": [
+      {
+        "name": "TYPE-C 2.0 6PIN-L7.4",
+        "uuid": "695d23e3cf9a44b7af53ac5d879d411b",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900021822",
+        "manufacturer": null,
+        "manufacturerPart": "TYPE-C 2.0 6PIN-L7.4",
+        "symbolName": "TYPE-C 2.0 6PIN-L7.4",
+        "footprintName": "USB-C-SMD_TYPE-C2.06PIN-L7.4",
+        "description": ""
+      },
+      {
+        "name": "DX07S016JA1R1500",
+        "uuid": "87f4d85ae7e445d79c1f1edd6d8a99c9",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900016186",
+        "manufacturer": null,
+        "manufacturerPart": "DX07S016JA1R1500",
+        "symbolName": "DX07S016JA1R1500",
+        "footprintName": "USB-C-SMD_DX07S016JA1R1500",
+        "description": ""
+      },
+      {
+        "name": "USB-3.1TYPE-C16沉板带螺丝孔双耳",
+        "uuid": "bcff736e13f249b4bf2eba89e7fc25a2",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900026744",
+        "manufacturer": null,
+        "manufacturerPart": "USB-3.1TYPE-C16沉板带螺丝孔双耳",
+        "symbolName": "USB-3.1TYPE-C16沉板带螺丝孔双耳",
+        "footprintName": "USB-C-SMD_USB-3.1TYPE-C16",
+        "description": ""
+      },
+      {
+        "name": "UC.01.51-11-0017,typec",
+        "uuid": "fff14e59ff36442c889af5442d358da4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900066641",
+        "manufacturer": null,
+        "manufacturerPart": "UC.01.51-11-0017,typec",
+        "symbolName": "UC.01.51-11-0017,TYPEC",
+        "footprintName": "TYPE-C-SMD_UC.01.51-11-0017",
+        "description": ""
+      },
+      {
+        "name": "EZ-USBC-1123-6PIN",
+        "uuid": "8ae2cdd899a14472a261cd3f04b181f4",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900284964",
+        "manufacturer": null,
+        "manufacturerPart": "EZ-USBC-1123-6PIN",
+        "symbolName": "EZ-USBC-1123-6PIN",
+        "footprintName": "USB-C-SMD_EZ-USBC-1123-6PIN",
+        "description": ""
+      },
+      {
+        "name": "TWR25-56121605-K8",
+        "uuid": "530a6d9d01b743b58f2930be5804817a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900206937",
+        "manufacturer": null,
+        "manufacturerPart": "TWR25-56121605-K8",
+        "symbolName": "TWR25-56121605-K8",
+        "footprintName": "USB-C-SMD_TWR25-56121605-K8",
+        "description": ""
+      },
+      {
+        "name": "USB-3.1插座TYPE-C母座",
+        "uuid": "9566112f771d423197199bde25b5b05c",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900005891",
+        "manufacturer": null,
+        "manufacturerPart": "USB-3.1插座TYPE-C母座",
+        "symbolName": "USB-3.1TYPE-C",
+        "footprintName": "USB-C-SMD_GT-USB-7010E-1",
+        "description": ""
+      },
+      {
+        "name": "CN_SCSI_26P_10D5",
+        "uuid": "e00b524a9e3c4a1f89e7aa0c0c099dfe",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900011468",
+        "manufacturer": null,
+        "manufacturerPart": "CN_SCSI_26P_10D5",
+        "symbolName": "CN_SCSI_26P_10D5",
+        "footprintName": "CONN-TH_CN_SCSI_26P_10D5",
+        "description": ""
+      },
+      {
+        "name": "CN_SCSI_36P_10D5",
+        "uuid": "ee6cf78f91da43f09d91082ecb86241a",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900011469",
+        "manufacturer": null,
+        "manufacturerPart": "CN_SCSI_36P_10D5",
+        "symbolName": "CN_SCSI_36P_10D5",
+        "footprintName": "DB36-TH_CN_SCSI_36P_10D5",
+        "description": ""
+      },
+      {
+        "name": "DIN416123X16P母座",
+        "uuid": "e995a43549444b728e65904c2def44fb",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C9900018659",
+        "manufacturer": null,
+        "manufacturerPart": "DIN416123X16P母座",
+        "symbolName": "DIN416123X16P母座",
+        "footprintName": "CONN-TH_48P-P2.54_DIN416123X16P",
+        "description": ""
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:54:51

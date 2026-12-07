@@ -1,0 +1,11 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/pour_fill.js' --pcb --timeout 300000
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:40:35
+{
+  "ok": false,
+  "error": {
+    "code": "INVOKE_FAILED",
+    "message": "invoke failed: {\"code\":\"SYNTAX_ERROR\",\"message\":\"Identifier 'pcbs' has already been declared\",\"cause\":{\"name\":\"SyntaxError\"}}"
+  }
+}
+# exit: 1  end: 2026-12-07 02:40:47

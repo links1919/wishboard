@@ -1,0 +1,6 @@
+$ lceda-pro mode query
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:33:05
+
+{"ok":true,"value":{"mode":"ONLINE"},"logs":[],"durationMs":0}
+# exit: 0  end: 2026-12-06 18:33:06

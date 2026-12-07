@@ -1,0 +1,24 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/probe_hide_label.js' --args \{\"attr\":\"edf98a33a66da16c\"\}
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 20:07:47
+{
+  "ok": true,
+  "value": {
+    "page": "P1",
+    "tab": "0b2eb99a884cb29a@d8853731101430d0712b36ef54522afe03ee6131311aa90cb6a45ed339711ee8",
+    "ready": true,
+    "before": {
+      "key": "Name",
+      "value": "GND",
+      "visible": true,
+      "x": 210,
+      "y": 575
+    },
+    "modified": true,
+    "after": {
+      "visible": false
+    },
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-06 20:08:04

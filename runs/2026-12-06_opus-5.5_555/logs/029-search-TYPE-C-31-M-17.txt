@@ -1,0 +1,35 @@
+$ node scripts/eda.js search --q TYPE-C-31-M-17 --limit 10
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:54:07
+{
+  "ok": true,
+  "value": {
+    "library": "0819f05c4eef4c71ace90d822a990e87",
+    "count": 2,
+    "items": [
+      {
+        "name": "TYPE-C-31-M-17",
+        "uuid": "78095488000f4aaeb0b259fcb603f1d5",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C283540",
+        "manufacturer": "韩国韩荣",
+        "manufacturerPart": "TYPE-C-31-M-17",
+        "symbolName": "TYPE-C-31-M-17",
+        "footprintName": "USB-C-SMD_10P-P1.00-L6.8-W8.9",
+        "description": "连接器类型:Type-C;协议标准:-;公母:母;安装方式:卧贴;触点数量:6P;端口数量:1;额定电流 - 电源:5A;工作温度:-30℃~+80℃;"
+      },
+      {
+        "name": "TYPE-C-31-M-17A",
+        "uuid": "5616ef7d7c3c4802ac88f724fa6da436",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "supplierId": "C22464426",
+        "manufacturer": "韩国韩荣",
+        "manufacturerPart": "TYPE-C-31-M-17A",
+        "symbolName": "TYPE-C-31-M-17A",
+        "footprintName": "TYPE-C-SMD_TYPE-C-31-M-17A",
+        "description": "连接器类型:Type-C;公母:-;安装方式:卧贴;触点数量:6P;端口数量:1;额定电流 - 电源:5A;工作温度:-30℃~+80℃;"
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-06 18:54:21

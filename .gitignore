@@ -5,6 +5,8 @@ node_modules/
 !.env.example
 *.local
 *.log
+__pycache__/
+*.pyc
 
 # Generated outputs and temporary files
 out/

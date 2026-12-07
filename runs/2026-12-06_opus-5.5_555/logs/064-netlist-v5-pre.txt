@@ -1,0 +1,13 @@
+$ node scripts/eda.js netlist --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --out $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/review/build-v5/netlist-pre.json'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:36:20
+{
+  "ok": true,
+  "value": {
+    "out": "c:\\Users\\42040\\Desktop\\text\\my text\\AIç”»PCBé¡¹ç›®\\wishboard\\runs\\2026-12-06_fable-5.2_555\\review\\build-v5\\netlist-pre.json",
+    "parts": 31,
+    "pins": 99,
+    "nets": 25
+  }
+}
+# exit: 0  end: 2026-12-07 02:36:39

@@ -1,0 +1,21 @@
+$ node scripts/netcheck.js --dir $'c:/Users/42040/Desktop/text/my text/AI�\224�PCB项�\233�/wishboard/runs/2026-12-06_fable-5.2_555/project'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:32:32
+schematic: 93 pins / 25 nets / 31 parts
+pcb PCB1: 99 pads
+✗ PAD_NO_NET: 6 PCB pad(s) without a net: J2.3 J2.4 SW1.1 SW1.4 SW1.5 U2.4
+    fix: map every footprint pad in parts[].pins, then re-run build.js --force
+✗ PIN_FLOATING: schematic pin J2.3 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+✗ PIN_FLOATING: schematic pin J2.4 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+✗ PIN_FLOATING: schematic pin U2.4 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+✗ PIN_FLOATING: schematic pin SW1.1 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+✗ PIN_FLOATING: schematic pin SW1.4 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+✗ PIN_FLOATING: schematic pin SW1.5 connects to nothing (Schematic1/P1)
+    fix: end a wire segment at this pin's tip in sch.wires (--geometry sheetAt), or mark the pin "NC" in parts[].pins
+netcheck: 7 mismatch(es) between schematic and PCB
+# exit: 1  end: 2026-12-07 02:32:32

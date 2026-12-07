@@ -1,0 +1,22 @@
+$ node scripts/eda.js pour --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --net GND --outline 20\,-1080\,1880\,-20 --layers 1\,2
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:39:29
+{
+  "ok": true,
+  "value": {
+    "pours": [
+      {
+        "layer": 1,
+        "id": "e75c8cb2bbb8bba5",
+        "filled": false
+      },
+      {
+        "layer": 2,
+        "id": "16d3f5894b693e12",
+        "filled": false
+      }
+    ],
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-07 02:40:00

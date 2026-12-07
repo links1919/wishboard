@@ -1,0 +1,15 @@
+$ node scripts/eda.js doctor
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-06 18:33:08
+{
+  "ok": true,
+  "value": {
+    "bin": "lceda-pro",
+    "version": "4.1.126",
+    "rawVersion": "4.1.126.e878aa07",
+    "connected": true,
+    "minVersion": "4.1.94",
+    "ok": true
+  }
+}
+# exit: 0  end: 2026-12-06 18:33:14

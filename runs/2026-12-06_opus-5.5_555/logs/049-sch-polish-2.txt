@@ -1,0 +1,815 @@
+$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/sch_polish.gen.js'
+# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# start: 2026-12-07 02:23:50
+{
+  "ok": true,
+  "value": {
+    "identity": {
+      "projectId": "d8853731101430d0712b36ef54522afe03ee6131311aa90cb6a45ed339711ee8",
+      "schematicName": "Schematic1",
+      "pageName": "P1"
+    },
+    "attrs": [
+      {
+        "ref": "U1",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "U1",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "D1",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "D1",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "D2",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "D2",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "U2",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "U2",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "Q1",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "J2",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "SW1",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "SW1",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "C5",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "C5",
+        "key": "Name",
+        "ok": true
+      },
+      {
+        "ref": "Q2",
+        "key": "Designator",
+        "ok": true
+      },
+      {
+        "ref": "Q2",
+        "key": "Name",
+        "ok": true
+      }
+    ],
+    "strip": [
+      {
+        "wire": 3,
+        "net": "VBUS",
+        "old": "965e663d843d7d83",
+        "id": "8c97d224bca30f68",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 4,
+        "net": "GND",
+        "old": "eff5f9e7e522b2fa",
+        "id": "c3f932c11fa03228",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 5,
+        "net": "GND",
+        "old": "7b10f8711bdd867d",
+        "id": "338679d6b1cbafee",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 6,
+        "net": "GND",
+        "old": "bd464377e97975b9",
+        "id": "7d0f27a327eff99f",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 7,
+        "net": "GND",
+        "old": "0a90e0b7ac4dfaad",
+        "id": "1adad1a875891d41",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 8,
+        "net": "GND",
+        "old": "d2cdad41e4dd74f5",
+        "id": "1d279ac28fea89af",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 9,
+        "net": "GND",
+        "old": "b67ba63db7b11ff2",
+        "id": "9a0e6e8e4bba8fc3",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 10,
+        "net": "GND",
+        "old": "38bc4365fbfccf53",
+        "id": "590e72179d6c30ac",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 11,
+        "net": "GND",
+        "old": "69120d7948061504",
+        "id": "dac33eb4a979a7b1",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 12,
+        "net": "GND",
+        "old": "95b7195623163d36",
+        "id": "e27caf23d08556a5",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 17,
+        "net": "VBUS",
+        "old": "4a8d4636236a1968",
+        "id": "8f622f07aa739bbf",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 18,
+        "net": "VBUS",
+        "old": "f1b510867c48d571",
+        "id": "54815c49db5ec6ca",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 19,
+        "net": "VBUS",
+        "old": "54a371fd41a1d84d",
+        "id": "ab0dd42be3fe49e2",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 20,
+        "net": "VBUS",
+        "old": "36caac87e16c52a2",
+        "id": "2ccd4ef2d369d34c",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 21,
+        "net": "VBAT",
+        "old": "6238b291376bb58a",
+        "id": "18f42545ed03d394",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 22,
+        "net": "VBAT",
+        "old": "cc26084cc153393e",
+        "id": "22592bc4cae96f11",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 23,
+        "net": "GND",
+        "old": "123c4001276c99ea",
+        "id": "5c6a57728413dfa6",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 24,
+        "net": "GND",
+        "old": "3ac613eeb814ea18",
+        "id": "743dd94ceb8cbf96",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 26,
+        "net": "GND",
+        "old": "77de338e7eedc279",
+        "id": "c76d8dd4e09f583f",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 27,
+        "net": "GND",
+        "old": "f8a85c3ebcc532bc",
+        "id": "83327bf86564c6d4",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 28,
+        "net": "GND",
+        "old": "1e79487fe4f1ca2b",
+        "id": "7a0e072e0ebb73dd",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 32,
+        "net": "GND",
+        "old": "991dd4cd0e4fd7b6",
+        "id": "55fd01127979f1dd",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 33,
+        "net": "GND",
+        "old": "be54501a2b62b557",
+        "id": "bf424e35ea034977",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 34,
+        "net": "GND",
+        "old": "3a21f7faef6d09ed",
+        "id": "a8bfd2fa7efff0d2",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 37,
+        "net": "BAT_N",
+        "old": "8e713872024de3d4",
+        "id": "159b47596d9c6422",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 38,
+        "net": "BAT_N",
+        "old": "7f0d45158d2a1e6d",
+        "id": "8c6d452137eb010a",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 40,
+        "net": "BAT_N",
+        "old": "7997d5b8ab7fbe6a",
+        "id": "bd94e5383a701b76",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 42,
+        "net": "DW_VCC",
+        "old": "57ca40ad49223cc8",
+        "id": "b9fef8a895ef531d",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 43,
+        "net": "VBAT",
+        "old": "7cf32e3fbaaf7719",
+        "id": "0f9f53c5eb32c236",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 44,
+        "net": "VBAT",
+        "old": "3a463ba64256d4c0",
+        "id": "c888e6f8b3f4aec1",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 45,
+        "net": "VBAT",
+        "old": "afdb2de04b7dedd8",
+        "id": "52b40aff42f47faf",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 46,
+        "net": "VSYS",
+        "old": "435c73759c978ed8",
+        "id": "f5ef2bf2ff8d1475",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 47,
+        "net": "VSYS",
+        "old": "66a78b3f30d07b90",
+        "id": "311516634192a622",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 48,
+        "net": "GND",
+        "old": "2d39d777b9108c95",
+        "id": "a414a460817fc1c7",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 49,
+        "net": "GND",
+        "old": "873660f3bc31e7b8",
+        "id": "5de805738bc6dbe8",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 53,
+        "net": "VSYS",
+        "old": "af600aeab11f3b2f",
+        "id": "a30f53ca86ee4824",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 54,
+        "net": "VSYS",
+        "old": "f4db2db0ce914f72",
+        "id": "7af836231673fb0a",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 55,
+        "net": "TMR_DIS",
+        "old": "d3f64f6317f86257",
+        "id": "d562d35f81c5ae3f",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 57,
+        "net": "TMR_CAP",
+        "old": "0a7673534ec6cd31",
+        "id": "9bde56213ffafebf",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 60,
+        "net": "GND",
+        "old": "ecfe8206edea651d",
+        "id": "5056be8d75e6ad24",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 61,
+        "net": "GND",
+        "old": "688343361fae6a6c",
+        "id": "36e13c7dec3d4394",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 62,
+        "net": "GND",
+        "old": "819a0fc294cc22f3",
+        "id": "b53ac98191038bb6",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 65,
+        "net": "BREATH",
+        "old": "6f3efaf9860d9563",
+        "id": "9890af4b2fa4c447",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 66,
+        "net": "GND",
+        "old": "bc85440cf6ab081c",
+        "id": "81789e1ee8c72880",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 68,
+        "net": "GND",
+        "old": "ff09b62397343fd0",
+        "id": "b3c459160763010f",
+        "newNet": "",
+        "ok": true
+      },
+      {
+        "wire": 71,
+        "net": "VSYS",
+        "old": "b496e5b86364fee7",
+        "id": "e9823ef6209443bc",
+        "newNet": "",
+        "ok": true
+      }
+    ],
+    "labels": [
+      {
+        "id": "fd121e5b4d8251ba",
+        "net": "VBUS",
+        "want": [
+          144,
+          536,
+          0
+        ],
+        "ok": true,
+        "got": [
+          144,
+          536,
+          0
+        ]
+      },
+      {
+        "id": "21725d044c219199",
+        "net": "D2_A",
+        "want": [
+          421,
+          488,
+          0
+        ],
+        "ok": true,
+        "got": [
+          421,
+          488,
+          0
+        ]
+      },
+      {
+        "id": "e9983f57396d0658",
+        "net": "STDBY",
+        "want": [
+          461,
+          505,
+          0
+        ],
+        "ok": true,
+        "got": [
+          461,
+          505,
+          0
+        ]
+      },
+      {
+        "id": "1020775210ece55f",
+        "net": "D1_A",
+        "want": [
+          421,
+          578,
+          0
+        ],
+        "ok": true,
+        "got": [
+          421,
+          578,
+          0
+        ]
+      },
+      {
+        "id": "2448ef2aaab01184",
+        "net": "CHRG",
+        "want": [
+          472,
+          572,
+          0
+        ],
+        "ok": true,
+        "got": [
+          472,
+          572,
+          0
+        ]
+      },
+      {
+        "id": "f498c0d7619d2e93",
+        "net": "DW_OC",
+        "want": [
+          866,
+          572,
+          0
+        ],
+        "ok": true,
+        "got": [
+          866,
+          572,
+          0
+        ]
+      },
+      {
+        "id": "9c3ee42c23aa0a67",
+        "net": "DW_OD",
+        "want": [
+          948,
+          572,
+          0
+        ],
+        "ok": true,
+        "got": [
+          948,
+          572,
+          0
+        ]
+      },
+      {
+        "id": "80304d520956126c",
+        "net": "DW_VM",
+        "want": [
+          891,
+          588,
+          0
+        ],
+        "ok": true,
+        "got": [
+          891,
+          588,
+          0
+        ]
+      },
+      {
+        "id": "3c18a2f65fcef420",
+        "net": "FET_D",
+        "want": [
+          845,
+          675,
+          0
+        ],
+        "ok": true,
+        "got": [
+          845,
+          675,
+          0
+        ]
+      },
+      {
+        "id": "c1b7139fa09c135a",
+        "net": "FET_D",
+        "want": [
+          995,
+          675,
+          0
+        ],
+        "ok": true,
+        "got": [
+          995,
+          675,
+          0
+        ]
+      },
+      {
+        "id": "64bf358e478d28a0",
+        "net": "BAT_N",
+        "want": [
+          1003,
+          495,
+          0
+        ],
+        "ok": true,
+        "got": [
+          1003,
+          495,
+          0
+        ]
+      },
+      {
+        "id": "7318e233bdf36ac2",
+        "net": "DW_VCC",
+        "want": [
+          884,
+          455,
+          0
+        ],
+        "ok": true,
+        "got": [
+          884,
+          455,
+          0
+        ]
+      },
+      {
+        "id": "69d93adc8eefcb96",
+        "net": "TMR_CAP",
+        "want": [
+          330,
+          235,
+          0
+        ],
+        "ok": true,
+        "got": [
+          330,
+          235,
+          0
+        ]
+      },
+      {
+        "id": "ace397ecfe12c635",
+        "net": "TMR_OUT",
+        "want": [
+          330,
+          225,
+          0
+        ],
+        "ok": true,
+        "got": [
+          330,
+          225,
+          0
+        ]
+      },
+      {
+        "id": "b27e09fa1b60478f",
+        "net": "VSYS",
+        "want": [
+          330,
+          215,
+          0
+        ],
+        "ok": true,
+        "got": [
+          330,
+          215,
+          0
+        ]
+      },
+      {
+        "id": "016e091cdc53c772",
+        "net": "TMR_DIS",
+        "want": [
+          524,
+          272,
+          0
+        ],
+        "ok": true,
+        "got": [
+          524,
+          272,
+          0
+        ]
+      },
+      {
+        "id": "849891e084f1c143",
+        "net": "TMR_CAP",
+        "want": [
+          493,
+          227,
+          0
+        ],
+        "ok": true,
+        "got": [
+          493,
+          227,
+          0
+        ]
+      },
+      {
+        "id": "2d065c2443745c2a",
+        "net": "TMR_OUT",
+        "want": [
+          730,
+          200,
+          0
+        ],
+        "ok": true,
+        "got": [
+          730,
+          200,
+          0
+        ]
+      },
+      {
+        "id": "54d5d0579e9b35b2",
+        "net": "BREATH",
+        "want": [
+          822,
+          203,
+          0
+        ],
+        "ok": true,
+        "got": [
+          822,
+          203,
+          0
+        ]
+      },
+      {
+        "id": "ae13994896867128",
+        "net": "Q2_B",
+        "want": [
+          895,
+          209,
+          0
+        ],
+        "ok": true,
+        "got": [
+          895,
+          209,
+          0
+        ]
+      },
+      {
+        "id": "8bbe1aa81abf9f93",
+        "net": "LED_K",
+        "want": [
+          898,
+          227,
+          0
+        ],
+        "ok": true,
+        "got": [
+          898,
+          227,
+          0
+        ]
+      },
+      {
+        "id": "68a7fa1485199620",
+        "net": "LED_A",
+        "want": [
+          898,
+          287,
+          0
+        ],
+        "ok": true,
+        "got": [
+          898,
+          287,
+          0
+        ]
+      }
+    ],
+    "persist": {
+      "ok": true,
+      "value": {
+        "waitedMs": 1265,
+        "pendingDocs": []
+      }
+    },
+    "ready": true,
+    "saved": true,
+    "summary": {
+      "attrsOk": 16,
+      "attrs": 16,
+      "stripOk": 46,
+      "strip": 46,
+      "labelsOk": 22,
+      "labels": 22
+    }
+  }
+}
+# exit: 0  end: 2026-12-07 02:24:11
