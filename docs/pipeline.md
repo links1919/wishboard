@@ -1,0 +1,108 @@
+# 流水线与断点续跑
+
+WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 10 步。模型每一步只做一件小事：读步骤卡、写一个文件、
+运行检查。数值由工具算，每一步由工具验收，进度存在工作目录的 `state.json` 里，所以中途断开、换模型都能接着做。
+
+## 1. 命令
+
+所有命令都在仓库根目录运行，写作 `node bin/wish.js <子命令>`（下文简写为 `wish`）。每个子命令都支持 `--help` 和 `-h`：
+打印用法、参数和一个可以直接复制运行的例子（≤ 30 行，退出码 0）；`wish calc <种类> --help` 还列出这一种计算的全部参数和单位写法。
+
+### 1.1 流水线命令
+
+| 命令 | 作用 | 退出码 |
+|---|---|---|
+| `wish init --work <dir> --wish "原话" [--level L1\|L2\|L3]` | 新建工作目录，写入 `wish.txt` 和 `state.json`；也可以用 `--wish-file <文件>` | 0 成功；2 目录已存在或参数错误 |
+| `wish next --work <dir>` | 打印当前步骤的步骤卡（≤ 60 行）：要写什么文件、格式、示例、检查命令 | 0；2 不是工作目录 |
+| `wish check --work <dir> [--step <id>] [--assume-defaults]` | 检查当前步骤（或指定的已完成步骤），通过则推进 | 0 通过；1 不通过；2 输入错误或该步骤尚未实现 |
+| `wish status --work <dir> [--json]` | 列出 10 步的状态、尝试次数和实现情况 | 0；2 |
+| `wish level --work <dir> L1\|L2\|L3 [--reason "原因"]` | 切换能力档位（见第 3 节）。在 `state.json` 的 `history` 里记一条：旧档位、新档位、时间、原因（不写记为“未说明”） | 0；2 档位写错 |
+
+### 1.2 辅助命令
+
+| 命令 | 作用 | 退出码 |
+|---|---|---|
+| `wish schema <spec\|blocks\|block\|floorplan\|routes> [--json]` | 打印文件格式的字段表；`--json` 打印完整 JSON Schema | 0；2 格式名写错 |
+| `wish blocks list` / `wish blocks show <块 id> [--json]` | 列出功能块库；查看一个块的参数、端口和实例模板（第 3 步用）。查找目录见环境变量 `WISH_BLOCKS_PATH` | 0；2 块 id 不存在 |
+| `wish calc <种类> …` | 指标计算，种类：`555`、`rprog`、`led`、`rc`、`ldo`、`battery`、`series`（E 系列取值）、`trace-width`。详见 `docs/metrics.md` | 0；1 结果超出器件极限；2 参数错误 |
+| `wish verify …` | 校验汇总（第 9 步），见 `docs/verify.md` | 0 通过；1 不通过；2 |
+| `wish case list` / `wish case run <id> --replay` | 列出用例；用 golden 文件回放并与 `expected.json` 比较，见 `docs/verify.md` 第 4 节 | 0 一致；1 不一致；2 |
+| `wish lint-pcb …`、`wish trace-width …` | 布局质量检查、IPC-2221 线宽（任务 02） | 见 `--help` |
+
+### 1.3 环境变量
+
+| 变量 | 作用 | 默认 |
+|---|---|---|
+| `WISH_BLOCKS_PATH` | 额外的功能块目录，多个用系统路径分隔符（Windows `;`，其他 `:`）隔开；排在仓库 `blocks/` 前面，同名的块取先找到的。测试用它指向 `test/fixtures/blocks/` | 只用仓库的 `blocks/` |
+| `WISH_CASES_DIR` | 用例目录，换掉仓库的 `cases/`（`wish case list`、`wish case run` 都用它）。测试用它放一份改过 `expected.json` 的用例，验证“不一致时退出码 1” | 仓库的 `cases/` |
+| `WISH_EPRJ3_DIR` | 官方 easyeda-eprj3 Skill 的目录，`wish verify` 的官方检查优先用它 | 依次找 `~/.claude/skills/`、`~/.codex/skills/`、`~/.agents/skills/` 下的 `easyeda-eprj3` |
+
+## 2. 十个步骤
+
+| # | id | 谁来做 | 写的文件 | 实现情况 |
+|---|---|---|---|---|
+| 1 | spec | 模型 | `spec.json` | 已实现（任务 03） |
+| 2 | confirm | 模型问用户 | `spec.json` 的 `answers` | 已实现（任务 03） |
+| 3 | architecture | 模型 | `blocks.json` | 检查已实现；真正的功能块库由任务 03b 编写 |
+| 4 | compose | 工具 | `design.json` | 未实现（任务 03b） |
+| 5 | floorplan | 模型 | `floorplan.json` | 未实现（任务 03b）；L1 跳过 |
+| 6 | expand | 工具 | `design.json` 的坐标 | 未实现（任务 03b） |
+| 7 | route | L1 工具（板模板）／L2 客户端自动布线／L3 模型写 `routes.json` | 随档位 | 未实现（L1、L3：任务 03b；L2：任务 04） |
+| 8 | build | 工具（需要嘉立创EDA客户端） | `.eprj3` 工程 | 未实现（任务 04） |
+| 9 | verify | 工具 | `reports/verify.json`、`verify.md` | 已实现（任务 03） |
+| 10 | export | 工具（需要客户端） | Gerber、BOM | 未实现（任务 04） |
+
+“工具”步骤由 `wish check` 直接执行；未实现的步骤，`wish next` 会说明“尚未实现，现在停下”，`wish check` 返回 2。
+
+已实现的步骤也可能前提不满足。步骤实现（`src/pipeline/impl/<id>.js`）可以导出 `blocked(ctx)`：返回一句原因表示现在做不了，
+返回 `null` 表示可以做。例如第 3 步 architecture 在功能块库为空时返回“功能块库是空的”。这时 `wish next` 在步骤卡头部写
+“现在停下：<原因>。向用户报告……”，让模型停下并向用户报告，而不是反复尝试。
+
+## 3. 能力档位
+
+| 档位 | 适用 | 区别 |
+|---|---|---|
+| L1 | 弱模型、上下文短的平台 | 不做 floorplan，用固定板模板；模型只做选择题和填空 |
+| L2（默认） | 一般模型 | 模型写布局 `floorplan.json`，布线交给客户端自动布线 |
+| L3 | 强模型 | 模型自己写 `routes.json` |
+
+切换档位时，新档位不适用的步骤记为跳过，第 5 步及以后已通过的步骤重新检查。
+
+## 4. state.json
+
+```json
+{ "schema": "wishboard-state/1", "level": "L2", "current": "confirm", "done": false,
+  "steps": { "spec": { "status": "passed", "attempts": 2, "failures": 0,
+                       "last": { "at": "…", "ok": true, "errors": 0, "warnings": 1, "codes": ["SPEC-C05"] } } },
+  "files": { "spec.json": { "hash": "…", "by": "spec", "at": "…" } },
+  "history": [ { "at": "…", "event": "check", "step": "spec", "ok": true, "detail": "0 个错误，1 个提醒" },
+               { "at": "…", "event": "level", "from": "L2", "to": "L1", "reason": "第 1 步连续 3 次不通过", "detail": "…" } ] }
+```
+
+- `current` 永远是“当前档位下第一个还没通过的步骤”，由工具计算，不要手改。
+- 步骤通过时记下它负责的文件的哈希。之后如果这些文件被改了，下次 `next` / `check` 会从负责该文件的最早步骤重新开始，
+  并说明原因（例外：当前步骤本身负责的文件，比如 confirm 会改 `spec.json`）。
+- 某一步不通过时，它之后已通过的步骤作废。
+- `failures` 是连续失败次数。达到 3 次时，`wish next` 不再让模型继续猜，而是给出二选一：降一档重来
+  （步骤卡里给出带 `--reason` 的 `wish level` 命令），或者把检查结果原文发给用户。L1 已是最低档，只给第二个选项。
+- `history` 只追加：`check`（每次检查）、`reset`（作废了哪些步骤、为什么）、`level`（换档：`from`、`to`、`reason`、`at`）。
+- 只有 `wish verify` 能把 `done` 置为 true。
+
+## 5. 检查结果的格式
+
+每个问题都有编号、代码、位置、说明和修改方法：
+
+```
+✗ E1 [SPEC-C01] 位置：power.rails[1]（V12_OUT）
+     问题：电源轨 V12_OUT 需要 11.4 V～12.6 V，比所有输入电压（最高 5.25 V）都高，只能靠升压得到；但约束 C1（“不允许用升压芯片”）不允许升压。这是需求本身的矛盾
+     修改：不要自己改需求：把问题 Q-C01-V12_OUT 问用户（选项已写进 spec.json 的 questions），回答写进 answers，再按回答修改 spec（删掉约束、改输入电压或改负载电压），然后重新 check
+```
+
+（取自用例 04 的实际输出。）
+
+`E` 是错误（不通过），`W` 是提醒，`I` 是说明。代码前缀：`SPEC-` 规格，`CONF-` 确认，`ARCH-` 架构，`VER-` 校验。
+
+## 6. 步骤卡
+
+步骤卡在 `skills/wishboard/steps/<id>.md`，每张 ≤ 60 行（测试会断言）。卡里可以用这些占位符：
+`{{wish}}`（命令前缀）、`{{work}}`、`{{level}}`、`{{wish_text}}`（用户原话）、`{{questions}}`（待问的问题，由工具列出）。

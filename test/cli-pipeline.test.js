@@ -1,0 +1,136 @@
+// 命令行冒烟：init、status、next、check、level、schema 的退出码，以及 wish next 输出的每张步骤卡 ≤ 60 行。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { REPO_ROOT } from './helpers.js';
+import { STEPS } from '../src/pipeline/steps.js';
+import { isImplemented } from '../src/pipeline/runner.js';
+import { cardPath, MAX_LINES } from '../src/pipeline/cards.js';
+
+const run = (args, env = {}) => spawnSync(process.execPath, [path.join('bin', 'wish.js'), ...args], { encoding: 'utf8', cwd: REPO_ROOT, env: { ...process.env, ...env } });
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'wish-cli-pipe-'));
+const readState = (work) => JSON.parse(fs.readFileSync(path.join(work, 'state.json'), 'utf8'));
+const writeState = (work, s) => fs.writeFileSync(path.join(work, 'state.json'), JSON.stringify(s, null, 2));
+
+/** 把 work 的状态改成“当前在 stepId”。 */
+function moveTo(work, stepId, patch = {}) {
+  const s = readState(work);
+  let before = true;
+  for (const st of STEPS) {
+    if (st.id === stepId) before = false;
+    if (s.steps[st.id].status === 'skipped') continue;
+    s.steps[st.id].status = before ? 'passed' : 'pending';
+  }
+  Object.assign(s.steps[stepId], patch);
+  s.files = {};
+  writeState(work, s);
+}
+
+test('init：退出码 0；重复初始化、缺少愿望、未知档位、未知参数为 2', () => {
+  const dir = tmp();
+  const work = path.join(dir, 'w');
+  const r = run(['init', '--work', work, '--wish', '做一块锂电池供电的 555 呼吸灯板']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /已创建工作目录/);
+  assert.match(r.stdout, /下一步：node .*next --work/);
+  assert.equal(run(['init', '--work', work, '--wish', 'x']).status, 2);
+  assert.equal(run(['init', '--work', path.join(dir, 'w2')]).status, 2);
+  assert.equal(run(['init', '--work', path.join(dir, 'w3'), '--wish', 'x', '--level', 'L5']).status, 2);
+  assert.equal(run(['init', '--work', path.join(dir, 'w4'), '--wish', 'x', '--bogus', '1']).status, 2);
+  assert.equal(run(['init', '--wish', 'x']).status, 2);
+  const wf = path.join(dir, 'wish.txt');
+  fs.writeFileSync(wf, '﻿从文件读入的愿望\n');
+  assert.equal(run(['init', '--work', path.join(dir, 'w5'), '--wish-file', wf, '--level', 'L1']).status, 0);
+  assert.equal(fs.readFileSync(path.join(dir, 'w5', 'wish.txt'), 'utf8'), '从文件读入的愿望\n');
+  assert.equal(readState(path.join(dir, 'w5')).level, 'L1');
+  assert.equal(run(['init', '--work', path.join(dir, 'w6'), '--wish-file', path.join(dir, 'none.txt')]).status, 2);
+});
+
+test('status：文本和 --json 退出码 0；不是工作目录时为 2', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', 'x']);
+  const t = run(['status', '--work', work]);
+  assert.equal(t.status, 0, t.stderr);
+  assert.match(t.stdout, /当前：第 1 步 spec/);
+  assert.match(t.stdout, /compose .*未实现（任务 03b）/);
+  const j = JSON.parse(run(['status', '--work', work, '--json']).stdout);
+  assert.equal(j.current, 'spec');
+  assert.equal(j.steps.length, 10);
+  assert.equal(j.steps.find((s) => s.id === 'build').plannedIn, '任务 04');
+  assert.equal(run(['status', '--work', tmp()]).status, 2);
+  assert.equal(run(['status']).status, 2);
+});
+
+test('next：退出码 0，输出当前步骤卡；不是工作目录时为 2', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', '做一块呼吸灯']);
+  const r = run(['next', '--work', work]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^WishBoard 第 1\/10 步：spec/);
+  assert.match(r.stdout, /用户原话：做一块呼吸灯/);
+  assert.doesNotMatch(r.stdout, /\{\{/, '占位符都要替换掉');
+  assert.equal(run(['next', '--work', tmp()]).status, 2);
+});
+
+test('每个步骤都有步骤卡；wish next 输出的每张卡 ≤ 60 行（含最坏情况的头部）', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', '做一块呼吸灯']);
+  // confirm 卡会列出问题：放 40 个问题，检验截断
+  const questions = Array.from({ length: 40 }, (_, i) => ({ id: `Q${i + 1}`, q: `问题 ${i + 1}？`, default: i }));
+  fs.writeFileSync(path.join(work, 'spec.json'), JSON.stringify({ questions, answers: {}, assumptions: [] }));
+  for (const st of STEPS) {
+    assert.ok(fs.existsSync(cardPath(st.id)), `缺少步骤卡 ${st.id}.md`);
+    const raw = fs.readFileSync(cardPath(st.id), 'utf8').split('\n').length;
+    assert.ok(raw <= MAX_LINES, `${st.id}.md 有 ${raw} 行`);
+    for (const patch of [{}, { failures: 3, attempts: 5, last: { ok: false, errors: 9, warnings: 1, codes: ['A-1', 'B-2'] }, stale_reason: 'spec.json 在通过检查后被改过' }]) {
+      moveTo(work, st.id, patch);
+      const r = run(['next', '--work', work]);
+      assert.equal(r.status, 0, r.stderr);
+      const lines = r.stdout.replace(/\n$/, '').split('\n');
+      assert.ok(lines.length <= MAX_LINES, `${st.id} 的步骤卡有 ${lines.length} 行：\n${r.stdout}`);
+      assert.match(lines[0], new RegExp(`第 ${st.n}/10 步：${st.id}`));
+      if (st.id === 'confirm') assert.match(r.stdout, /待问用户的问题共 40 条/);
+    }
+  }
+});
+
+test('check：尚未实现的步骤退出码 2；不能跳到后面的步骤（2）；未知步骤（2）', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', 'x']);
+  const todo = STEPS.find((s) => !isImplemented(s.id));
+  assert.ok(todo, '本任务中 compose 等步骤尚未实现');
+  moveTo(work, todo.id);
+  const r = run(['check', '--work', work]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, new RegExp(`第 ${todo.n} 步 ${todo.id} 尚未实现`));
+  assert.equal(run(['check', '--work', work, '--step', 'export']).status, 2);
+  assert.equal(run(['check', '--work', work, '--step', 'nope']).status, 2);
+});
+
+test('level：退出码 0 并跳过 floorplan，--reason 记进历史；非法档位为 2', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', 'x']);
+  const r = run(['level', '--work', work, 'L1', '--reason', '连续写错 JSON']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /L2 → L1/);
+  assert.equal(readState(work).steps.floorplan.status, 'skipped');
+  const h = readState(work).history.at(-1);
+  assert.deepEqual([h.event, h.from, h.to, h.reason], ['level', 'L2', 'L1', '连续写错 JSON']);
+  assert.ok(!Number.isNaN(Date.parse(h.at)));
+  assert.equal(run(['level', '--work', work, 'L7']).status, 2);
+  assert.equal(run(['level', '--work', work]).status, 2);
+});
+
+test('schema：floorplan、routes 草案退出码 0；未知格式或缺参数为 2', () => {
+  const r = run(['schema', 'floorplan']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\* blocks\[\]\.instance/);
+  assert.match(r.stdout, /草案/);
+  const j = JSON.parse(run(['schema', 'routes', '--json']).stdout);
+  assert.equal(j.properties.version.const, 1);
+  assert.equal(run(['schema', 'nope']).status, 2);
+  assert.equal(run(['schema']).status, 2);
+});

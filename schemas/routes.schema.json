@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/routes.schema.json",
+  "title": "WishBoard 手写走线 routes.json（草案）",
+  "description": "草案，由任务 03b 定义。只有 L3 档位在第 7 步写这个文件；字段与官方 design.json 的 pcb.tracks、pcb.vias 相同。坐标单位 mil，Y 轴向上。",
+  "type": "object",
+  "required": ["version", "tracks"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1, "description": "格式版本，固定为 1" },
+    "units": { "const": "mil", "description": "坐标单位，固定为 mil（可省略）" },
+    "tracks": {
+      "type": "array",
+      "description": "走线，每条是一串折线点",
+      "items": {
+        "type": "object",
+        "required": ["net", "layer", "width", "points"],
+        "additionalProperties": false,
+        "properties": {
+          "net": { "type": "string", "minLength": 1, "description": "网络名" },
+          "layer": { "enum": [1, 2], "description": "1 顶层，2 底层" },
+          "width": { "type": "number", "exclusiveMinimum": 0, "description": "线宽，mil；电源线宽用 wish calc trace-width 算" },
+          "points": {
+            "type": "array",
+            "minItems": 2,
+            "description": "折线点 [[x, y], ...]，mil",
+            "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          }
+        }
+      }
+    },
+    "vias": {
+      "type": "array",
+      "description": "过孔",
+      "items": {
+        "type": "object",
+        "required": ["net", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "net": { "type": "string", "minLength": 1 },
+          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y]，mil" },
+          "diameter": { "type": "number", "exclusiveMinimum": 0, "description": "外径，mil" },
+          "drill": { "type": "number", "exclusiveMinimum": 0, "description": "孔径，mil" }
+        }
+      }
+    }
+  }
+}

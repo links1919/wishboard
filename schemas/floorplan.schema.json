@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/floorplan.schema.json",
+  "title": "WishBoard 平面布局 floorplan.json（草案）",
+  "description": "草案，任务 03b 实现第 5、6 步时可能调整。第 5 步：L2、L3 由模型写，L1 取自板模板。坐标单位 mil，原点在板框左下角，Y 轴向上，与官方 design.json 的 pcb.place 一致。",
+  "type": "object",
+  "required": ["version", "board", "blocks"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1, "description": "格式版本，固定为 1" },
+    "units": { "const": "mil", "description": "坐标单位，固定为 mil（可省略）" },
+    "board": {
+      "type": "object",
+      "description": "板框（矩形）",
+      "required": ["width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0, "description": "板宽，mil" },
+        "height": { "type": "number", "exclusiveMinimum": 0, "description": "板高，mil" },
+        "corner_radius": { "type": "number", "minimum": 0, "description": "圆角半径，mil；0 表示直角" }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "description": "每个功能块实例放在哪里。实例 id 来自 blocks.json",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["instance", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "instance": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "blocks.json 中的实例 id" },
+          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "块原点在板上的坐标 [x, y]，mil" },
+          "rotation": { "enum": [0, 90, 180, 270], "description": "旋转角度（逆时针），默认 0" },
+          "side": { "const": "top", "description": "放在哪一面；目前只支持顶层" },
+          "edge": { "enum": ["left", "right", "top", "bottom", null], "description": "必须贴板边的块（功能块 pcb.edge.required 为 true）写贴哪条边" },
+          "locked": { "type": "boolean", "description": "true 表示位置已锁定，增量修订时不能动" }
+        }
+      }
+    },
+    "mounting": {
+      "type": "array",
+      "description": "安装孔",
+      "items": {
+        "type": "object",
+        "required": ["at", "screw"],
+        "additionalProperties": false,
+        "properties": {
+          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "孔中心 [x, y]，mil" },
+          "screw": { "enum": ["M2", "M2.5", "M3"], "description": "螺钉规格" },
+          "grounded": { "type": "boolean", "description": "true 接地（带过孔环），false 绝缘；默认取 spec 的 mechanical.mounting.type" }
+        }
+      }
+    },
+    "keepouts": {
+      "type": "array",
+      "description": "禁布区",
+      "items": {
+        "type": "object",
+        "required": ["rect", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x1, y1, x2, y2]，mil" },
+          "layers": { "enum": ["all", "top", "bottom"], "description": "作用的层，默认 all" },
+          "reason": { "type": "string", "minLength": 1, "description": "为什么禁布" }
+        }
+      }
+    }
+  }
+}
