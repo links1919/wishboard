@@ -2,10 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO_ROOT } from './helpers.js';
 import { baseSpec, workWith, readSpecFile, BLOCKS_FIXTURE } from './spec-helpers.js';
+import { blocked as archBlocked } from '../src/pipeline/impl/architecture.js';
+import { renderNext } from '../src/pipeline/cards.js';
+import { loadState } from '../src/pipeline/state.js';
 
 const run = (args, env = {}) => spawnSync(process.execPath, [path.join('bin', 'wish.js'), ...args], { encoding: 'utf8', cwd: REPO_ROOT, env: { ...process.env, ...env } });
 const withBlocks = { WISH_BLOCKS_PATH: BLOCKS_FIXTURE };
@@ -48,7 +52,7 @@ test('check confirm：未回答为 1；--assume-defaults 为 0；--step 指向�
   assert.equal(readSpecFile(work).assumptions[0].id, 'A-Q1');
 });
 
-test('check architecture：WISH_BLOCKS_PATH 指向测试块时可以通过（0）；指标不达标为 1；通过后停在尚未实现的 compose（2）', async () => {
+test('check architecture：WISH_BLOCKS_PATH 指向测试块时可以通过（0）；指标不达标为 1；通过后进入第 4 步 compose', async () => {
   const work = await workWith(baseSpec());
   run(['check', '--work', work]);
   run(['check', '--work', work]);
@@ -66,10 +70,6 @@ test('check architecture：WISH_BLOCKS_PATH 指向测试块时可以通过（0�
   const nx = run(['next', '--work', work]);
   assert.equal(nx.status, 0);
   assert.match(nx.stdout, /第 4\/10 步：compose/);
-  assert.match(nx.stdout, /尚未实现/);
-  const c = run(['check', '--work', work]);
-  assert.equal(c.status, 2);
-  assert.match(c.stderr, /compose 尚未实现（任务 03b）/);
 });
 
 test('schema：spec、blocks、block 的字段表与 --json 退出码 0；未知格式名、缺参数为 2', () => {
@@ -82,7 +82,7 @@ test('schema：spec、blocks、block 的字段表与 --json 退出码 0；未知
   assert.equal(run(['schema']).status, 2);
 });
 
-test('blocks：list、show、--json 退出码 0；块不存在、未知子命令为 2；仓库自带库为空时给出说明', () => {
+test('blocks：list、show、--json 退出码 0；块不存在、未知子命令为 2；仓库自带 7 个功能块', () => {
   const l = run(['blocks', 'list'], withBlocks);
   assert.equal(l.status, 0, l.stderr);
   assert.match(l.stdout, /test-555-astable　.*（仅测试用）/);
@@ -96,18 +96,20 @@ test('blocks：list、show、--json 退出码 0；块不存在、未知子命令
   assert.equal(miss.status, 2);
   assert.match(miss.stderr, /是不是想写 test-555-astable/);
   assert.equal(run(['blocks', 'remove'], withBlocks).status, 2);
-  const empty = run(['blocks', 'list'], { WISH_BLOCKS_PATH: '' });
-  assert.equal(empty.status, 0);
-  assert.match(empty.stdout, /功能块 0 个/);
+  const repo = run(['blocks', 'list'], { WISH_BLOCKS_PATH: '' });
+  assert.equal(repo.status, 0);
+  assert.match(repo.stdout, /功能块 7 个/);
+  for (const id of ['usbc-sink-5v', 'tp4056-charger', 'li-ion-protect-dw01a', 'slide-switch-power', 'astable-555-cmos', 'led-breathing-driver', 'mounting-holes']) assert.match(repo.stdout, new RegExp(`- ${id}　`));
 });
 
 test('next：第 3 步时功能块库是空的，步骤卡让模型停下；有块时不停', async () => {
   const work = await workWith(baseSpec());
   run(['check', '--work', work]);
   run(['check', '--work', work]);
-  const empty = run(['next', '--work', work], { WISH_BLOCKS_PATH: '' });
-  assert.equal(empty.status, 0);
-  assert.match(empty.stdout, /现在停下：功能块库是空的（真正的功能块由任务 03b 编写/);
+  // 仓库自带块目录总在查找路径里，库为空只能在实现层面构造：blocked() 只看给定的目录
+  const why = archBlocked({ work, blockDirs: [fs.mkdtempSync(path.join(os.tmpdir(), 'wish-empty-'))] });
+  assert.match(why, /功能块库是空的/);
+  assert.match(renderNext(work, loadState(work), { implemented: () => true, blocked: why }), /现在停下：功能块库是空的/);
   const ok = run(['next', '--work', work], withBlocks);
   assert.doesNotMatch(ok.stdout, /现在停下/);
   assert.match(ok.stdout, /做完后运行：node .*check --work/);

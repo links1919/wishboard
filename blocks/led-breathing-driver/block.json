@@ -1,0 +1,372 @@
+{
+  "id": "led-breathing-driver",
+  "title": "LED 呼吸驱动（RC 积分 + NPN）",
+  "version": "0.1.0",
+  "category": "led-driver",
+  "description": "555 的方波经 R10、C8 积分成缓慢升降的电压，再经 R11 驱动 S8050 NPN，集电极接 LED 阴极；LED 阳极经限流电阻 R12 接电源。R12 由 LED 电流算出。",
+  "params": {
+    "led_mA": { "default": 12, "unit": "mA", "min": 1, "max": 20, "desc": "LED 峰值电流（三极管饱和时）" },
+    "v_supply": { "default": 3.7, "unit": "V", "min": 3, "max": 5.5, "desc": "算限流电阻时用的电源电压（单节锂电标称 3.7 V）" },
+    "vf": { "default": 2, "unit": "V", "min": 1.6, "max": 3.4, "desc": "LED 正向压降（红光约 2.0 V，取所选 LED 数据手册的典型值）" },
+    "r_led": {
+      "default": null,
+      "unit": "Ω",
+      "min": "47R",
+      "max": "10k",
+      "series": "E24",
+      "desc": "限流电阻 R12。不写时由 led_mA、v_supply、vf 算出（与 wish calc led 相同，取不小于理想值的 E24）"
+    }
+  },
+  "derive": {
+    "r_led": {
+      "fn": "led.resistor",
+      "args": { "vs": "${v_supply}", "vf": "${vf}", "current": "${led_mA}" },
+      "out": "r",
+      "desc": "R = (Vs − Vf) / I，忽略三极管饱和压降，取不小于理想值的 E24"
+    }
+  },
+  "ports": {
+    "VCC": {
+      "role": "power-in",
+      "net": "VCC",
+      "v_min": 3,
+      "v_max": 5.5,
+      "current_mA": "${led_mA}",
+      "pad": "R12.1",
+      "desc": "LED 电源"
+    },
+    "IN": { "role": "signal-in", "net": "IN", "v_min": 0, "v_max": 15, "pad": "R10.1", "desc": "方波输入（接 555 输出）" },
+    "GND": { "role": "gnd", "net": "GND", "pad": "Q2.2" }
+  },
+  "powers": { "VCC": "up", "GND": "down" },
+  "parts": [
+    {
+      "id": "R10",
+      "ic": "0603WAF4702T5E",
+      "lcsc": "C25819",
+      "value": "47k",
+      "pins": { "1": "IN", "2": "BREATH" }
+    },
+    {
+      "id": "C8",
+      "ic": "CL21A226MAQNNNE",
+      "lcsc": "C45783",
+      "value": "22uF",
+      "pins": { "1": "BREATH", "2": "GND" }
+    },
+    {
+      "id": "R11",
+      "ic": "0603WAF4702T5E",
+      "lcsc": "C25819",
+      "value": "47k",
+      "pins": { "1": "BREATH", "2": "B" }
+    },
+    {
+      "id": "Q2",
+      "ic": "S8050 J3Y(RANGE:200-350)",
+      "lcsc": "C2146",
+      "pins": { "1": "B", "2": "GND", "3": "K" }
+    },
+    {
+      "id": "R12",
+      "catalog": "R0603",
+      "value": "${r_led}",
+      "pins": { "1": "VCC", "2": "A" }
+    },
+    {
+      "id": "D3",
+      "ic": "NCD0805R1",
+      "lcsc": "C84256",
+      "value": "RED",
+      "pins": { "1": "K", "2": "A" },
+      "polarity": { "1": "-", "2": "+" }
+    }
+  ],
+  "metrics": {
+    "led_current": {
+      "fn": "led.current",
+      "args": { "vs": "${port:VCC}", "vf": "${vf}", "r": "${r_led}" },
+      "bind": { "r": "R12" },
+      "desc": "峰值电流 (Vs − Vf) / R12，Vs 取 VCC 所接网络的标称电压"
+    }
+  },
+  "sch": {
+    "frame": [0, 0, 395, 370],
+    "place": {
+      "R10": [90, 170, 0],
+      "C8": [130, 130, 270],
+      "R11": [170, 170, 0],
+      "Q2": [210, 170, 0],
+      "R12": [220, 290, 270],
+      "D3": [220, 230, 90]
+    },
+    "wires": [
+      {
+        "net": "IN",
+        "points": [[70, 170], [20, 170]]
+      },
+      {
+        "net": "BREATH",
+        "points": [[110, 170], [130, 170], [150, 170]],
+        "label": false
+      },
+      {
+        "net": "BREATH",
+        "points": [[130, 170], [130, 150]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[130, 110], [130, 100]],
+        "label": false
+      },
+      {
+        "net": "B",
+        "points": [[190, 170], [200, 170]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[220, 150], [220, 130]],
+        "label": false
+      },
+      {
+        "net": "K",
+        "points": [[220, 190], [220, 210]],
+        "label": false
+      },
+      {
+        "net": "A",
+        "points": [[220, 250], [220, 270]],
+        "label": false
+      },
+      {
+        "net": "VCC",
+        "points": [[220, 310], [220, 325]],
+        "label": false
+      }
+    ],
+    "flags": [
+      { "net": "GND", "at": [130, 100], "kind": "down" },
+      { "net": "GND", "at": [220, 130], "kind": "down" },
+      { "net": "VCC", "at": [220, 325], "kind": "up" }
+    ],
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 6，平移 (-710, -30)"
+  },
+  "pcb": {
+    "place": {
+      "Q2": [355, 180, 270],
+      "R11": [215, 135, 0],
+      "R10": [85, 135, 0],
+      "C8": [190, 40, 0],
+      "D3": [415, 305, 0],
+      "R12": [430, 395, 0]
+    },
+    "tracks": [
+      {
+        "net": "IN",
+        "layer": 1,
+        "width": 10,
+        "points": [[55.3, 135], [5, 135]]
+      },
+      {
+        "net": "BREATH",
+        "layer": 1,
+        "width": 10,
+        "points": [[114.7, 135], [185.3, 135]]
+      },
+      {
+        "net": "BREATH",
+        "layer": 1,
+        "width": 10,
+        "points": [[150, 135], [150, 40]]
+      },
+      {
+        "net": "B",
+        "layer": 1,
+        "width": 10,
+        "points": [[244.7, 135], [317.6, 135]]
+      },
+      {
+        "net": "K",
+        "layer": 1,
+        "width": 10,
+        "points": [[360, 223.4], [360, 305]]
+      },
+      {
+        "net": "A",
+        "layer": 1,
+        "width": 10,
+        "points": [[458.3, 305], [458.3, 395]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[400.3, 395], [155, 395]]
+      }
+    ],
+    "vias": [
+      { "net": "GND", "at": [392.4, 80], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [285, 40], "diameter": 24, "drill": 12 }
+    ],
+    "bbox": [0, 0, 500, 425],
+    "anchors": { "IN": [5, 135], "VCC": [155, 395] },
+    "silk": [
+      { "text": "LED", "near": "D3", "kind": "indicator" }
+    ],
+    "testPoints": [
+      { "net": "VCC", "pad": "R12.1" },
+      { "net": "GND", "pad": "C8.2" }
+    ],
+    "notes": [
+      "方波经 R10 进 C8 积分，再经 R11 到 Q2 基极：三者排成一行贴着 Q2 左侧；Q2 集电极直上到 D3 阴极（阴极朝 −X，与全板二极管一致）",
+      "R12 叠在 D3 上方，阳极用竖短线连到 R12，VCC 从左侧锚点进来；块内无源件全部 0°"
+    ]
+  },
+  "geometry": {
+    "source": "runs/2026-12-06_opus-5.5_555/design/geometry-v2.json（官方 build.js --geometry 输出，原样复制；net 字段以 design.json 为准）",
+    "units": { "pcb": "mil", "schematic": "sheet units" },
+    "parts": [
+      {
+        "ref": "R10",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "BREATH", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "TMR_OUT", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "C8",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "1", "name": "1", "net": "BREATH", "at": [-20, 0], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R11",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "Q2_B", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "BREATH", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "Q2",
+        "sheet": 1,
+        "bbox": { "x1": -0.5, "y1": -10.5, "x2": 10.5, "y2": 10.5 },
+        "pins": [
+          { "num": "3", "name": "C", "net": "LED_K", "at": [10, 20], "rotation": 90, "length": 10 },
+          { "num": "1", "name": "B", "net": "Q2_B", "at": [-10, 0], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "E", "net": "GND", "at": [10, -20], "rotation": 270, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R12",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "LED_A", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "VSYS", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "D3",
+        "sheet": 1,
+        "bbox": { "x1": -15.5, "y1": -17.5, "x2": 5.5, "y2": 8.5 },
+        "pins": [
+          { "num": "2", "name": "+", "net": "LED_A", "at": [20, 0], "rotation": 0, "length": 15 },
+          { "num": "1", "name": "-", "net": "LED_K", "at": [-20, 0], "rotation": 180, "length": 15 }
+        ]
+      }
+    ],
+    "footprints": [
+      {
+        "ref": "R10",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "BREATH", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "TMR_OUT", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C8",
+        "bbox": { "x1": -80.307, "y1": -38.575, "x2": 80.307, "y2": 38.575 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 },
+          { "num": "1", "net": "BREATH", "at": [-39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R11",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "Q2_B", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "BREATH", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "Q2",
+        "bbox": { "x1": -63.783, "y1": -63.087, "x2": 72.83699999999999, "y2": 63.087 },
+        "pads": [
+          { "num": "1", "net": "Q2_B", "at": [43.36, -37.4], "width": 40.846, "height": 20.945, "layer": 1 },
+          { "num": "2", "net": "GND", "at": [43.36, 37.4], "width": 40.846, "height": 20.945, "layer": 1 },
+          { "num": "3", "net": "LED_K", "at": [-43.36, 0], "width": 40.846, "height": 20.945, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R12",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "LED_A", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "VSYS", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "D3",
+        "bbox": { "x1": -87.679, "y1": -42.402, "x2": 82.953, "y2": 42.795 },
+        "pads": [
+          { "num": "2", "net": "LED_A", "at": [43.308, 0.004], "width": 39.37, "height": 49.213, "layer": 1 },
+          { "num": "1", "net": "LED_K", "at": [-43.312, 0.004], "width": 39.37, "height": 49.213, "layer": 1 }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    { "ref": "R10", "package": "R0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    { "ref": "C8", "package": "C0805", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    { "ref": "R11", "package": "R0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    {
+      "ref": "Q2",
+      "package": "SOT-23-3_L3.0-W1.7-P0.95-LS2.9-BR",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "单价待任务 06"
+    },
+    {
+      "ref": "R12",
+      "package": "R0603",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "编号按阻值查 src/blocks/catalog.js；单价待任务 06"
+    },
+    { "ref": "D3", "package": "LED0805-RD", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" }
+  ],
+  "sources": [
+    {
+      "title": "欧姆定律与一阶 RC 积分",
+      "note": "R12 与 wish calc led 共用 src/metrics/circuits.js；呼吸波形的仿真见基线 design/sim_breathing.js"
+    },
+    {
+      "title": "S8050（SOT-23，C2146）数据手册",
+      "section": "引脚 1 B、2 E、3 C",
+      "note": "与基线 design.json 的连接一致：1 基极、2 发射极接地、3 集电极接 LED 阴极"
+    }
+  ]
+}

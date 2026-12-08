@@ -6,14 +6,51 @@ import { closest } from '../schema/validator.js';
 import { readJsonFile } from '../pipeline/files.js';
 import { issue } from '../pipeline/issues.js';
 import { FUNCS, suggestFor } from '../metrics/registry.js';
-import { toSI, formatIn, formatPart, sig } from '../metrics/units.js';
+import { toSI, formatIn, formatPart, formatHuman, parseValue, sig } from '../metrics/units.js';
 import { METRIC_KEYS, isKnownMetric, metricRange, allMetrics } from '../spec/metric-keys.js';
 import { loadLibrary } from './load.js';
 import { resolveParams, resolveNumber } from './params.js';
+import { CATALOG, lookup } from './catalog.js';
 
 const ROLE_CN = { 'power-in': '用电', 'power-out': '供电', 'signal-in': '信号输入', 'signal-out': '信号输出', gnd: '地' };
 const fmtV = (v) => `${sig(v, 4)} V`;
 const range = (r) => `${fmtV(r[0])}～${fmtV(r[1])}`;
+
+/** 用 values（resolveParams 的结果，可以替换个别参数）算块的指标 def；算不出时返回 null。 */
+function evalMetric(def, values, portVoltage) {
+  const f = FUNCS[def.fn];
+  if (!f) return null;
+  const args = {};
+  for (const [a, expr] of Object.entries(def.args)) {
+    const r = resolveNumber(expr, values, { dim: f.args[a] || undefined, portVoltage });
+    if (!r.ok) return null;
+    args[a] = r.si;
+  }
+  try { return f.forward(args)[def.out] ?? null; } catch { return null; }
+}
+
+/** 参数 name 直接决定的目录器件：parts 里 value 写成 "${name}" 且带 catalog 的器件。 */
+function catalogPartsOf(block, name) {
+  return (block.parts || []).filter((p) => p.catalog && CATALOG[p.catalog] && String(p.value || '').trim() === `\${${name}}`);
+}
+
+/** 把参数 name 换成目录里的每个取值，算出受它影响的块指标：[{ value, results: [{ key, si, text }] }]。 */
+function catalogOptions(x, name, family, portVoltage) {
+  const fam = CATALOG[family];
+  return fam.items.map((it) => {
+    const si = parseValue(it.value, fam.dim).si;
+    const values = { ...x.values, [name]: { raw: it.value, si, text: it.value } };
+    const results = [];
+    for (const [key, def] of Object.entries(x.block.metrics || {})) {
+      if (!Object.values(def.args).some((e) => String(e) === `\${${name}}`)) continue;
+      const v = evalMetric({ ...def, out: def.out || key }, values, portVoltage);
+      if (v === null) continue;
+      const dim = METRIC_KEYS[key] ? METRIC_KEYS[key].dim : FUNCS[def.fn].outputs?.[def.out || key];
+      results.push({ key, si: v, text: `${METRIC_KEYS[key] ? METRIC_KEYS[key].label : key} ${dim ? formatHuman(v, dim) : sig(v, 4)}` });
+    }
+    return { value: it.value, si, results };
+  });
+}
 
 /**
  * @param {object} o
@@ -93,6 +130,13 @@ export function checkArchitecture({ doc, spec, library }) {
     const r = resolveNumber(expr, x.values, { dim: 'voltage' });
     return r.ok ? r.si : null;
   };
+  // 端口电流（mA）：数字按 mA；"${参数}" 取参数的 SI 值（A）再换成 mA；"0.3A" 这类字符串按电流解析
+  const curOrNull = (x, expr) => {
+    if (expr === undefined || expr === null) return null;
+    if (typeof expr === 'number') return expr;
+    const r = resolveNumber(expr, x.values, { dim: 'current' });
+    return r.ok ? r.si * 1000 : null;
+  };
   // power-out 的输出范围；follows 的跟随所接网络的供电范围，迭代求解
   const outRange = new Map();
   for (let round = 0; round < 10; round += 1) {
@@ -147,8 +191,8 @@ export function checkArchitecture({ doc, spec, library }) {
               `换一个允许 ${range(r)} 的块，或在中间加一个稳压块，把 ${p.x.it.id}.${p.port} 接到稳压后的网络`));
           }
         }
-        const supply = numOrNull(src.x, src.def.current_mA);
-        const draw = ins.map((p) => numOrNull(p.x, p.def.current_mA)).filter((v) => v !== null);
+        const supply = curOrNull(src.x, src.def.current_mA);
+        const draw = ins.map((p) => curOrNull(p.x, p.def.current_mA)).filter((v) => v !== null);
         const total = draw.reduce((a, b) => a + b, 0);
         if (supply !== null && draw.length && total > supply + 1e-9) {
           issues.push(issue('ARCH-V06', 'error', `网络 ${net}`, `用电端口合计最多 ${sig(total, 4)} mA，超过 ${name(src)} 能提供的 ${sig(supply, 4)} mA`, '换电流更大的供电块，或减少负载'));
@@ -254,12 +298,50 @@ export function checkArchitecture({ doc, spec, library }) {
         fix = pj
           ? `建议把 ${x.it.id} 的 params 改成 { ${pj} }（${sug.text}；来自 wish ${sug.calc}）`
           : `建议：${sug.text}（来自 wish ${sug.calc}）`;
+        // 建议的取值要能在器件目录里找到，否则第 4 步 compose 会报 COMP-C01
+        const pv = (p) => nominal(netOf(x, p));
+        for (const [k, v] of Object.entries(toParam)) {
+          const part = catalogPartsOf(x.block, k)[0];
+          if (!part || lookup(part.catalog, v).ok) continue;
+          const ok = catalogOptions(x, k, part.catalog, pv)
+            .map((o) => ({ o, r: o.results.find((r) => r.key === bk) }))
+            .filter(({ r }) => r && (want.min === null || r.si >= want.min * (1 - 1e-9)) && (want.max === null || r.si <= want.max * (1 + 1e-9)))
+            .sort((a, b) => Math.abs(a.r.si - target) - Math.abs(b.r.si - target));
+          fix += ok.length
+            ? `。注意：${v} 不在器件目录里，改用目录里能达标的 "${k}": "${ok[0].o.value}"（${ok[0].r.text}）`
+            : `。注意：${v} 不在器件目录里，目录里也没有能达标的取值；要用其他阻容值，需等选型功能（任务 06）`;
+        }
       }
       issues.push(issue('ARCH-M01', 'error', `${x.where} ↔ spec ${where}`,
         `指标 ${m.key}（${m.label || METRIC_KEYS[m.key].label}）算出 ${show(value)}，要求 ${wantText}，差 ${gap > 0 ? '+' : ''}${show(gap)}（${sig((gap / edge) * 100, 3)} %）`, fix));
     }
   }
-  return { issues, notes, nets: Object.fromEntries(Object.entries(nets).map(([n, l]) => [n, l.map((p) => `${p.x.it.id}.${p.port}`)])), metrics };
+  // ---------------------------------------------------------------- 器件目录：取值由参数决定的无源件要能查到立创编号
+  for (const x of inst) {
+    if (x.paramBad) continue;
+    const pv = (p) => nominal(netOf(x, p));
+    for (const name of Object.keys(x.values)) {
+      for (const part of catalogPartsOf(x.block, name)) {
+        const val = x.values[name].text;
+        const hit = lookup(part.catalog, val);
+        if (hit.ok) continue;
+        const opts = catalogOptions(x, name, part.catalog, pv);
+        const p0 = parseValue(val, CATALOG[part.catalog].dim);
+        const near = p0.ok ? opts.slice().sort((a, b) => Math.abs(Math.log(a.si / p0.si)) - Math.abs(Math.log(b.si / p0.si))).slice(0, 2) : [];
+        const how = x.values[name].derived ? `由参数算出的 ${name} = ${val}` : `${name} = ${val}`;
+        const list = near.map((o) => `${o.value}${o.results.length ? ` → ${o.results.map((r) => r.text).join('，')}` : ''}`).join('；');
+        issues.push(issue('ARCH-C01', 'error', `${x.where}.params`,
+          `${x.it.id} 的 ${part.id}（${part.catalog}）：${how}，器件目录里没有 ${val}（目录只收已核实立创编号的器件）`,
+          near.length
+            ? `目录里最接近的可用值：${list}。改用时写 "params": { "${name}": "${near[0].value}" }（再确认指标仍达标）；要用其他阻容值，需等选型功能（任务 06）`
+            : '要用其他阻容值，需等选型功能（任务 06）'));
+      }
+    }
+  }
+  return {
+    issues, notes, nets: Object.fromEntries(Object.entries(nets).map(([n, l]) => [n, l.map((p) => `${p.x.it.id}.${p.port}`)])), metrics,
+    netVoltages: Object.fromEntries([...netVoltage.entries()].sort((a, b) => a[0].localeCompare(b[0])))
+  };
 }
 
 /** 第 3 步：读 blocks.json 和 spec.json，加载功能块库，检查。 */

@@ -1,0 +1,204 @@
+{
+  "id": "slide-switch-power",
+  "title": "拨动电源开关",
+  "version": "0.1.0",
+  "category": "power-switch",
+  "description": "单刀双掷拨动开关 SK12D07VG4（通孔）当单刀单掷用：公共端接负载，一个掷点接电池，另一个掷点悬空；开关后加 10 µF 储能电容。",
+  "params": {
+    "load_mA": {
+      "default": 100,
+      "unit": "mA",
+      "min": 1,
+      "max": 300,
+      "desc": "开关后负载的最大持续电流（用于线宽和供电能力检查）。开关的额定电流以数据手册为准（待核实），这里保守取 ≤ 300 mA"
+    }
+  },
+  "ports": {
+    "IN": {
+      "role": "power-in",
+      "net": "IN",
+      "v_min": 0,
+      "v_max": 5.5,
+      "current_mA": "${load_mA}",
+      "pad": "SW1.3",
+      "desc": "接电池（开关输入）。本块按 ≤ 5.5 V 的低压电路设计；开关的额定电压以数据手册为准（待核实）"
+    },
+    "OUT": {
+      "role": "power-out",
+      "net": "OUT",
+      "follows": "IN",
+      "current_mA": "${load_mA}",
+      "pad": "SW1.2",
+      "desc": "开关后的电源，电压跟随输入"
+    },
+    "GND": { "role": "gnd", "net": "GND", "pad": "C4.2" }
+  },
+  "powers": { "OUT": "up", "GND": "down" },
+  "parts": [
+    {
+      "id": "SW1",
+      "ic": "SK12D07VG4",
+      "lcsc": "C393937",
+      "pins": { "1": "NC", "2": "OUT", "3": "IN", "4": "NC", "5": "NC" }
+    },
+    {
+      "id": "C4",
+      "ic": "CL21A106KAYNNNE_C15850",
+      "lcsc": "C15850",
+      "value": "10uF",
+      "pins": { "1": "OUT", "2": "GND" }
+    }
+  ],
+  "expect": { "decoupling": true },
+  "sch": {
+    "frame": [0, 0, 220, 370],
+    "place": { "SW1": [100, 220, 0], "C4": [70, 120, 270] },
+    "wires": [
+      {
+        "net": "IN",
+        "points": [[120, 200], [120, 160], [170, 160], [170, 230]],
+        "label": false
+      },
+      {
+        "net": "OUT",
+        "points": [[100, 200], [100, 160], [70, 160], [30, 160], [30, 230]],
+        "label": false
+      },
+      {
+        "net": "OUT",
+        "points": [[70, 160], [70, 140]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[70, 100], [70, 90]],
+        "label": false
+      }
+    ],
+    "flags": [
+      { "net": "IN", "at": [170, 230], "kind": "up" },
+      { "net": "OUT", "at": [30, 230], "kind": "up" },
+      { "net": "GND", "at": [70, 90], "kind": "down" }
+    ],
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 4，平移 (-30, -30)"
+  },
+  "pcb": {
+    "place": { "SW1": [195, 200, 0], "C4": [255, 370, 0] },
+    "tracks": [
+      {
+        "net": "OUT",
+        "layer": 1,
+        "width": 20,
+        "points": [[200, 200], [200, 370]]
+      },
+      {
+        "net": "OUT",
+        "layer": 1,
+        "width": 20,
+        "points": [[200, 370], [200, 460]]
+      },
+      {
+        "net": "IN",
+        "layer": 1,
+        "width": 20,
+        "points": [[273.7, 200], [273.7, 260], [313.7, 300], [445, 300], [480, 335], [480, 460]]
+      }
+    ],
+    "vias": [
+      { "net": "GND", "at": [294.4, 430], "diameter": 24, "drill": 12 }
+    ],
+    "bbox": [0, 0, 490, 470],
+    "anchors": { "OUT": [200, 460], "IN": [480, 460] },
+    "edge": {
+      "required": true,
+      "side": "bottom",
+      "role": "user-facing",
+      "ref": "SW1",
+      "facing": "-Y",
+      "confirmed": false,
+      "note": "拨杆方向按封装外框伸出焊盘的一侧（封装 −Y）判断；拨到哪一侧是接通待任务 04 对照实物或手册确认"
+    },
+    "powerPaths": [
+      { "net": "OUT", "from": "SW1.2", "to": "C4.1", "current_mA": "${load_mA}" }
+    ],
+    "silk": [
+      { "text": "ON/OFF", "near": "SW1", "kind": "operation", "note": "接通方向待确认" },
+      { "text": "POWER", "near": "SW1", "kind": "interface" }
+    ],
+    "testPoints": [
+      { "net": "IN", "pad": "SW1.3", "note": "通孔焊盘" },
+      { "net": "OUT", "pad": "C4.1" },
+      { "net": "GND", "pad": "C4.2" }
+    ],
+    "throughHole": ["SW1"],
+    "notes": [
+      "SW1 是通孔开关，三只未用脚（1、4、5）周围 40 mil 内不走线（WL-MECH-004）：OUT 从中间脚偏右 5 mil 向上引出，IN 从 3 脚向上、右折后再向上到块右上角的锚点（两个锚点都在块上沿，块间走线从上方进出）",
+      "C4（10 µF）放在开关正上方，OUT 先进 C4 再到上方锚点"
+    ]
+  },
+  "geometry": {
+    "source": "runs/2026-12-06_opus-5.5_555/design/geometry-v2.json（官方 build.js --geometry 输出，原样复制；net 字段以 design.json 为准）",
+    "units": { "pcb": "mil", "schematic": "sheet units" },
+    "parts": [
+      {
+        "ref": "SW1",
+        "sheet": 1,
+        "bbox": { "x1": -30.5, "y1": -20.5, "x2": 30.5, "y2": 1.5 },
+        "pins": [
+          { "num": "1", "name": "1", "net": "VBAT", "at": [-20, -20], "rotation": 270, "length": 20 },
+          { "num": "2", "name": "2", "net": "VSYS", "at": [0, -20], "rotation": 270, "length": 20 },
+          { "num": "3", "name": "3", "net": "NC", "at": [20, -20], "rotation": 270, "length": 20 },
+          { "num": "4", "name": "4", "net": "NC", "at": [30, -20], "rotation": 270, "length": 20 },
+          { "num": "5", "name": "5", "net": "NC", "at": [-30, -20], "rotation": 270, "length": 20 }
+        ]
+      },
+      {
+        "ref": "C4",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "VSYS", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      }
+    ],
+    "footprints": [
+      {
+        "ref": "SW1",
+        "bbox": { "x1": -190.94899999999998, "y1": -196.045, "x2": 190.94899999999998, "y2": 91.614 },
+        "pads": [
+          { "num": "1", "net": "VBAT", "at": [-78.74, 0], "width": 60, "height": 60, "layer": 1 },
+          { "num": "2", "net": "VSYS", "at": [0, 0], "width": 60, "height": 60, "layer": 1 },
+          { "num": "3", "net": "NC", "at": [78.74, 0], "width": 60, "height": 60, "layer": 1 },
+          { "num": "4", "net": "NC", "at": [163.39, 0], "width": 55.118, "height": 86.614, "layer": 1 },
+          { "num": "5", "net": "NC", "at": [-163.39, 0], "width": 55.118, "height": 86.614, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C4",
+        "bbox": { "x1": -80.307, "y1": -38.575, "x2": 80.307, "y2": 38.575 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 },
+          { "num": "1", "net": "VSYS", "at": [-39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    {
+      "ref": "SW1",
+      "package": "SW-TH_SK12D07VG4",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "通孔器件；基础库/扩展库与单价待任务 06"
+    },
+    { "ref": "C4", "package": "C0805", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" }
+  ],
+  "sources": [
+    {
+      "title": "立创商城 C393937（SK12D07VG4）",
+      "note": "封装名 SW-TH_SK12D07VG4（通孔），取自基线 lib/resolved-2.json；拨杆方向按封装外框伸出焊盘的一侧（封装坐标 −Y），待任务 04 在客户端 3D 视图确认"
+    }
+  ]
+}

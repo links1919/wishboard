@@ -1,0 +1,194 @@
+// wish check --step floorplan：展开前的快速检查。每条错误都给出具体的修改建议（往哪个方向移多少 mil，或改 rot）。
+//   FP-S01 格式；FP-B01/B02 实例缺位置或多写；FP-D01/D02 板子尺寸没取整或超出 spec 上限；
+//   FP-O01 块出板框；FP-G01 块外框重叠或间隙不足；FP-E01/E02 必须贴边的块没贴边或朝外的一侧没对着板边；
+//   FP-M01 占用安装孔禁布圆；FP-K01 进入禁布区（天线净空等）；FP-W01 坐标不在 5 mil 网格（提醒）。
+import * as G from '../geom/index.js';
+import { issue } from '../pipeline/issues.js';
+import { validateWith } from '../schema/index.js';
+import { instantiate } from '../blocks/instantiate.js';
+import { makeTransform } from './transform.js';
+import { boardMil, mountingOf, holeCenters, MOUNTING_BLOCK } from './expand.js';
+
+/** 块与块外框之间至少留的间隙（与 WL-PART-001 的 50 mil 一致）。 */
+export const BLOCK_GAP = 50;
+/** 必须贴边的块：朝外一侧到板边的距离上限（与 WL-MECH-001 的 20 mil 一致）。 */
+export const EDGE_MAX = 20;
+
+const f0 = (v) => String(Math.ceil(Math.abs(v) - 1e-9));
+const SIDE_CN = { left: '左', right: '右', top: '上', bottom: '下' };
+const MOVE_CN = { '-X': '向左', '+X': '向右', '-Y': '向下', '+Y': '向上' };
+const SIDE_DIR = { left: '-X', right: '+X', bottom: '-Y', top: '+Y' };
+const rectOf = (b) => ({ x1: b[0], y1: b[1], x2: b[2], y2: b[3] });
+const move = (dir, mil) => `${MOVE_CN[dir]}移 ${f0(mil)} mil`;
+
+/**
+ * @param {{floorplan, composed, library, spec}} o composed：compose() 的结果（要用块模板的外框）
+ * @returns {{issues, notes, placed}}
+ */
+/**
+ * L1 板模板的尺寸超过 spec 的上限时的问题说明（第 3 步 L1-B04 与第 6 步 FP-D02 共用）；没超过时返回 null。
+ * L1 的布局来自板模板，模型改不了，所以建议是回去问用户，而不是“改成 ≤ 上限”。
+ */
+export function templateTooBig(boardId, floorplan, spec) {
+  const mech = (spec && spec.mechanical) || {};
+  const { width_mm: w, height_mm: h } = floorplan.board;
+  const over = (v, lim) => typeof lim === 'number' && v > lim + 1e-9;
+  if (!over(w, mech.max_width_mm) && !over(h, mech.max_height_mm)) return null;
+  const lim = (v) => (typeof v === 'number' ? String(v) : '不限');
+  return {
+    msg: `板模板 ${boardId} 需要 ${w} × ${h} mm，超过 spec 的上限 ${lim(mech.max_width_mm)} × ${lim(mech.max_height_mm)} mm`,
+    fix: '回到第 2 步问用户能否放宽尺寸；不能放宽时，把错误原文告诉用户：这些功能块在这个尺寸内放不下'
+  };
+}
+
+/**
+ * @param {object} o
+ * @param {string|null} [o.boardId] L1：布局来自这个板模板（尺寸超限时的建议不同）
+ */
+export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null }) {
+  const issues = [];
+  const notes = [];
+  const schemaErrors = validateWith('floorplan', floorplan);
+  for (const e of schemaErrors) issues.push(issue('FP-S01', 'error', `floorplan.json → ${e.path || '（根）'}`, e.msg, e.fix || '照 wish schema floorplan 改'));
+  if (schemaErrors.length) return { issues, notes: ['格式错误，先改格式；其余检查在格式正确后才运行'], placed: [] };
+
+  // 板子尺寸
+  for (const k of ['width_mm', 'height_mm']) {
+    const v = floorplan.board[k];
+    if (Math.abs(v * 2 - Math.round(v * 2)) > 1e-6) issues.push(issue('FP-D01', 'error', `floorplan.board.${k}`, `板子尺寸 ${v} mm 不是 0.5 mm 的整数倍（WL-OUT-002）`, `改成 ${Math.round(v * 2) / 2} mm`));
+  }
+  const mech = (spec && spec.mechanical) || {};
+  if (boardId) {
+    const t = templateTooBig(boardId, floorplan, spec);
+    if (t) issues.push(issue('FP-D02', 'error', 'floorplan.board', t.msg, t.fix));
+  } else {
+    for (const [k, lim] of [['width_mm', mech.max_width_mm], ['height_mm', mech.max_height_mm]]) {
+      if (typeof lim === 'number' && floorplan.board[k] > lim + 1e-9) issues.push(issue('FP-D02', 'error', `floorplan.board.${k}`, `板子 ${floorplan.board[k]} mm 超过 spec 的上限 ${lim} mm`, `改成 ≤ ${lim} mm，或回到第 1 步和用户确认尺寸`));
+    }
+  }
+  const { W, H } = boardMil(floorplan);
+  const board = { x1: 0, y1: 0, x2: W, y2: H };
+
+  // 实例
+  const ids = new Set(composed.ordered.map((x) => x.id));
+  for (const id of Object.keys(floorplan.blocks)) {
+    if (!ids.has(id)) issues.push(issue('FP-B02', 'error', `floorplan.blocks.${id}`, `blocks.json 里没有实例 ${id}`, `删掉它；实例有：${[...ids].join('、')}`));
+  }
+  const placed = [];
+  for (const x of composed.ordered) {
+    const at = floorplan.blocks[x.id];
+    if (!at) { issues.push(issue('FP-B01', 'error', `floorplan.blocks`, `实例 ${x.id}（${x.block.id}）没有位置`, `加上 "${x.id}": { "x": 0, "y": 0, "rot": 0 }；块外框 ${JSON.stringify(x.inst.pcb.bbox)}（相对块原点），用 wish blocks show ${x.block.id} 查看`)); continue; }
+    if (at.x % 5 !== 0 || at.y % 5 !== 0) issues.push(issue('FP-W01', 'warning', `floorplan.blocks.${x.id}`, `坐标 (${at.x}, ${at.y}) 不在 5 mil 网格上（WL-DFM-004）`, `改成 (${Math.round(at.x / 5) * 5}, ${Math.round(at.y / 5) * 5})`));
+    const T = makeTransform({ x: at.x, y: at.y, rot: at.rot || 0 });
+    placed.push({ x, at, T, bbox: rectOf(T.rect(x.inst.pcb.bbox)) });
+  }
+
+  // 出板框
+  for (const p of placed) {
+    const b = p.bbox;
+    const fx = [];
+    if (b.x1 < -1e-6) fx.push(move('+X', -b.x1));
+    if (b.x2 > W + 1e-6) fx.push(move('-X', b.x2 - W));
+    if (b.y1 < -1e-6) fx.push(move('+Y', -b.y1));
+    if (b.y2 > H + 1e-6) fx.push(move('-Y', b.y2 - H));
+    if (fx.length) {
+      const tooBig = G.rectWidth(b) > W || G.rectHeight(b) > H;
+      issues.push(issue('FP-O01', 'error', `floorplan.blocks.${p.x.id}`, `${p.x.id} 块的外框 [${[b.x1, b.y1, b.x2, b.y2].map((v) => Math.round(v)).join(', ')}] 超出板框 ${W} × ${H} mil`,
+        tooBig ? `块比板子还大：加大板子，或改 rot` : `把 ${p.x.id} 块${fx.join('、')}`));
+    }
+  }
+
+  // 重叠与间隙
+  for (let i = 0; i < placed.length; i += 1) {
+    for (let j = i + 1; j < placed.length; j += 1) {
+      const a = placed[i]; const b = placed[j];
+      const gap = G.rectGap(a.bbox, b.bbox);
+      if (gap >= BLOCK_GAP - 1e-6) continue;
+      // 沿重叠较小的方向分开：把后一个块移开
+      const dx1 = a.bbox.x2 + BLOCK_GAP - b.bbox.x1; const dx2 = b.bbox.x2 + BLOCK_GAP - a.bbox.x1;
+      const dy1 = a.bbox.y2 + BLOCK_GAP - b.bbox.y1; const dy2 = b.bbox.y2 + BLOCK_GAP - a.bbox.y1;
+      const opts = [['+X', dx1], ['-X', dx2], ['+Y', dy1], ['-Y', dy2]].filter(([, v]) => v > 0).sort((p, q) => p[1] - q[1]);
+      const best = opts[0];
+      const overlap = G.rectsOverlap(a.bbox, b.bbox);
+      issues.push(issue('FP-G01', 'error', `floorplan.blocks.${b.x.id}`,
+        `${a.x.id} 与 ${b.x.id} 的外框${overlap ? '重叠' : `间隙只有 ${Math.max(0, Math.round(gap))} mil`}（至少 ${BLOCK_GAP} mil，WL-PART-001）`,
+        best ? `把 ${b.x.id} 块${move(best[0], best[1])}（或把 ${a.x.id} 块${move(opp(best[0]), best[1])}）` : `把两个块分开 ${BLOCK_GAP} mil`));
+    }
+  }
+
+  // 贴边
+  for (const p of placed) {
+    const e = p.x.inst.pcb.edge;
+    if (!e || !e.required) continue;
+    const outward = p.T.dir(SIDE_DIR[e.side]);
+    const side = G.NORMAL_EDGE[outward];
+    const ref = p.x.mapRef(e.ref);
+    const b = p.bbox;
+    const dist = { left: b.x1, right: W - b.x2, bottom: b.y1, top: H - b.y2 };
+    const nearest = Object.entries(dist).sort((u, v) => u[1] - v[1])[0];
+    if (dist[side] > EDGE_MAX + 1e-6) {
+      const rotFix = nearest[0] !== side ? `；或者改 rot，让朝外的一侧对着最近的${SIDE_CN[nearest[0]]}板边（块未旋转时朝外的是${SIDE_CN[e.side]}侧）` : '';
+      issues.push(issue('FP-E01', 'error', `floorplan.blocks.${p.x.id}`,
+        `${p.x.id} 块必须贴边（${ref} 朝外），旋转 ${p.at.rot || 0}° 后朝外的一侧对着${SIDE_CN[side]}板边，但离${SIDE_CN[side]}板边还有 ${Math.round(dist[side])} mil（上限 ${EDGE_MAX} mil）`,
+        `把 ${p.x.id} 块${move(outward, dist[side])}，使 ${ref} 贴${SIDE_CN[side]}板边${rotFix}`));
+    }
+  }
+
+  // 安装孔禁布圆
+  const mount = mountingOf(floorplan, spec);
+  if (mount.type !== 'none') {
+    const entry = library.blocks.get(MOUNTING_BLOCK);
+    if (entry) {
+      const inst = instantiate(entry.block, { screw: mount.screw, type: mount.type });
+      if (!inst.problems.length) {
+        const g = inst.mounting;
+        const half = (inst.pcb.bbox[2] - inst.pcb.bbox[0]) / 2;
+        holeCenters(W, H, g.edge).forEach((c, i) => {
+          const zone = { x1: c[0] - half, y1: c[1] - half, x2: c[0] + half, y2: c[1] + half };
+          for (const p of placed) {
+            const hitCircle = G.circleHitsRect(c, g.keepoutR, p.bbox);
+            const hitRing = G.rectsOverlap(zone, p.bbox);
+            if (!hitCircle && !hitRing) continue;
+            const need = [['+X', zone.x2 - p.bbox.x1], ['-X', p.bbox.x2 - zone.x1], ['+Y', zone.y2 - p.bbox.y1], ['-Y', p.bbox.y2 - zone.y1]]
+              .filter(([d]) => insideMove(d, p.bbox, board)).sort((u, v) => u[1] - v[1]);
+            issues.push(issue('FP-M01', 'error', `floorplan.blocks.${p.x.id}`,
+              `${p.x.id} 块占用了第 ${i + 1} 个安装孔（孔心 ${c[0]}, ${c[1]}）的${hitCircle ? `禁布圆（半径 ${g.keepoutR} mil）` : `过孔环（外框 ±${Math.round(half)} mil）`}`,
+              need.length ? `把 ${p.x.id} 块${move(need[0][0], need[0][1] + 5)}` : '把这个块移离板角'));
+          }
+        });
+      }
+    }
+  }
+
+  // 禁布区（floorplan.keepouts 与块自带的天线净空等）
+  const kos = (floorplan.keepouts || []).map((k, i) => ({ where: `floorplan.keepouts[${i}]`, rect: rectOf(k.rect), reason: k.reason, owner: null }));
+  for (const p of placed) {
+    for (const k of p.x.inst.pcb.keepouts || []) {
+      if (k.kind === 'antenna' && k.rect) kos.push({ where: `${p.x.id} 块的天线净空`, rect: rectOf(p.T.rect(k.rect)), reason: k.reason || '天线净空', owner: p.x.id });
+    }
+  }
+  for (const k of kos) {
+    for (const p of placed) {
+      if (p.x.id === k.owner) continue;
+      if (!G.rectsOverlap(k.rect, p.bbox)) continue;
+      const need = [['+X', k.rect.x2 - p.bbox.x1], ['-X', p.bbox.x2 - k.rect.x1], ['+Y', k.rect.y2 - p.bbox.y1], ['-Y', p.bbox.y2 - k.rect.y1]].sort((u, v) => u[1] - v[1]);
+      issues.push(issue('FP-K01', 'error', `floorplan.blocks.${p.x.id}`, `${p.x.id} 块进入了禁布区（${k.where}：${k.reason}）`, `把 ${p.x.id} 块${move(need[0][0], need[0][1] + 5)}`));
+    }
+  }
+  notes.push(`板子 ${floorplan.board.width_mm} × ${floorplan.board.height_mm} mm（${W} × ${H} mil），${placed.length} 个块，安装孔：${mount.type === 'none' ? '不打' : `${mount.screw} ${mount.type === 'grounded' ? '接地' : '绝缘'} × 4`}`);
+  return { issues, notes, placed };
+}
+
+function opp(d) {
+  return { '+X': '-X', '-X': '+X', '+Y': '-Y', '-Y': '+Y' }[d];
+}
+
+/** 往这个方向移，块会不会更靠近板内（避开孔时不建议往板外移）。 */
+function insideMove(dir, b, board) {
+  const cx = (b.x1 + b.x2) / 2; const cy = (b.y1 + b.y2) / 2;
+  const bx = (board.x1 + board.x2) / 2; const by = (board.y1 + board.y2) / 2;
+  if (dir === '+X') return cx < bx;
+  if (dir === '-X') return cx > bx;
+  if (dir === '+Y') return cy < by;
+  return cy > by;
+}

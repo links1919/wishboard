@@ -1,0 +1,486 @@
+{
+  "id": "astable-555-cmos",
+  "title": "CMOS 555 无稳态振荡",
+  "version": "0.1.0",
+  "category": "oscillator",
+  "description": "LMC555（CMOS，1.5～15 V）基本无稳态接法：RA 接 VCC–DIS，RB 接 DIS–THR/TRIG，CT 接 THR–GND，CV 接 10 nF 到地，VCC 接 100 nF 去耦。由周期和占空比反算 RA、RB、CT。",
+  "params": {
+    "period_s": { "default": 4.9, "unit": "s", "min": 0.001, "max": 60, "desc": "振荡周期 T = 0.693 (RA + 2RB) CT" },
+    "duty": { "default": 0.533, "unit": "", "min": 0.51, "max": 0.95, "desc": "占空比（高电平时间 / 周期，0～1 的小数）。基本接法必须大于 0.5" },
+    "ct": {
+      "default": null,
+      "unit": "F",
+      "min": "1nF",
+      "max": "100uF",
+      "series": "E6",
+      "desc": "定时电容 CT（C6）。不写时由 period_s、duty 算出；可以直接给值（例如 \"10uF\"）"
+    },
+    "ra": {
+      "default": null,
+      "unit": "Ω",
+      "min": "1k",
+      "max": "1M",
+      "series": "E24",
+      "desc": "RA（R8，VCC–DIS）。不写时由 period_s、duty 和 CT 算出；可以直接给值（例如 \"47k\"）"
+    },
+    "rb": {
+      "default": null,
+      "unit": "Ω",
+      "min": "1k",
+      "max": "1M",
+      "series": "E24",
+      "desc": "RB（R9，DIS–THR）。不写时由 period_s、duty 和 CT 算出；可以直接给值（例如 \"330k\"）"
+    }
+  },
+  "derive": {
+    "ct": {
+      "fn": "ne555.design",
+      "args": { "period": "${period_s}", "duty": "${duty}" },
+      "out": "c",
+      "desc": "在 1 nF～100 µF 的 E6 电容里挑误差最小的一组，取其中的 C"
+    },
+    "ra": {
+      "fn": "ne555.design",
+      "args": { "period": "${period_s}", "duty": "${duty}", "c": "${ct}" },
+      "out": "ra",
+      "desc": "CT 固定后反算 RA（E24）"
+    },
+    "rb": {
+      "fn": "ne555.design",
+      "args": { "period": "${period_s}", "duty": "${duty}", "c": "${ct}" },
+      "out": "rb",
+      "desc": "CT 固定后反算 RB（E24）"
+    }
+  },
+  "ports": {
+    "VCC": {
+      "role": "power-in",
+      "net": "VCC",
+      "v_min": 1.5,
+      "v_max": 15,
+      "current_mA": 1,
+      "pad": "U3.8",
+      "desc": "LMC555 电源 1.5～15 V；静态电流约 0.1 mA，加上 RA 的电流按 1 mA 计"
+    },
+    "OUT": { "role": "signal-out", "net": "OUT", "v_min": 0, "v_max": 15, "pad": "U3.3", "desc": "方波输出（3 脚）" },
+    "GND": { "role": "gnd", "net": "GND", "pad": "U3.1" }
+  },
+  "powers": { "VCC": "up", "GND": "down" },
+  "parts": [
+    {
+      "id": "U3",
+      "ic": "LMC555CMX/NOPB",
+      "lcsc": "C90760",
+      "pins": { "1": "GND", "2": "THR", "3": "OUT", "4": "VCC", "5": "CV", "6": "THR", "7": "DIS", "8": "VCC" }
+    },
+    {
+      "id": "C5",
+      "ic": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "value": "100nF",
+      "pins": { "1": "VCC", "2": "GND" }
+    },
+    {
+      "id": "R8",
+      "catalog": "R0603",
+      "value": "${ra}",
+      "pins": { "1": "VCC", "2": "DIS" }
+    },
+    {
+      "id": "R9",
+      "catalog": "R0603",
+      "value": "${rb}",
+      "pins": { "1": "DIS", "2": "THR" }
+    },
+    {
+      "id": "C6",
+      "catalog": "C0805",
+      "value": "${ct}",
+      "pins": { "1": "THR", "2": "GND" }
+    },
+    {
+      "id": "C7",
+      "ic": "0603B103K500NT",
+      "lcsc": "C57112",
+      "value": "10nF",
+      "pins": { "1": "CV", "2": "GND" }
+    }
+  ],
+  "metrics": {
+    "period": {
+      "fn": "ne555.astable",
+      "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" },
+      "bind": { "ra": "R8", "rb": "R9", "c": "C6" }
+    },
+    "duty": {
+      "fn": "ne555.astable",
+      "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" },
+      "bind": { "ra": "R8", "rb": "R9", "c": "C6" }
+    },
+    "frequency": {
+      "fn": "ne555.astable",
+      "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" },
+      "bind": { "ra": "R8", "rb": "R9", "c": "C6" }
+    }
+  },
+  "expect": { "decoupling": true },
+  "sch": {
+    "frame": [0, 0, 430, 370],
+    "place": {
+      "U3": [170, 200, 0],
+      "C5": [380, 270, 270],
+      "R8": [310, 270, 270],
+      "R9": [310, 210, 270],
+      "C6": [310, 150, 270],
+      "C7": [230, 140, 270]
+    },
+    "wires": [
+      {
+        "net": "GND",
+        "points": [[120, 215], [110, 215], [110, 245], [40, 245], [40, 150]],
+        "label": false
+      },
+      {
+        "net": "THR",
+        "points": [[120, 205], [60, 205]]
+      },
+      {
+        "net": "OUT",
+        "points": [[120, 195], [60, 195]]
+      },
+      {
+        "net": "VCC",
+        "points": [[120, 185], [60, 185]]
+      },
+      {
+        "net": "VCC",
+        "points": [[220, 215], [230, 215], [230, 310], [310, 310], [380, 310], [380, 290]],
+        "label": false
+      },
+      {
+        "net": "VCC",
+        "points": [[310, 310], [310, 290]],
+        "label": false
+      },
+      {
+        "net": "DIS",
+        "points": [[310, 250], [310, 240], [310, 230]],
+        "label": false
+      },
+      {
+        "net": "DIS",
+        "points": [[220, 205], [250, 205], [250, 240], [310, 240]],
+        "label": false
+      },
+      {
+        "net": "THR",
+        "points": [[310, 190], [310, 180], [310, 170]],
+        "label": false
+      },
+      {
+        "net": "THR",
+        "points": [[220, 195], [270, 195], [270, 180], [310, 180]]
+      },
+      {
+        "net": "CV",
+        "points": [[220, 185], [230, 185], [230, 160]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[230, 120], [230, 110]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[310, 130], [310, 120]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[380, 250], [380, 240]],
+        "label": false
+      }
+    ],
+    "flags": [
+      { "net": "GND", "at": [40, 150], "kind": "down" },
+      { "net": "VCC", "at": [230, 310], "kind": "up" },
+      { "net": "GND", "at": [230, 110], "kind": "down" },
+      { "net": "GND", "at": [310, 120], "kind": "down" },
+      { "net": "GND", "at": [380, 240], "kind": "down" }
+    ],
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 5，平移 (-270, -30)"
+  },
+  "pcb": {
+    "place": {
+      "U3": [115, 180, 0],
+      "R8": [60, 370, 0],
+      "R9": [120, 465, 0],
+      "C6": [225, 380, 0],
+      "C7": [300, 270, 0],
+      "C5": [300, 90, 0]
+    },
+    "tracks": [
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[190, 77.6], [190, 105], [40, 255], [40, 282.4]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[40, 282.4], [40, 370]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[190, 90], [272.4, 90]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[40, 370], [40, 510]]
+      },
+      {
+        "net": "DIS",
+        "layer": 1,
+        "width": 10,
+        "points": [[90, 282.4], [90, 465]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 10,
+        "points": [[140, 282.4], [140, 465]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 10,
+        "points": [[140, 380], [185.6, 380]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 10,
+        "points": [[140, 282.4], [140, 225]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 10,
+        "points": [[90, 77.6], [90, 135]]
+      },
+      {
+        "net": "THR",
+        "layer": 2,
+        "width": 10,
+        "points": [[90, 135], [90, 155], [140, 205], [140, 225]]
+      },
+      {
+        "net": "CV",
+        "layer": 1,
+        "width": 10,
+        "points": [[190, 270], [272.4, 270]]
+      },
+      {
+        "net": "OUT",
+        "layer": 1,
+        "width": 10,
+        "points": [[140, 77.6], [140, 40], [160, 20], [365, 20]]
+      }
+    ],
+    "vias": [
+      { "net": "THR", "at": [90, 135], "diameter": 24, "drill": 12 },
+      { "net": "THR", "at": [140, 225], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [40, 15], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [315, 380], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [327.6, 320], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [365, 90], "diameter": 24, "drill": 12 }
+    ],
+    "bbox": [0, 0, 380, 520],
+    "anchors": { "VCC": [40, 510], "OUT": [365, 20] },
+    "powerPaths": [
+      { "net": "VCC", "from": "C5.1", "to": "U3.4", "current_mA": 1 }
+    ],
+    "testPoints": [
+      { "net": "VCC", "pad": "C5.1" },
+      { "net": "GND", "pad": "C5.2" }
+    ],
+    "notes": [
+      "555 的 2–6 脚和 4–8 脚在 SOIC 上交叉：VCC（4→8）在顶层从芯片下方斜穿，THR（2→6）用两个过孔在底层跳过（约 140 mil，WL-RTE-005 允许 ≤ 300 mil 的底层短跳线）",
+      "R8、R9 叠在芯片上方，DIS、THR 两条定时网络都从对应引脚直上，总长在 500 mil 内（WL-SIG-001）",
+      "C5（100 nF）离 U3.4 约 83 mil（WL-PWR-001），C7 紧挨 CV 脚；块内无源件全部 0°",
+      "VCC 从 R8 的 1 脚直上到块上沿的锚点，OUT 从 3 脚向下再折向右侧锚点（从 C5 地过孔下方经过），方便与右侧的 LED 块相接"
+    ]
+  },
+  "geometry": {
+    "source": "runs/2026-12-06_opus-5.5_555/design/geometry-v2.json（官方 build.js --geometry 输出，原样复制；net 字段以 design.json 为准）",
+    "units": { "pcb": "mil", "schematic": "sheet units" },
+    "parts": [
+      {
+        "ref": "U3",
+        "sheet": 1,
+        "bbox": { "x1": -40, "y1": -27, "x2": 40, "y2": 27 },
+        "pins": [
+          { "num": "1", "name": "GND", "net": "GND", "at": [-50, 15], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "TRIGER#", "net": "TMR_CAP", "at": [-50, 5], "rotation": 180, "length": 10 },
+          { "num": "3", "name": "OUTPUT", "net": "TMR_OUT", "at": [-50, -5], "rotation": 180, "length": 10 },
+          { "num": "4", "name": "RESET#", "net": "VSYS", "at": [-50, -15], "rotation": 180, "length": 10 },
+          { "num": "5", "name": "CV", "net": "TMR_CV", "at": [50, -15], "rotation": 0, "length": 10 },
+          { "num": "6", "name": "TH", "net": "TMR_CAP", "at": [50, -5], "rotation": 0, "length": 10 },
+          { "num": "7", "name": "DC", "net": "TMR_DIS", "at": [50, 5], "rotation": 0, "length": 10 },
+          { "num": "8", "name": "V+", "net": "VSYS", "at": [50, 15], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "C5",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "1", "name": "1", "net": "VSYS", "at": [-20, 0], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R8",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "TMR_DIS", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "VSYS", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R9",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "TMR_CAP", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "TMR_DIS", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "C6",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "TMR_CAP", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "C7",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "TMR_CV", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      }
+    ],
+    "footprints": [
+      {
+        "ref": "U3",
+        "bbox": { "x1": -102.41, "y1": -145.6755, "x2": 102.41, "y2": 137.793 },
+        "pads": [
+          { "num": "5", "net": "TMR_CV", "at": [75, 102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "6", "net": "TMR_CAP", "at": [25, 102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "7", "net": "TMR_DIS", "at": [-25, 102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "8", "net": "VSYS", "at": [-75, 102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "4", "net": "VSYS", "at": [75, -102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "3", "net": "TMR_OUT", "at": [25, -102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "2", "net": "TMR_CAP", "at": [-25, -102.36], "width": 23.15, "height": 70.866, "layer": 1 },
+          { "num": "1", "net": "GND", "at": [-75, -102.36], "width": 23.15, "height": 70.866, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C5",
+        "bbox": { "x1": -59.721, "y1": -32.954, "x2": 59.725, "y2": 32.957 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 },
+          { "num": "1", "net": "VSYS", "at": [-27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R8",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "TMR_DIS", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "VSYS", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R9",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "TMR_CAP", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "TMR_DIS", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C6",
+        "bbox": { "x1": -80.307, "y1": -38.575, "x2": 80.307, "y2": 38.575 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 },
+          { "num": "1", "net": "TMR_CAP", "at": [-39.37, 0], "width": 55.512, "height": 53.15, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C7",
+        "bbox": { "x1": -59.721, "y1": -32.954, "x2": 59.725, "y2": 32.957 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 },
+          { "num": "1", "net": "TMR_CV", "at": [-27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    {
+      "ref": "U3",
+      "package": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "基础库/扩展库与单价待任务 06 接入实时数据后填写"
+    },
+    { "ref": "C5", "package": "C0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    {
+      "ref": "R8",
+      "package": "R0603",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "编号按阻值查 src/blocks/catalog.js；单价待任务 06"
+    },
+    {
+      "ref": "R9",
+      "package": "R0603",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "编号按阻值查 src/blocks/catalog.js；单价待任务 06"
+    },
+    {
+      "ref": "C6",
+      "package": "C0805",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "编号按容值查 src/blocks/catalog.js；单价待任务 06"
+    },
+    { "ref": "C7", "package": "C0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" }
+  ],
+  "sources": [
+    {
+      "title": "TI《LMC555 CMOS Timer》数据手册（SNAS558）",
+      "section": "Astable Operation；电源范围 1.5 V～15 V",
+      "note": "公式与 wish calc 555 共用 src/metrics/circuits.js；文档编号和章节号待核实"
+    }
+  ]
+}

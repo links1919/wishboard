@@ -137,6 +137,14 @@
               "type": "string"
             },
             "description": "引脚 → 块内网络名"
+          },
+          "catalog": {
+            "enum": [
+              "R0603",
+              "C0603",
+              "C0805"
+            ],
+            "description": "WishBoard 扩展：value 由参数决定的无源件，按取值从 src/blocks/catalog.js 查立创编号和型号（ic、lcsc），合成时去掉这个字段"
           }
         }
       }
@@ -158,7 +166,35 @@
     },
     "sch": {
       "type": "object",
-      "description": "原理图模板，坐标相对块原点；格式同官方 design.json 的 sch（place、wires、flags），由任务 03b 填写"
+      "description": "原理图模板（官方 design.json 的 sch 格式），坐标相对块原点：frame 是块的原理图框 [x1, y1, x2, y2]，place、wires、flags 落在框内",
+      "additionalProperties": false,
+      "properties": {
+        "frame": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "原理图框 [x1, y1, x2, y2]，左下角通常是 (0, 0)"
+        },
+        "place": {
+          "type": "object",
+          "description": "位号 → [x, y, 角度]"
+        },
+        "wires": {
+          "type": "array",
+          "description": "导线 [{ net, points, label? }]，net 用块内网络名"
+        },
+        "flags": {
+          "type": "array",
+          "description": "电源和地符号 [{ net, at, kind }]"
+        },
+        "source": {
+          "type": "string",
+          "description": "出处（从哪个设计的哪个原理图框提取）"
+        }
+      }
     },
     "pcb": {
       "$ref": "#/$defs/pcb"
@@ -185,11 +221,10 @@
         "type": "object",
         "required": [
           "ref",
-          "lcsc",
-          "mpn",
+          "package",
+          "library",
           "price_cny",
-          "price_date",
-          "library"
+          "price_date"
         ],
         "additionalProperties": false,
         "properties": {
@@ -199,34 +234,57 @@
           },
           "lcsc": {
             "type": "string",
-            "pattern": "^C\\d+$",
-            "description": "立创编号"
+            "pattern": "^Cd+$",
+            "description": "立创编号；省略时取 parts 中的 lcsc（参数化无源件按取值查目录）"
           },
           "mpn": {
             "type": "string",
-            "description": "型号"
+            "description": "型号；省略时取 parts 中的 ic"
           },
-          "price_cny": {
-            "type": "number",
-            "minimum": 0,
-            "description": "单价，元"
-          },
-          "price_date": {
+          "package": {
             "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-            "description": "价格日期 YYYY-MM-DD"
+            "description": "封装（官方库的 footprintName）"
           },
           "library": {
             "enum": [
               "basic",
-              "extended"
+              "extended",
+              null
             ],
-            "description": "嘉立创基础库或扩展库"
+            "description": "嘉立创基础库或扩展库；没有可靠来源时为 null"
+          },
+          "price_cny": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "单价（元）；没有可靠来源时为 null"
+          },
+          "price_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^d{4}-d{2}-d{2}$",
+            "description": "价格日期 YYYY-MM-DD"
+          },
+          "price_source": {
+            "type": "string",
+            "description": "价格来源"
+          },
+          "note": {
+            "type": "string",
+            "description": "说明，例如“待任务 06 接入实时价格”"
           },
           "qty": {
             "type": "integer",
             "minimum": 1,
             "description": "数量，默认 1"
+          },
+          "purchase": {
+            "type": "boolean",
+            "description": "false 表示不需要采购（例如安装孔）"
           }
         }
       }
@@ -256,6 +314,39 @@
           }
         }
       }
+    },
+    "derive": {
+      "type": "object",
+      "description": "派生参数：由其他参数算出的器件值（例如由 charge_mA 算 R_PROG）。键必须是 params 中 default 为 null 的参数；用户在 blocks.json 里直接给值时不再计算。函数见 src/blocks/derive.js",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "fn",
+          "args",
+          "out"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "fn": {
+            "type": "string",
+            "description": "src/blocks/derive.js 中的函数：tp4056.rprog、ne555.design、led.resistor"
+          },
+          "args": {
+            "type": "object",
+            "description": "函数参数：\"${参数名}\" 或数值",
+            "additionalProperties": {
+              "$ref": "#/$defs/value"
+            }
+          },
+          "out": {
+            "type": "string",
+            "description": "取函数的哪个输出"
+          },
+          "desc": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -279,9 +370,10 @@
           "type": [
             "number",
             "string",
-            "boolean"
+            "boolean",
+            "null"
           ],
-          "description": "默认值"
+          "description": "默认值；null 表示由 derive 按其他参数算出（用户也可以直接给值覆盖）"
         },
         "unit": {
           "type": "string",
@@ -355,6 +447,11 @@
         },
         "desc": {
           "type": "string"
+        },
+        "pad": {
+          "type": "string",
+          "pattern": "^[A-Z]+[0-9]+.[A-Za-z0-9]+$",
+          "description": "端口所在的焊盘（块内位号.焊盘号），用于生成 meta.layout.powerPaths 的起止点"
         }
       }
     },
@@ -383,6 +480,14 @@
         },
         "desc": {
           "type": "string"
+        },
+        "bind": {
+          "type": "object",
+          "description": "参数 → 块内位号：compose 把它写进 design.meta.wishboard.metrics，让 wish verify 从实际器件值反算",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Z]+[0-9]+$"
+          }
         }
       }
     },
@@ -435,8 +540,69 @@
                 "bottom"
               ],
               "description": "块未旋转时朝外的一侧"
+            },
+            "role": {
+              "enum": [
+                "user-facing",
+                "internal"
+              ],
+              "description": "面向用户的接口（user-facing）或内部连接（internal，例如电池座）；写进 meta.layout.connectors"
+            },
+            "ref": {
+              "type": "string",
+              "description": "朝外的器件位号（块内）"
+            },
+            "facing": {
+              "enum": [
+                "+X",
+                "-X",
+                "+Y",
+                "-Y"
+              ],
+              "description": "块未旋转时器件插口（或操作面）的朝向"
+            },
+            "confirmed": {
+              "type": "boolean",
+              "description": "false 表示朝向还没有用客户端或实物核对"
+            },
+            "note": {
+              "type": "string"
             }
           }
+        },
+        "keepouts": {
+          "type": "array",
+          "description": "块内禁布区（meta.layout.keepouts 格式，坐标相对块原点；circle 写 { at, r }）"
+        },
+        "powerPaths": {
+          "type": "array",
+          "description": "块内电源主干（meta.layout.powerPaths 格式，位号用块内位号，current_mA 可以写 ${参数}）"
+        },
+        "silk": {
+          "type": "array",
+          "description": "丝印计划：[{ text, near: 位号, kind }]，写进 meta.layout.silk"
+        },
+        "testPoints": {
+          "type": "array",
+          "description": "登记的可探测焊盘：[{ net: 块内网络, pad: \"C1.1\" }]，写进 meta.layout.testPoints"
+        },
+        "throughHole": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "通孔器件或焊盘（块内位号），写进 meta.layout.throughHole"
+        },
+        "mounting": {
+          "type": "object",
+          "description": "只用于安装孔块：{ ref, keepout_r }"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "布局说明"
         }
       }
     }

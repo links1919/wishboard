@@ -144,3 +144,29 @@ export function runOfficial({ skill, project, design, keep = false, timeoutMs = 
     if (!keep) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+/**
+ * 只跑官方 intent.js（设计意图），用于 wish block check：design.json 先写到系统临时目录，脚本只读这个副本。
+ * @param {{skill: {dir}, design: object, timeoutMs?: number}} o
+ * @returns {{status:'pass'|'fail'|'error', command, errors, warnings, summary}}
+ */
+export function runIntentOnly({ skill, design, timeoutMs = 60000 }) {
+  const k = OFFICIAL_CHECKS.find((c) => c.id === 'intent');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-intent-'));
+  const D = path.join(tmp, 'design.json');
+  try {
+    fs.writeFileSync(D, `${JSON.stringify(design, null, 2)}\n`);
+    const command = 'node scripts/intent.js --design <副本>/design.json --json';
+    const r = spawnSync(process.execPath, [path.join(skill.dir, 'scripts', k.script), '--design', D, '--json'], { cwd: tmp, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+    let j = null;
+    try { j = JSON.parse(r.stdout); } catch { j = null; }
+    if (!j) {
+      const why = r.error ? r.error.message : (r.stderr || r.stdout || '').trim().split('\n').slice(0, 3).join(' / ') || '没有输出';
+      return { status: 'error', command, errors: [{ level: 'error', code: null, msg: `脚本没有输出 JSON：${why}` }], warnings: [], summary: '运行失败' };
+    }
+    const n = normalize('intent', j);
+    return { status: n.errors.length ? 'fail' : 'pass', command, ...n };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}

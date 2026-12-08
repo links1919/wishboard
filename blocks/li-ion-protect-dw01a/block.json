@@ -1,0 +1,486 @@
+{
+  "id": "li-ion-protect-dw01a",
+  "title": "电池座与锂电保护（DW01A + FS8205A）",
+  "version": "0.1.0",
+  "category": "protection",
+  "description": "JST PH 2.0 两针贴片电池座（S2B-PH-SM4-TB）；DW01A 检测过充、过放、过流和短路，FS8205A 双 N 沟道 MOSFET 在电池负极一侧切断。电池正极直通 VBAT，负极经 MOSFET 接系统地。",
+  "params": {
+    "max_mA": {
+      "default": 500,
+      "unit": "mA",
+      "min": 50,
+      "max": 2000,
+      "desc": "流过电池负极回路（B−、MOSFET）的最大持续电流，取充电电流和放电电流中较大的一个；只用于线宽检查（WL-RTE-001）。FS8205A 的额定电流以数据手册为准"
+    }
+  },
+  "ports": {
+    "BAT": {
+      "role": "power-in",
+      "net": "BAT",
+      "v_min": 2.4,
+      "v_max": 4.3,
+      "pad": "J2.1",
+      "desc": "电芯正极（与充电输出、开关输入同网络）。范围取 DW01A 的过放 2.4 V、过充 4.3 V 检测阈值；电流不在这里计（充电电流由充电块给出，放电电流由负载决定）"
+    },
+    "GND": { "role": "gnd", "net": "GND", "pad": "Q1.2", "desc": "保护后的负极（P−），即系统地" }
+  },
+  "nets": {
+    "BAT_N": { "width": 15 },
+    "FET_D": { "width": 15 }
+  },
+  "parts": [
+    {
+      "id": "J2",
+      "ic": "S2B-PH-SM4-TB(LF)(SN)",
+      "lcsc": "C295747",
+      "pins": { "1": "BAT", "2": "BAT_N", "3": "NC", "4": "NC" }
+    },
+    {
+      "id": "U2",
+      "ic": "DW01A_C351410",
+      "lcsc": "C351410",
+      "pins": { "1": "OD", "2": "VM", "3": "OC", "4": "NC", "5": "VCC", "6": "BAT_N" }
+    },
+    {
+      "id": "Q1",
+      "ic": "FS8205A_C16052",
+      "lcsc": "C16052",
+      "pins": { "1": "FET_D", "2": "GND", "3": "GND", "4": "OC", "5": "OD", "6": "BAT_N", "7": "BAT_N", "8": "FET_D" }
+    },
+    {
+      "id": "R6",
+      "ic": "0603WAF1000T5E",
+      "lcsc": "C22775",
+      "value": "100R",
+      "pins": { "1": "BAT", "2": "VCC" }
+    },
+    {
+      "id": "C3",
+      "ic": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "value": "100nF",
+      "pins": { "1": "VCC", "2": "BAT_N" }
+    },
+    {
+      "id": "R7",
+      "ic": "0603WAF1001T5E",
+      "lcsc": "C21190",
+      "value": "1k",
+      "pins": { "1": "VM", "2": "GND" }
+    }
+  ],
+  "sch": {
+    "frame": [0, 0, 335, 350],
+    "place": {
+      "J2": [290, 90, 0],
+      "U2": [150, 110, 270],
+      "Q1": [150, 250, 0],
+      "R6": [110, 30, 0],
+      "C3": [170, 30, 0],
+      "R7": [170, 200, 0]
+    },
+    "wires": [
+      {
+        "net": "OC",
+        "points": [[140, 150], [140, 160], [90, 160], [90, 235], [115, 235]],
+        "label": false
+      },
+      {
+        "net": "OD",
+        "points": [[160, 150], [160, 160], [210, 160], [210, 235], [185, 235]],
+        "label": false
+      },
+      {
+        "net": "VM",
+        "points": [[150, 150], [150, 200]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[190, 200], [190, 190]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[115, 255], [100, 255], [70, 255], [70, 190]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[115, 245], [100, 245], [100, 255]],
+        "label": false
+      },
+      {
+        "net": "FET_D",
+        "points": [[115, 265], [75, 265]]
+      },
+      {
+        "net": "FET_D",
+        "points": [[185, 265], [225, 265]]
+      },
+      {
+        "net": "BAT_N",
+        "points": [[185, 255], [200, 255], [230, 255], [230, 85], [230, 60], [230, 30], [190, 30]],
+        "label": false
+      },
+      {
+        "net": "BAT_N",
+        "points": [[185, 245], [200, 245], [200, 255]],
+        "label": false
+      },
+      {
+        "net": "BAT_N",
+        "points": [[275, 85], [230, 85]]
+      },
+      {
+        "net": "BAT_N",
+        "points": [[160, 70], [160, 60], [230, 60]],
+        "label": false
+      },
+      {
+        "net": "VCC",
+        "points": [[150, 70], [150, 30]],
+        "label": false
+      },
+      {
+        "net": "VCC",
+        "points": [[130, 30], [150, 30]],
+        "label": false
+      },
+      {
+        "net": "BAT",
+        "points": [[90, 30], [80, 30], [80, 60]],
+        "label": false
+      },
+      {
+        "net": "BAT",
+        "points": [[275, 95], [245, 95], [245, 190]],
+        "label": false
+      }
+    ],
+    "flags": [
+      { "net": "GND", "at": [190, 190], "kind": "down" },
+      { "net": "GND", "at": [70, 190], "kind": "down" },
+      { "net": "BAT", "at": [80, 60], "kind": "up" },
+      { "net": "BAT", "at": [245, 190], "kind": "up" }
+    ],
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 3，平移 (-770, -410)"
+  },
+  "pcb": {
+    "place": {
+      "Q1": [125, 205, 0],
+      "U2": [280, 375, 0],
+      "R7": [240, 205, 90],
+      "R6": [400, 315, 90],
+      "C3": [400, 450, 90],
+      "J2": [165, 720, 180]
+    },
+    "tracks": [
+      {
+        "net": "OD",
+        "layer": 1,
+        "width": 10,
+        "points": [[163.4, 330], [242.6, 330]]
+      },
+      {
+        "net": "VM",
+        "layer": 1,
+        "width": 10,
+        "points": [[280, 329.8], [280, 195], [260, 175], [250, 175]]
+      },
+      {
+        "net": "OC",
+        "layer": 1,
+        "width": 10,
+        "points": [[317.4, 329.8], [317.4, 125], [271.4, 79], [163.4, 79]]
+      },
+      {
+        "net": "FET_D",
+        "layer": 1,
+        "width": 15,
+        "points": [[86.6, 79], [86.6, 331]]
+      },
+      {
+        "net": "BAT_N",
+        "layer": 1,
+        "width": 20,
+        "points": [[112.2, 604.8], [112.2, 395]]
+      },
+      {
+        "net": "BAT_N",
+        "layer": 1,
+        "width": 15,
+        "points": [[112.2, 395], [112.2, 345]]
+      },
+      {
+        "net": "BAT_N",
+        "layer": 1,
+        "width": 15,
+        "points": [[112.2, 345], [137.8, 345]]
+      },
+      {
+        "net": "BAT_N",
+        "layer": 1,
+        "width": 15,
+        "points": [[112.2, 505], [222.6, 505], [242.6, 485], [242.6, 420.2]]
+      },
+      {
+        "net": "BAT_N",
+        "layer": 1,
+        "width": 15,
+        "points": [[222.6, 505], [380, 505], [400, 485]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 10,
+        "points": [[280, 420.2], [280, 440], [300, 460], [350, 460], [385, 425]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 10,
+        "points": [[400, 422.4], [400, 344.7]]
+      },
+      {
+        "net": "BAT",
+        "layer": 1,
+        "width": 20,
+        "points": [[204.4, 550], [435, 550], [455, 530], [455, 305], [435, 285], [410, 285]]
+      },
+      {
+        "net": "BAT",
+        "layer": 1,
+        "width": 20,
+        "points": [[455, 305], [455, 55]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[112.2, 65], [137.8, 65]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[125, 65], [125, 15]]
+      }
+    ],
+    "vias": [
+      { "net": "GND", "at": [125, 15], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [240, 275], "diameter": 24, "drill": 12 }
+    ],
+    "bbox": [0, 0, 465, 920],
+    "anchors": { "BAT": [455, 55] },
+    "edge": {
+      "required": true,
+      "side": "top",
+      "role": "internal",
+      "ref": "J2",
+      "facing": "+Y",
+      "confirmed": false,
+      "note": "JST PH 侧插座：按 ePH.pdf 第 4 页侧视图判断插口在加固片一侧（封装 −Y），块内旋转 180° 后朝 +Y；未核对 3D 模型，待任务 04 在客户端确认"
+    },
+    "powerPaths": [
+      { "net": "BAT_N", "from": "J2.2", "to": "Q1.7", "current_mA": "${max_mA}" }
+    ],
+    "silk": [
+      { "text": "+", "near": "J2", "pad": "J2.1", "kind": "polarity" },
+      { "text": "-", "near": "J2", "pad": "J2.2", "kind": "polarity" },
+      { "text": "BAT 3.7V", "near": "J2", "kind": "interface" }
+    ],
+    "testPoints": [
+      { "net": "BAT", "pad": "J2.1" },
+      { "net": "GND", "pad": "R7.2" }
+    ],
+    "notes": [
+      "J2 贴上板边、插口朝外；B− 从 J2.2 直下到 Q1 中间的两只 BAT_N 脚（约 260 mil，WL-PWR-004 ≤ 300），Q1 的 1、8 脚（公共漏极）在左侧直连",
+      "U2 在 Q1 右侧，OD 一条横线到 Q1.5；OC 从 U2.3 直下再横到 Q1.4；VM 经 R7 接地；块内无源件全部 90°（WL-DFM-002）",
+      "C3（DW01A 的 VCC 滤波）离 U2.5 约 120 mil；R6 接 J2.1 引出的 BAT，BAT 从右侧锚点离开本块",
+      "B− 主干 20 mil，进 Q1 前收窄到 15 mil；FET_D 用 15 mil：FS8205A（TSSOP-8）焊盘只有 15.7 mil 宽，进焊盘的线不能比焊盘宽（WL-RTE-009）",
+      "块外框上沿比 J2 的固定焊盘再高 15 mil：贴板边时焊盘铜离板边 15 mil（≥ edgeClearance 12 mil），J2 外框离板边 15 mil（≤ 20 mil，WL-MECH-001）"
+    ]
+  },
+  "geometry": {
+    "source": "runs/2026-12-06_opus-5.5_555/design/geometry-v2.json（官方 build.js --geometry 输出，原样复制；net 字段以 design.json 为准）",
+    "units": { "pcb": "mil", "schematic": "sheet units" },
+    "parts": [
+      {
+        "ref": "J2",
+        "sheet": 1,
+        "bbox": { "x1": -5, "y1": -15, "x2": 20, "y2": 15 },
+        "pins": [
+          { "num": "1", "name": "1", "net": "VBAT", "at": [-15, 5], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "2", "net": "BAT_N", "at": [-15, -5], "rotation": 180, "length": 10 },
+          { "num": "3", "name": "3", "net": "NC", "at": [15, -25], "rotation": 270, "length": 10 },
+          { "num": "4", "name": "4", "net": "NC", "at": [15, 25], "rotation": 90, "length": 10 }
+        ]
+      },
+      {
+        "ref": "U2",
+        "sheet": 1,
+        "bbox": { "x1": -30, "y1": -20, "x2": 30, "y2": 20 },
+        "pins": [
+          { "num": "1", "name": "OD", "net": "DW_OD", "at": [-40, 10], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "VM", "net": "DW_VM", "at": [-40, 0], "rotation": 180, "length": 10 },
+          { "num": "3", "name": "OC", "net": "DW_OC", "at": [-40, -10], "rotation": 180, "length": 10 },
+          { "num": "4", "name": "TD", "net": "NC", "at": [40, -10], "rotation": 0, "length": 10 },
+          { "num": "5", "name": "VCC", "net": "DW_VCC", "at": [40, 0], "rotation": 0, "length": 10 },
+          { "num": "6", "name": "GND", "net": "BAT_N", "at": [40, 10], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "Q1",
+        "sheet": 1,
+        "bbox": { "x1": -25, "y1": -25, "x2": 25, "y2": 25 },
+        "pins": [
+          { "num": "1", "name": "D12", "net": "FET_D", "at": [-35, 15], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "S1", "net": "BAT_N", "at": [-35, 5], "rotation": 180, "length": 10 },
+          { "num": "3", "name": "S1", "net": "BAT_N", "at": [-35, -5], "rotation": 180, "length": 10 },
+          { "num": "4", "name": "G1", "net": "DW_OD", "at": [-35, -15], "rotation": 180, "length": 10 },
+          { "num": "5", "name": "G2", "net": "DW_OC", "at": [35, -15], "rotation": 0, "length": 10 },
+          { "num": "6", "name": "S2", "net": "GND", "at": [35, -5], "rotation": 0, "length": 10 },
+          { "num": "7", "name": "S2", "net": "GND", "at": [35, 5], "rotation": 0, "length": 10 },
+          { "num": "8", "name": "D12", "net": "FET_D", "at": [35, 15], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R6",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "DW_VCC", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "VBAT", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "C3",
+        "sheet": 1,
+        "bbox": { "x1": -10.5, "y1": -8.5, "x2": 10.5, "y2": 8.5 },
+        "pins": [
+          { "num": "1", "name": "1", "net": "DW_VCC", "at": [-20, 0], "rotation": 180, "length": 10 },
+          { "num": "2", "name": "2", "net": "BAT_N", "at": [20, 0], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R7",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "DW_VM", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      }
+    ],
+    "footprints": [
+      {
+        "ref": "J2",
+        "bbox": { "x1": -161.4175, "y1": -182.089, "x2": 161.4175, "y2": 189.963 },
+        "pads": [
+          { "num": "1", "net": "VBAT", "at": [-39.37, 115.16], "width": 39.37, "height": 149.606, "layer": 1 },
+          { "num": "2", "net": "BAT_N", "at": [39.37, 115.16], "width": 39.37, "height": 149.606, "layer": 1 },
+          { "num": "3", "net": "NC", "at": [131.89, -115.16], "width": 59.055, "height": 133.858, "layer": 1 },
+          { "num": "4", "net": "NC", "at": [-131.89, -115.16], "width": 59.055, "height": 133.858, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "U2",
+        "bbox": { "x1": -77.4955, "y1": -74.017, "x2": 63.598, "y2": 66.3425 },
+        "pads": [
+          { "num": "1", "net": "DW_OD", "at": [-37.4, -45.24], "width": 20.945, "height": 42.205, "layer": 1 },
+          { "num": "2", "net": "DW_VM", "at": [0, -45.24], "width": 20.945, "height": 42.205, "layer": 1 },
+          { "num": "3", "net": "DW_OC", "at": [37.4, -45.24], "width": 20.945, "height": 42.205, "layer": 1 },
+          { "num": "4", "net": "NC", "at": [37.4, 45.24], "width": 20.945, "height": 42.205, "layer": 1 },
+          { "num": "5", "net": "DW_VCC", "at": [0, 45.24], "width": 20.945, "height": 42.205, "layer": 1 },
+          { "num": "6", "net": "BAT_N", "at": [-37.4, 45.24], "width": 20.945, "height": 42.205, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "Q1",
+        "bbox": { "x1": -80.16144662865916, "y1": -155.5275, "x2": 64.055, "y2": 155.5275 },
+        "pads": [
+          { "num": "1", "net": "FET_D", "at": [-38.395, -126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "2", "net": "BAT_N", "at": [-12.795, -126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "3", "net": "BAT_N", "at": [12.805, -126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "4", "net": "DW_OD", "at": [38.405, -126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "8", "net": "FET_D", "at": [-38.395, 126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "7", "net": "GND", "at": [-12.795, 126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "6", "net": "GND", "at": [12.805, 126], "width": 15.748, "height": 59.055, "layer": 1 },
+          { "num": "5", "net": "DW_OC", "at": [38.405, 126], "width": 15.748, "height": 59.055, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R6",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "DW_VCC", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "VBAT", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "C3",
+        "bbox": { "x1": -59.721, "y1": -32.954, "x2": 59.725, "y2": 32.957 },
+        "pads": [
+          { "num": "2", "net": "BAT_N", "at": [27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 },
+          { "num": "1", "net": "DW_VCC", "at": [-27.56, 0], "width": 31.496, "height": 35.433, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R7",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "DW_VM", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    {
+      "ref": "J2",
+      "package": "CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "基础库/扩展库与单价待任务 06 接入实时数据后填写"
+    },
+    {
+      "ref": "U2",
+      "package": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "单价待任务 06"
+    },
+    {
+      "ref": "Q1",
+      "package": "TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL-2",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "单价待任务 06"
+    },
+    { "ref": "R6", "package": "R0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    { "ref": "C3", "package": "C0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" },
+    { "ref": "R7", "package": "R0603", "library": null, "price_cny": null, "price_date": null, "note": "单价待任务 06" }
+  ],
+  "sources": [
+    {
+      "title": "JST PH 系列产品目录（ePH.pdf）",
+      "url": "https://www.jst-mfg.com/product/pdf/eng/ePH.pdf",
+      "section": "第 4 页 Header (SMT type) – Side entry type（S2B-PH-SM4-TB）",
+      "note": "侧视图：信号脚从壳体后方伸出，插口在加固片一侧。据此判断插口朝封装坐标 −Y（加固片焊盘 3、4 一侧）。没有核对 3D 模型，待任务 04 在客户端确认"
+    },
+    {
+      "title": "DW01A 数据手册（Fortune Semiconductor）",
+      "section": "典型应用电路：R1 100 Ω + C1 0.1 µF 接 VCC，R2 1 kΩ 接 VM",
+      "note": "阈值 4.3 V / 2.4 V 为典型值，版本号待核实"
+    },
+    {
+      "title": "FS8205A 数据手册",
+      "section": "引脚：1、8 公共漏极；2、3 是一只管子的源极，栅极 4；6、7 是另一只的源极，栅极 5",
+      "note": "连接沿用基线 design.json（已通过官方构建和检查）：2、3 接 P−（GND），4 接 OC；6、7 接 B−，5 接 OD"
+    }
+  ]
+}

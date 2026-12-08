@@ -4,6 +4,7 @@
 //   - 代入到 parts 等文本里时，保留用户写的字符串；数字按 design.json 的习惯写法（47k、10uF）。
 import { parseValue, parseUnit, toSI, formatPart, formatHuman } from '../metrics/units.js';
 import { closest } from '../schema/validator.js';
+import { DERIVE_FUNCS } from './derive.js';
 
 const PLACEHOLDER = /\$\{([^}]+)\}/g;
 
@@ -52,14 +53,22 @@ export function resolveParams(block, given = {}) {
         fix: near ? `是不是想写 "${near}"？` : `可用的参数：${Object.keys(defs).join('、') || '（无）'}` });
     }
   }
+  const pendingDerive = [];
   for (const [name, def] of Object.entries(defs)) {
     const raw = Object.prototype.hasOwnProperty.call(given, name) ? given[name] : def.default;
     const fromUser = Object.prototype.hasOwnProperty.call(given, name);
+    if (raw === null && block.derive && block.derive[name]) { pendingDerive.push(name); continue; }
+    if (raw === null) {
+      problems.push({ code: 'ARCH-P02', param: name, msg: `参数 ${name} 没有取值（default 为 null，也没有 derive 算法）`, fix: '给这个参数写一个值' });
+      continue;
+    }
     if (def.choices) {
       if (!def.choices.some((c) => JSON.stringify(c) === JSON.stringify(raw))) {
         problems.push({ code: 'ARCH-P02', param: name, msg: `参数 ${name} = ${JSON.stringify(raw)} 不在可选值里：${def.choices.join(' / ')}`, fix: '从可选值里选一个' });
       }
-      values[name] = { raw, si: typeof raw === 'number' ? raw : null, text: String(raw) };
+      // 数字型可选值按参数单位换成 SI（例如 500 mA → 0.5 A），与普通数字参数一致
+      const cv = typeof raw === 'number' && def.unit ? valueSI(def, raw) : null;
+      values[name] = { raw, si: typeof raw === 'number' ? (cv && cv.ok ? cv.si : raw) : null, text: String(raw) };
       continue;
     }
     const v = valueSI(def, raw);
@@ -82,7 +91,58 @@ export function resolveParams(block, given = {}) {
     }
     values[name] = { raw, si: v.si, text: display(def, raw, v.si) };
   }
+  deriveValues(block, values, pendingDerive, problems);
   return { values, problems };
+}
+
+/** 计算派生参数（block.derive）。参数之间可以有依赖（例如 RA 用到派生的 CT），按依赖顺序多轮计算。 */
+function deriveValues(block, values, pending, problems) {
+  let left = [...pending];
+  for (let round = 0; left.length && round < 8; round += 1) {
+    const next = [];
+    for (const name of left) {
+      const d = block.derive[name];
+      const f = DERIVE_FUNCS[d.fn];
+      const def = block.params[name];
+      if (!f) { problems.push({ code: 'ARCH-P02', param: name, msg: `派生参数 ${name} 的函数 ${d.fn} 不存在`, fix: '功能块的错误，报告给块的作者' }); continue; }
+      const args = {};
+      let wait = false;
+      let bad = null;
+      for (const [a, expr] of Object.entries(d.args)) {
+        const m = typeof expr === 'string' && /^\$\{([^}:]+)\}$/.exec(expr.trim());
+        if (m && !values[m[1]]) {
+          if (left.includes(m[1])) { wait = true; break; }
+          bad = `依赖的参数 ${m[1]} 没有有效取值`;
+          break;
+        }
+        const r = resolveNumber(expr, values, { dim: f.args[a] || undefined });
+        if (!r.ok) { bad = `${a}：${r.error}`; break; }
+        args[a] = r.si;
+      }
+      if (wait) { next.push(name); continue; }
+      if (bad) { problems.push({ code: 'ARCH-P02', param: name, msg: `无法计算派生参数 ${name}（${bad}）`, fix: '先修好它依赖的参数' }); continue; }
+      let si;
+      try {
+        si = f.run(args)[d.out];
+      } catch (e) {
+        problems.push({ code: 'ARCH-P02', param: name, msg: `无法计算派生参数 ${name}：${e.message}`, fix: `调整它依赖的参数（${Object.keys(d.args).join('、')}）；需要具体数值时用 ${f.calc}` });
+        continue;
+      }
+      const dim = dimOfUnit(def.unit);
+      const lo = def.min === undefined ? null : valueSI(def, def.min);
+      const hi = def.max === undefined ? null : valueSI(def, def.max);
+      if ((lo && lo.ok && si < lo.si * (1 - 1e-9)) || (hi && hi.ok && si > hi.si * (1 + 1e-9))) {
+        const fmt = (x) => (dim ? formatHuman(x, dim) : String(x));
+        problems.push({ code: 'ARCH-P02', param: name,
+          msg: `由参数算出的 ${name} = ${fmt(si)} 超出允许范围 ${lo && lo.ok ? fmt(lo.si) : '−∞'}～${hi && hi.ok ? fmt(hi.si) : '+∞'}`,
+          fix: `调整 ${Object.values(d.args).filter((x) => typeof x === 'string').join('、')}，或直接给 ${name} 一个范围内的值` });
+      }
+      const text = dim === 'resistance' || dim === 'capacitance' || dim === 'inductance' ? formatPart(si, dim) : String(si);
+      values[name] = { raw: text, si, text, derived: { fn: d.fn, args } };
+    }
+    left = next;
+  }
+  for (const name of left) problems.push({ code: 'ARCH-P02', param: name, msg: `派生参数 ${name} 的依赖成环，无法计算`, fix: '功能块的错误，报告给块的作者' });
 }
 
 /** 字符串里出现的占位符名字。 */

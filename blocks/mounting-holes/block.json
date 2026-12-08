@@ -1,0 +1,42 @@
+{
+  "id": "mounting-holes",
+  "title": "安装孔",
+  "version": "0.1.0",
+  "category": "mechanical",
+  "description": "一个安装孔（内联封装，不需要外部封装库）。接地孔：焊盘接 GND，外径等于垫圈外径，四周 8 个 GND 过孔；绝缘孔：焊盘不接网络，留出禁布圆。尺寸由 src/blocks/mounting.js 按 rules.json 的 WL-MECH-002、003、007 算出。wish expand 按 floorplan.json 的 mounting 在四角各放一个。",
+  "params": {
+    "screw": { "default": "M2.5", "unit": "", "choices": ["M2", "M2.5", "M3"], "desc": "螺钉规格：孔径按 ISO 273 精密级（M2 2.2 mm、M2.5 2.7 mm、M3 3.2 mm）" },
+    "type": { "default": "grounded", "unit": "", "choices": ["grounded", "isolated"], "desc": "grounded 接地孔（带过孔环），isolated 绝缘孔" }
+  },
+  "ports": {
+    "GND": { "role": "gnd", "net": "GND", "desc": "接地孔的焊盘网络；绝缘孔不接" }
+  },
+  "powers": { "GND": "down" },
+  "parts": [
+    { "id": "H1", "symbol": "TEST_POINT", "footprint": { "name": "由 src/blocks/mounting.js 生成", "designator": "H", "pads": [[1, 0, 0, 236.2, 236.2, 106.3]], "outline": [-118.1, -118.1, 118.1, 118.1] }, "value": "${screw}", "pins": { "1": "GND" } }
+  ],
+  "sch": {
+    "frame": [0, 0, 40, 60],
+    "place": { "H1": [20, 40, 0] },
+    "wires": [{ "net": "GND", "points": [[20, 40], [20, 20]], "label": false }],
+    "flags": [{ "net": "GND", "at": [20, 20], "kind": "down" }],
+    "source": "WishBoard 原创：内联 TEST_POINT 符号（单引脚在原点），引脚向下接 GND 电源符号；绝缘孔时没有导线和电源符号"
+  },
+  "pcb": {
+    "place": { "H1": [0, 0, 0] },
+    "bbox": [-154, -154, 154, 154],
+    "mounting": { "ref": "H1" },
+    "notes": [
+      "焊盘、钻孔、过孔环、禁布圆和外框都由 src/blocks/mounting.js 按螺钉规格生成，这里的数值只是 M2.5 接地孔的示意",
+      "接地孔：8 个 GND 过孔放在方形焊盘四条边外侧（每边 2 个），中心离焊盘边 ≥ 过孔半径 + 6.5 mil（WL-RTE-007），同时不超过“焊盘半径 + 过孔外径”（WL-MECH-007）",
+      "孔心离板边由 wish expand 取 max(3 mm, 禁布半径, 过孔环外缘 + 12 mil)，取到 5 mil 网格"
+    ]
+  },
+  "bom": [
+    { "ref": "H1", "package": "内联安装孔封装", "library": null, "price_cny": null, "price_date": null, "purchase": false, "note": "安装孔不需要采购" }
+  ],
+  "sources": [
+    { "title": "skills/wishboard-layout/rules.json", "section": "WL-MECH-002（ISO 273 孔径）、WL-MECH-003（ISO 7089 垫圈、禁布半径）、WL-MECH-007（接地孔过孔环）" },
+    { "title": "官方 eprj3 Skill recipe/mounting-holes.json", "note": "参照了它的内联焊盘写法 [编号, x, y, 宽, 高, 钻孔] 和 TEST_POINT 符号；尺寸和过孔环是 WishBoard 按上面的规则重新算的，没有复制其内容" }
+  ]
+}

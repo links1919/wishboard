@@ -8,6 +8,8 @@ import { validateWith } from '../schema/index.js';
 import { formatSchemaError } from '../schema/validator.js';
 import { hasFunc, FUNCS } from '../metrics/registry.js';
 import { placeholdersIn, resolveParams } from './params.js';
+import { validateDerive } from './derive.js';
+import { CATALOG } from './catalog.js';
 
 export const DEFAULT_BLOCKS_DIR = path.join(PACKAGE_ROOT, 'blocks');
 
@@ -61,7 +63,39 @@ export function validateBlock(block, dirName = null) {
       if (ph.startsWith('port:')) { if (!portNames.has(ph.slice(5))) errs.push(`指标 ${key} 引用了不存在的端口 ${ph.slice(5)}`); } else if (!params.has(ph)) errs.push(`指标 ${key} 的占位符 \${${ph}} 没有对应的参数`);
     }
   }
-  for (const p of resolveParams(block, {}).problems) errs.push(`默认值有问题：${p.msg}`);
+  errs.push(...validateDerive(block));
+  errs.push(...validateRefs(block));
+  // 默认值越界与其他错误一起报告；结构有误导致参数代入出错时，只报前面的错误
+  try {
+    for (const p of resolveParams(block, {}).problems) errs.push(`默认值有问题：${p.msg}`);
+  } catch (e) {
+    if (!errs.length) errs.push(`参数代入出错：${e.message}`);
+  }
+  return errs;
+}
+
+/** 位号的一致性：端口焊盘、BOM、原理图和 PCB 模板、几何缓存里出现的位号都必须是 parts 里的器件。 */
+function validateRefs(block) {
+  const errs = [];
+  const refs = new Set(block.parts.map((p) => p.id));
+  const pinsOf = new Map(block.parts.map((p) => [p.id, new Set(Object.keys(p.pins || {}))]));
+  for (const p of block.parts) {
+    if (p.catalog && !CATALOG[p.catalog]) errs.push(`器件 ${p.id} 的 catalog ${p.catalog} 不存在`);
+  }
+  for (const [pname, port] of Object.entries(block.ports)) {
+    if (!port.pad) continue;
+    const [ref, num] = port.pad.split('.');
+    if (!refs.has(ref)) errs.push(`端口 ${pname} 的 pad ${port.pad}：没有器件 ${ref}`);
+    else if (!pinsOf.get(ref).has(num)) errs.push(`端口 ${pname} 的 pad ${port.pad}：器件 ${ref} 没有引脚 ${num}`);
+    else if (block.parts.find((p) => p.id === ref).pins[num] !== port.net) errs.push(`端口 ${pname} 的 pad ${port.pad} 接的是 ${block.parts.find((p) => p.id === ref).pins[num]}，不是端口网络 ${port.net}`);
+  }
+  for (const b of block.bom || []) if (!refs.has(b.ref)) errs.push(`bom 里的 ${b.ref} 不在 parts 里`);
+  const place = (block.sch && block.sch.place) || {};
+  for (const r of Object.keys(place)) if (!refs.has(r)) errs.push(`sch.place 里的 ${r} 不在 parts 里`);
+  const pcbPlace = (block.pcb && block.pcb.place) || {};
+  for (const r of Object.keys(pcbPlace)) if (!refs.has(r)) errs.push(`pcb.place 里的 ${r} 不在 parts 里`);
+  if (block.pcb && block.pcb.place) for (const r of refs) if (!pcbPlace[r]) errs.push(`器件 ${r} 在 pcb.place 里没有坐标`);
+  if (block.sch && block.sch.place) for (const r of refs) if (!place[r]) errs.push(`器件 ${r} 在 sch.place 里没有坐标`);
   return errs;
 }
 

@@ -20,7 +20,7 @@ function list(lib, io, json) {
     return 0;
   }
   const lines = [`功能块 ${lib.blocks.size} 个（查找目录：${lib.dirs.map(displayPath).join('；')}）`];
-  if (!lib.blocks.size) lines.push('（库是空的：真正的功能块由任务 03b 编写）');
+  if (!lib.blocks.size) lines.push('（库是空的：查找目录里没有功能块）');
   for (const { block } of lib.blocks.values()) {
     lines.push(`- ${block.id}　${block.title}　[${block.category}]${block.test_only ? '　（仅测试用）' : ''}`);
     lines.push(`    端口：${Object.entries(block.ports).map(([n, p]) => portText(n, p)).join('、')}`);

@@ -1,0 +1,323 @@
+{
+  "id": "usbc-sink-5v",
+  "title": "USB-C 受电输入（5 V，只充电）",
+  "version": "0.1.0",
+  "category": "power-input",
+  "description": "6 针 Type-C 母座，CC1、CC2 各接 5.1 kΩ 下拉（Rd），作为受电端从任意 Type-C 电源取 5 V。只有电源脚，不传数据。",
+  "params": {
+    "current_mA": {
+      "default": 500,
+      "unit": "mA",
+      "choices": [500, 1500, 3000],
+      "desc": "电源端能提供的电流。只用 Rd 下拉、不检测 CC 电压时只能按 USB 默认电流 500 mA 设计"
+    }
+  },
+  "ports": {
+    "VBUS": {
+      "role": "power-out",
+      "net": "VBUS",
+      "v_min": 4.75,
+      "v_max": 5.25,
+      "current_mA": "${current_mA}",
+      "pad": "J1.A9",
+      "desc": "5 V 输出（USB 2.0 默认 5 V ± 5 %）"
+    },
+    "GND": { "role": "gnd", "net": "GND", "pad": "J1.A12" }
+  },
+  "powers": { "VBUS": "up", "GND": "down" },
+  "parts": [
+    {
+      "id": "J1",
+      "ic": "TYPE-C 6PIN",
+      "lcsc": "C7507406",
+      "pins": {
+        "1": "GND",
+        "2": "GND",
+        "3": "GND",
+        "4": "GND",
+        "A9": "VBUS",
+        "B9": "VBUS",
+        "A12": "GND",
+        "B12": "GND",
+        "A5": "CC1",
+        "B5": "CC2"
+      }
+    },
+    {
+      "id": "R1",
+      "ic": "0603WAF5101T5E",
+      "lcsc": "C23186",
+      "value": "5.1k",
+      "pins": { "1": "CC1", "2": "GND" }
+    },
+    {
+      "id": "R2",
+      "ic": "0603WAF5101T5E",
+      "lcsc": "C23186",
+      "value": "5.1k",
+      "pins": { "1": "CC2", "2": "GND" }
+    }
+  ],
+  "expect": {
+    "valueRange": [
+      { "ref": "R1", "min": "4.9k", "max": "5.3k" },
+      { "ref": "R2", "min": "4.9k", "max": "5.3k" }
+    ]
+  },
+  "sch": {
+    "frame": [0, 0, 300, 350],
+    "place": { "J1": [220, 190, 0], "R1": [90, 70, 270], "R2": [40, 70, 270] },
+    "wires": [
+      {
+        "net": "CC2",
+        "points": [[185, 195], [40, 195], [40, 90]]
+      },
+      {
+        "net": "CC1",
+        "points": [[185, 185], [90, 185], [90, 90]]
+      },
+      {
+        "net": "VBUS",
+        "points": [[185, 175], [140, 175], [140, 90]],
+        "label": false
+      },
+      {
+        "net": "VBUS",
+        "points": [[185, 205], [130, 205], [130, 240]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[185, 165], [165, 165], [165, 145]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[185, 215], [165, 215], [165, 270], [275, 270], [275, 220]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[255, 220], [275, 220], [275, 210], [275, 175], [275, 165], [275, 130]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[255, 210], [275, 210]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[255, 175], [275, 175]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[255, 165], [275, 165]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[40, 50], [40, 30], [90, 30], [115, 30]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[90, 50], [90, 30]],
+        "label": false
+      },
+      {
+        "net": "GND",
+        "points": [[115, 30], [115, 15]],
+        "label": false
+      }
+    ],
+    "flags": [
+      { "net": "VBUS", "at": [130, 240], "kind": "up" },
+      { "net": "GND", "at": [165, 145], "kind": "down" },
+      { "net": "GND", "at": [275, 130], "kind": "down" },
+      { "net": "GND", "at": [115, 15], "kind": "down" },
+      { "net": "VBUS", "at": [140, 90], "kind": "up" }
+    ],
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 1，平移 (-30, -410)；C1 归属调整见 tools/blocks-from-baseline.js 的 EDITS"
+  },
+  "pcb": {
+    "place": { "J1": [190, 240, 270], "R1": [395, 280, 0], "R2": [395, 200, 0] },
+    "tracks": [
+      {
+        "net": "CC1",
+        "layer": 1,
+        "width": 10,
+        "points": [[272.2, 259.7], [335, 259.7], [355.3, 280], [365.3, 280]]
+      },
+      {
+        "net": "CC2",
+        "layer": 1,
+        "width": 10,
+        "points": [[272.2, 220.3], [335, 220.3], [355.3, 200], [365.3, 200]]
+      },
+      {
+        "net": "VBUS",
+        "layer": 1,
+        "width": 20,
+        "points": [[272.3, 299.8], [315, 299.8], [355, 339.8], [500, 339.8], [520, 319.8], [520, 240]]
+      },
+      {
+        "net": "VBUS",
+        "layer": 1,
+        "width": 20,
+        "points": [[272.2, 180.2], [315, 180.2], [355, 140.2], [500, 140.2], [520, 160.2], [520, 240]]
+      },
+      {
+        "net": "VBUS",
+        "layer": 1,
+        "width": 20,
+        "points": [[520, 240], [570, 240]]
+      }
+    ],
+    "vias": [
+      { "net": "GND", "at": [320, 395], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [320, 85], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [107.7, 465], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [107.7, 15], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [170, 465], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [170, 15], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [257.3, 465], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [257.3, 15], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [470, 280], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [470, 200], "diameter": 24, "drill": 12 }
+    ],
+    "bbox": [0, 0, 580, 480],
+    "anchors": { "VBUS": [570, 240] },
+    "edge": {
+      "required": true,
+      "side": "left",
+      "role": "user-facing",
+      "ref": "J1",
+      "facing": "-X",
+      "confirmed": false,
+      "note": "插口方向按封装外框伸出焊盘的一侧（封装 −Y）判断，未在客户端 3D 视图核对，待任务 04 确认"
+    },
+    "silk": [
+      { "text": "USB-C 5V", "near": "J1", "kind": "interface" }
+    ],
+    "notes": [
+      "J1 插口朝 −X 贴左板边（块外框左边 = J1 外框）；CC1、CC2 的 5.1k 下拉 R1、R2 紧挨对应引脚（中心距 ≤ 150 mil，WL-PART-003）",
+      "两个 VBUS 焊盘（A9、B9）之间夹着 CC1、CC2，不能直连：两路 VBUS 各自向外绕过 R1、R2，在 x = 330 汇合后从右侧锚点引出；全程顶层 20 mil",
+      "八个 GND 焊盘（A12、B12 和四个外壳脚）各有自己的 GND 过孔，R1、R2 的地端各一个过孔；上下各补一个过孔，让每组换层点至少两个过孔（按 500 mA 回流，WL-RTE-008）；地由两面地铜连通（铺铜由任务 04 在客户端生成）"
+    ]
+  },
+  "geometry": {
+    "source": "runs/2026-12-06_opus-5.5_555/design/geometry-v2.json（官方 build.js --geometry 输出，原样复制；net 字段以 design.json 为准）",
+    "units": { "pcb": "mil", "schematic": "sheet units" },
+    "parts": [
+      {
+        "ref": "J1",
+        "sheet": 1,
+        "bbox": { "x1": -25, "y1": -40, "x2": 25, "y2": 35 },
+        "pins": [
+          { "num": "B12", "name": "GND", "net": "GND", "at": [-35, -25], "rotation": 180, "length": 10 },
+          { "num": "B9", "name": "VBUS", "net": "VBUS", "at": [-35, -15], "rotation": 180, "length": 10 },
+          { "num": "A5", "name": "CC1", "net": "CC1", "at": [-35, -5], "rotation": 180, "length": 10 },
+          { "num": "B5", "name": "CC2", "net": "CC2", "at": [-35, 5], "rotation": 180, "length": 10 },
+          { "num": "A9", "name": "VBUS", "net": "VBUS", "at": [-35, 15], "rotation": 180, "length": 10 },
+          { "num": "A12", "name": "GND", "net": "GND", "at": [-35, 25], "rotation": 180, "length": 10 },
+          { "num": "4", "name": "EH", "net": "GND", "at": [35, 30], "rotation": 0, "length": 10 },
+          { "num": "3", "name": "EH", "net": "GND", "at": [35, 20], "rotation": 0, "length": 10 },
+          { "num": "2", "name": "EH", "net": "GND", "at": [35, -15], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "EH", "net": "GND", "at": [35, -25], "rotation": 0, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R1",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "CC1", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      },
+      {
+        "ref": "R2",
+        "sheet": 1,
+        "bbox": { "x1": -10, "y1": -4, "x2": 10, "y2": 4 },
+        "pins": [
+          { "num": "2", "name": "2", "net": "GND", "at": [20, 0], "rotation": 0, "length": 10 },
+          { "num": "1", "name": "1", "net": "CC2", "at": [-20, 0], "rotation": 180, "length": 10 }
+        ]
+      }
+    ],
+    "footprints": [
+      {
+        "ref": "J1",
+        "bbox": { "x1": -189.76, "y1": -189.697, "x2": 189.76, "y2": 109.877 },
+        "pads": [
+          { "num": "A5", "net": "CC1", "at": [-19.685, 82.158], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "B5", "net": "CC2", "at": [19.685, 82.158], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "A9", "net": "VBUS", "at": [59.845, 82.218], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "B9", "net": "VBUS", "at": [-59.835, 82.318], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "A12", "net": "GND", "at": [108.275, 82.248], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "B12", "net": "GND", "at": [-108.265, 82.248], "width": 31.496, "height": 55.118, "layer": 1 },
+          { "num": "3", "net": "GND", "at": [170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 1 },
+          { "num": "4", "net": "GND", "at": [-170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 1 },
+          { "num": "2", "net": "GND", "at": [170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 1 },
+          { "num": "1", "net": "GND", "at": [-170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R1",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "CC1", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      },
+      {
+        "ref": "R2",
+        "bbox": { "x1": -57.531, "y1": -29.008, "x2": 57.531, "y2": 29.008 },
+        "pads": [
+          { "num": "2", "net": "GND", "at": [29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 },
+          { "num": "1", "net": "CC2", "at": [-29.66, 0], "width": 31.751, "height": 34.016, "layer": 1 }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    {
+      "ref": "J1",
+      "package": "USB-SMD_TYPE-C-6PIN",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "基础库/扩展库与单价待任务 06 接入实时数据后填写"
+    },
+    {
+      "ref": "R1",
+      "package": "R0603",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "基础库/扩展库与单价待任务 06 接入实时数据后填写"
+    },
+    {
+      "ref": "R2",
+      "package": "R0603",
+      "library": null,
+      "price_cny": null,
+      "price_date": null,
+      "note": "基础库/扩展库与单价待任务 06 接入实时数据后填写"
+    }
+  ],
+  "sources": [
+    {
+      "title": "立创商城 C7507406（TYPE-C 6PIN）",
+      "url": "https://www.szlcsc.com/",
+      "note": "封装与引脚取自官方库（基线 lib/resolved-3.json、geometry-v2.json）；机械图待任务 04 在客户端核对"
+    },
+    {
+      "title": "USB Type-C Cable and Connector Specification",
+      "section": "受电端 Rd 下拉 5.1 kΩ（章节号待核实）",
+      "note": "Rd 的容差按 ±20 % 是常见说法；本块的 valueRange 沿用基线的 4.9k～5.3k，更严"
+    }
+  ]
+}
