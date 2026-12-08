@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "skill": "wishboard-layout",
   "updated": "2026-12-07",
-  "status": "规则已编写，自动检查（wish lint-pcb）尚未实现。check.auto = true 只表示“以后可以根据下列数据自动判断”，不表示已经实现或验证。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
+  "status": "共 54 条规则，其中 check.auto = true 的 41 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 41 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
   "units": "长度单位 mil（1 mil = 0.0254 mm）。坐标约定与官方 design.json 相同：原点在板框左下角，Y 轴向上，角度逆时针。",
   "dataSources": {
     "design": "design.json：board、parts（pins、ic、polarity）、blocks、powers、nets、netClasses、expect、pcb.place、pcb.tracks、pcb.vias、pcb.rules、meta",
-    "geometry": "node scripts/build.js --design design.json --dir <project> --geometry 的输出：每个封装的 bbox 与焊盘（编号、相对位置、宽高、钻孔）",
-    "layoutIntent": "meta.layout（建议字段，位置待确认，格式见 references/eprj3-mapping.md）：连接器朝向、电源路径与电流、敏感网络、丝印计划等 design.json 原生字段表达不了的布局意图",
+    "geometry": "node scripts/build.js --design design.json --dir <project> --geometry 的输出：每个封装的 bbox 与焊盘（编号、相对位置、宽高）。库器件的焊盘不输出钻孔，lint 无法区分通孔和贴片焊盘",
+    "layoutIntent": "meta.layout（放在 design.json 的 meta.layout 中，已确定，官方构建会忽略 meta；格式见 references/eprj3-mapping.md 第 4 节）：连接器朝向、电源路径与电流、敏感网络、器件分类、禁布区（keepouts）、铺铜（pours）、安装孔类型、缝合过孔间距、测试点等 design.json 原生字段表达不了的布局意图",
     "client": "客户端截图或保存后的工程：铺铜、丝印、位号位置、板框修改等构建后步骤"
   },
   "priorities": {
@@ -39,9 +39,10 @@
       "howToApply": "在 pcb.place 中让连接器本体外沿距最近板边 ≤ 20 mil，旋转角使插口指向板外，焊盘全部留在板框内。本体是否需要伸出板边按规格书；伸出会触发官方 D014，需要在报告中说明。在 meta.layout.connectors 中写明 role（user-facing 或 internal）、edge 和 facing（+X/-X/+Y/-Y）。对外接口尽量集中在一两条边。只在外壳内部接线的连接器（例如接内置电池的线对板座）可以不贴边，但插口要朝向线缆的来向，线缆不能跨过开关、插拔走廊和发热器件。",
       "check": {
         "auto": true,
-        "method": "数据：pcb.place、--geometry 的 bbox 与焊盘、board、meta.layout.connectors。判定：连接器 bbox 到四条板边的最小距离 ≤ 20 mil；插口方向取 meta.layout.connectors[].facing，与最近板边的外法线方向一致。没有 facing 声明，而且 bbox 只包住焊盘、看不出本体时，结论为“无法判断”。"
+        "implemented": true,
+        "method": "数据：pcb.place、--geometry 的 bbox 与焊盘、board、meta.layout.connectors。判定：连接器 bbox 到四条板边的最小距离 ≤ 20 mil；插口方向取 meta.layout.connectors[].facing，与最近板边的外法线方向一致。没有 facing 声明时，按封装外框伸出焊盘包络的一侧推断（伸出 ≥ 20 mil，且至少是次大一侧的 2 倍），证据中注明“推断”；bbox 只包住焊盘、看不出本体时，结论为“无法判断”。"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §2.1–§2.2、pcb-design-rules.md §3.5.1–§3.5.2 改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §2.1–§2.2、pcb-design-rules.md §3.5.1–§3.5.2 改写；WishBoard 作者经验印证（E8）",
       "baselineFinding": "#4：J2 的插口朝向在 design.json 中没有声明，--geometry 的 bbox 只包住焊盘，截图也看不出插口在哪一侧；J1 贴左板边、插口朝外，符合。"
     },
     {
@@ -55,6 +56,7 @@
       "howToApply": "默认四角各放一个；空间不够时至少在对角放两个。孔径按 ISO 273 精密级间隙孔：M2 用 Φ2.2 mm，M2.5 用 Φ2.7 mm，M3 用 Φ3.2 mm。未指定外壳时，板子短边 ≥ 30 mm 默认 M3，否则默认 M2.5（WishBoard 默认值）。design.json 没有安装孔字段，要作为 parts[] 中的器件（位号 H1、H2…）放入：优先用嘉立创库中的安装孔器件，或用只有一个钻孔焊盘的内联封装。两种做法都还没在本项目中验证，见 references/eprj3-mapping.md。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：parts、--geometry 焊盘（drill 字段）、board、meta.layout.mounting。判定：统计位号以 H 或 MH 开头、或封装只有一个带钻孔且不接网络的焊盘的器件；数量 ≥ 2，满足四角条件时期望为 4；孔径与 meta.layout.mounting.screw 对应的 ISO 273 值一致。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.3、pcb-layout.md「螺丝孔与安装孔」改写；孔径取自 ISO 273",
@@ -67,13 +69,15 @@
       "priority": "P0",
       "severity": "must",
       "appliesWhen": "板上有安装孔，或按 WL-MECH-002 应该有安装孔",
-      "rationale": "螺丝头、垫圈和铜柱会压住孔的周围。禁布圆里的铜或器件会被压坏，或者与金属件短路。",
-      "howToApply": "禁布半径 = 螺钉头或垫圈外径 / 2 + 0.3 mm（余量为 WishBoard 默认值）。带 ISO 7089 平垫圈时外径为 M2 5 mm、M2.5 6 mm、M3 7 mm，对应禁布半径 2.8、3.3、3.8 mm；只用 ISO 7045 盘头螺钉时头径为 M2 4.0、M2.5 5.0、M3 5.6 mm。孔心到相邻两条板边 ≥ max(3 mm, 禁布半径)，保证垫圈不伸出板外。禁布圆内不放器件、不走线、不打过孔。构建后可以用 add-region.js 画 COMPONENT、TRACK、VIA 禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
+      "rationale": "螺丝头、垫圈和铜柱会压住孔的周围。禁布圆里的器件会被压坏；其他网络的铜会与金属件短路。安装孔分两类：接地孔让螺丝、铜柱和外壳与板上的地连通，便于静电泄放和屏蔽；绝缘孔用于外壳不能接地或要求隔离的场合。",
+      "howToApply": "禁布半径 = 螺钉头或垫圈外径 / 2 + 0.3 mm（余量为 WishBoard 默认值）。带 ISO 7089 平垫圈时外径为 M2 5 mm、M2.5 6 mm、M3 7 mm，对应禁布半径 2.8、3.3、3.8 mm；只用 ISO 7045 盘头螺钉时头径为 M2 4.0、M2.5 5.0、M3 5.6 mm。孔心到相邻两条板边 ≥ max(3 mm, 禁布半径)，保证垫圈不伸出板外。安装孔分两类，在 meta.layout.mounting.type 中声明，默认 grounded。接地孔（grounded，WishBoard 默认）：金属化孔，焊盘接 GND，焊盘外径 ≥ 垫圈外径，焊盘环上按 WL-MECH-007 打一圈 GND 过孔；禁布圆内只允许 GND 铜和 GND 过孔。绝缘孔（isolated）：沿用禁布圆，圈内什么都不放——不放器件、不走线、不打过孔、不铺铜。两类孔的禁布圆内都不允许其他网络的走线和过孔，也都不放器件。构建后可以用 add-region.js 画禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
       "check": {
         "auto": true,
-        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘。判定：孔心到相邻两条板边 ≥ max(118 mil, 禁布半径)；禁布圆内没有其他器件的 bbox 与焊盘、没有走线（按铜边计）和过孔。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用。"
+        "implemented": true,
+        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘、meta.layout.mounting（screw、washer、type）。判定：孔心到相邻两条板边 ≥ max(118 mil, 禁布半径)；禁布圆内没有其他器件的 bbox，没有其他网络的走线（按铜边计）和过孔；type = isolated 时 GND 走线和 GND 过孔也不允许。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用（接地孔允许的 GND 走线单独列出，提醒补孔时要改走）。",
+        "limits": "器件只按 bbox 判断，bbox 可能包含丝印框，比本体略大"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §2.3 改写（禁布半径按紧固件参数化）；垫圈和螺钉头尺寸取自 ISO 7089、ISO 7045",
+      "source": "easyeda-agent pcb-layout-conventions.md §2.3 改写（禁布半径按紧固件参数化）；垫圈和螺钉头尺寸取自 ISO 7089、ISO 7045；WishBoard 作者经验（E3：接地孔与绝缘孔）",
       "baselineFinding": "#1：没有安装孔。按 M2.5（孔心距两边 3.3 mm、禁布半径 3.3 mm）在四角试放：左下角被 Q2、D3、R12 和 GND、LED_A、LED_K 走线占用，左上角被 J1 和 GND 走线占用，右上、右下两角是空的。"
     },
     {
@@ -87,7 +91,9 @@
       "howToApply": "固定脚铜边外 40 mil（1 mm）内不走线（WishBoard 默认值）；不从连接器的信号焊盘和固定脚之间、或本体投影下方穿过去接别处。连接器自身信号脚的引出线从远离固定脚的一侧引出。必须经过时绕到本体外侧，或换层并保持同样的距离。",
       "check": {
         "auto": true,
-        "method": "数据：parts.pins（网络为 NC 或未分配网络的焊盘视为固定脚）、--geometry 焊盘、pcb.tracks。判定：每条走线的铜边到固定脚矩形的距离 ≥ 40 mil；除了终止在本连接器信号焊盘上的引出段，没有走线落在该连接器的焊盘包络内（bbox 只含焊盘时，用焊盘包络近似本体）。"
+        "implemented": true,
+        "method": "数据：parts.pins（不接网络的焊盘——网络为 NC 或未分配——都按固定脚处理，包括开关未用的触点，偏保守；证据中写作“不接网络的焊盘（固定脚或未用触点）”）、--geometry 焊盘、pcb.tracks。判定：每条走线的铜边到固定脚矩形的距离 ≥ 40 mil；除了终止在本连接器信号焊盘上的引出段，没有走线落在该连接器的焊盘包络内（bbox 只含焊盘时，用焊盘包络近似本体）。",
+        "limits": "geometry 没有钻孔信息时，固定脚按所有层检查（通孔固定脚本来就穿透所有层）"
       },
       "source": "WishBoard 原创（由基线问题 #4 归纳）；参考 easyeda-agent pcb-design-rules.md §3.4 中“插拔连接器周围少放器件，防插拔应力”的思路",
       "baselineFinding": "#4：VBAT 主干走线 #22（20 mil）在 Y = 924.5 处从 J2 的信号焊盘和固定脚之间横穿，铜边距固定脚 J2.3 只有 18.9 mil；它在 J2 焊盘包络内的长度约 410 mil（含经过 J2.1 焊盘的一段）。"
@@ -103,7 +109,8 @@
       "howToApply": "插口正前方留出一条走廊：宽度等于插头护套宽（不知道时取座子宽 + 2 mm），深度 5 mm，走廊内不放器件。插口在板边时走廊落在板外，自然满足。相邻对外连接器的插头外形不能重叠。拨杆和按键前方不放比它高的器件。",
       "check": {
         "auto": true,
-        "method": "数据：连接器 bbox、meta.layout.connectors[].facing、其他器件的 bbox、board。判定：沿 facing 方向生成走廊矩形，走廊在板内的部分不与其他器件 bbox 相交。facing 未声明时结论为“无法判断”。"
+        "implemented": true,
+        "method": "数据：连接器 bbox、meta.layout.connectors[].facing（没有声明时按 WL-MECH-001 的方法推断）、其他器件的 bbox、board。判定：沿 facing 方向生成走廊矩形（宽为 plugWidth_mil，没有声明时取座子宽 + 2 mm；深 5 mm），走廊在板内的部分不与其他器件 bbox 相交。朝向无法确定时结论为“无法判断”。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.4、pcb-design-rules.md §3.5.3 改写（5 mm 走廊深度沿用原文经验值）",
       "baselineFinding": null
@@ -114,15 +121,34 @@
       "category": "mechanical",
       "priority": "P0",
       "severity": "should",
-      "appliesWhen": "拨动开关、按键，以及需要从外壳外操作的电位器或跳线",
+      "appliesWhen": "拨动开关、按键（含轻触按键），以及需要从外壳外操作的电位器或跳线",
       "rationale": "装进外壳后只能通过开孔操作；拨杆朝内或被高器件挡住就用不了。",
       "howToApply": "侧拨开关的拨杆朝板边，本体按 WL-MECH-001 贴边；顶拨开关和按键放在外壳开孔的投影内，周围不放高器件。在 meta.layout.connectors 中同样写明 facing。",
       "check": {
         "auto": true,
-        "method": "数据：开关 bbox、board、meta.layout.connectors[].facing。判定：bbox 到 facing 一侧板边的距离 ≤ 20 mil；facing 未声明时只能判断是否贴边。"
+        "implemented": true,
+        "method": "数据：开关 bbox、board、meta.layout.connectors[].facing（没有声明时按 WL-MECH-001 的方法推断）。判定：bbox 到 facing 一侧板边的距离 ≤ 20 mil；朝向无法确定时只判断是否贴边。"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §2.1 改写（需要对准外壳的面板器件按机械位置先放）",
+      "source": "easyeda-agent pcb-layout-conventions.md §2.1 改写（需要对准外壳的面板器件按机械位置先放）；WishBoard 作者经验印证（E8，按键包括在内）",
       "baselineFinding": null
+    },
+    {
+      "id": "WL-MECH-007",
+      "title": "接地安装孔的过孔环",
+      "category": "mechanical",
+      "priority": "P3",
+      "severity": "should",
+      "appliesWhen": "安装孔为接地孔（meta.layout.mounting.type 为 grounded 或没有声明，默认接地孔）",
+      "rationale": "接地孔通过螺丝、垫圈和铜柱把外壳和板上的地连在一起，便于静电泄放和屏蔽。焊盘外径不小于垫圈外径，垫圈才压在铜上而不是阻焊上；焊盘环上一圈均匀的地过孔把顶层和底层的焊盘环并联到两面的地铜，接触阻抗更低，个别过孔不良也不影响接地。",
+      "howToApply": "安装孔用金属化孔，焊盘网络为 GND，焊盘外径 ≥ 垫圈外径（ISO 7089：M2 5 mm、M2.5 6 mm、M3 7 mm；不用垫圈时 ≥ 螺钉头径）。在焊盘环上或紧贴焊盘外侧均匀打一圈 6–8 个 GND 过孔，以 net 为 GND 的过孔写进 pcb.vias，重建后不会丢失；过孔不能打穿安装孔的钻孔。禁布圆内只允许 GND 铜和 GND 过孔，其他网络的走线和过孔都不允许进入（WL-MECH-003）。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：安装孔器件（位号 H、MH，或只有一个钻孔焊盘的器件）、--geometry 焊盘、pcb.vias、meta.layout.mounting。判定：面积最大的焊盘接 GND；焊盘窄边 ≥ 垫圈外径；中心距大于“安装孔钻孔半径 + 过孔钻孔半径”、不超过“焊盘半径 + 过孔外径”的 GND 过孔 ≥ 6 个，相邻过孔的最大角间隔 ≤ 90°。type = isolated 或板上没有安装孔时为“不适用”。",
+        "limits": "官方 --geometry 对库器件不输出钻孔，是不是金属化孔只能人工确认（结论中列为无法判断的子项）"
+      },
+      "source": "WishBoard 作者经验（E3）；垫圈外径取自 ISO 7089",
+      "baselineFinding": "基线没有安装孔，本条不适用（安装孔的缺失见 WL-MECH-002）。"
     },
     {
       "id": "WL-OUT-001",
@@ -135,6 +161,7 @@
       "howToApply": "没有外壳要求时圆角半径取 2 mm（easyeda-agent 建议 2–3 mm）；有安装孔时，圆角不能切进孔的禁布圆。官方 board 只能生成矩形，圆角要在构建后到客户端修改板框（具体脚本做法尚未验证，见 eprj3-mapping.md）。改板框要在铺铜和客户端布线之前做，而且重建会丢失。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "design.json 没有圆角字段。只能在客户端或导出的板框层（Gerber）中核对四角是否为圆弧、半径是否符合要求。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.5 改写",
@@ -151,6 +178,7 @@
       "howToApply": "board.width、board.height 先按毫米取整（最小步长 0.5 mm），再换算成 mil，例如 48 mm = 1889.76 mil，28 mm = 1102.36 mil。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：board.width、board.height。判定：尺寸 × 0.0254 与最近的 0.5 mm 整数倍之差 ≤ 0.01 mm。"
       },
       "source": "WishBoard 原创",
@@ -167,6 +195,7 @@
       "howToApply": "器件外框到板边 ≥ 40 mil（1 mm）；已知采用 V-cut 拼板时 ≥ 50–75 mil。焊盘出板框由官方 D014 检查，本规则只管离边多远。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：pcb.place、--geometry bbox、board、meta.layout.connectors（豁免名单，未声明时豁免位号 J*、SW*）。判定：旋转后的 bbox 到四条板边的最小距离 ≥ 40 mil。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.5、pcb-design-rules.md §3.4 改写",
@@ -183,6 +212,7 @@
       "howToApply": "按 blocks[] 给每个功能块划出矩形区域，块与块之间留 ≥ 50 mil 的间隔，不让其他块的器件落进本块区域。去耦电容归它所服务的芯片所在的块。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：blocks[].parts、pcb.place、--geometry bbox。判定：每个块的成员 bbox 外接矩形两两不重叠（间隔 ≥ 50 mil）；列出落在其他块矩形内的器件。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.1–§4.2 改写",
@@ -199,6 +229,7 @@
       "howToApply": "电源按“输入连接器 → 保护 → 充电或稳压 → 电池和开关 → 负载”的顺序排，信号按“输入 → 处理 → 输出”排。流向用 blocks[] 的顺序表达，或写在 meta.layout.flow 中。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：blocks[]、pcb.place、--geometry bbox、meta.layout.flow。判定：按流向依次连接各块的中心，得到的折线不自交；流向上相邻的两块之间不夹着第三块。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.4、§5.5 改写",
@@ -215,6 +246,7 @@
       "howToApply": "支撑无源件放在所服务的 IC 外框外扩 250 mil 的范围内；Type-C 的 CC 下拉电阻距连接器 CC 脚 ≤ 150 mil。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：blocks[]、parts.pins、--geometry bbox 与焊盘。判定：同一块中非 IC 器件的 bbox 到本块 IC 或晶体管 bbox 的距离 ≤ 250 mil；接 CC 网络的电阻焊盘到连接器 CC 焊盘的中心距 ≤ 150 mil。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.4、§4.1 改写",
@@ -231,6 +263,7 @@
       "howToApply": "模拟器件与数字器件间隔 ≥ 100 mil，开关节点和晶振距模拟器件 ≥ 250 mil（easyeda-agent 经验值）。只有一个 GND 时不要割地，靠完整地平面和摆位分区。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：meta.layout 中的 noisy 和 sensitive 标注（或由位号、网络名推断，如 SW、LX、ADC）、--geometry bbox。判定：两类器件 bbox 之间的距离满足上述阈值。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.3 改写",
@@ -247,9 +280,11 @@
       "howToApply": "两层板上，电容中心到它服务的电源焊盘中心目标为 50–100 mil，最多 150 mil；与 IC 放在同一层并直接连线，中间不经过过孔。电容的地焊盘按 WL-RTE-007 就近接地。四层板可以放宽到 250 mil，但电容焊盘旁必须能打过孔。电源入口的储能电容放在入口连接器和芯片之间，距入口 ≤ 500 mil。官方 W002 和 I002 只检查有没有去耦电容，本规则检查够不够近。",
       "check": {
         "auto": true,
-        "method": "数据：parts.pins、powers、pcb.place、--geometry 焊盘。判定：找出一端接 IC 电源网络、另一端接 GND 的电容，计算它的电源焊盘到该 IC 同网络焊盘的最小中心距，两层板 ≤ 150 mil。电源脚很多的 IC 不要求一脚一个电容，只提示 150 mil 内没有电容的电源脚。"
+        "implemented": true,
+        "method": "数据：parts.pins、powers、pcb.place、--geometry 焊盘。判定：找出一端接 IC 电源网络、另一端接 GND 的电容，计算它的电源焊盘到该 IC 同网络焊盘的最小中心距，两层板 ≤ 150 mil。电源脚很多的 IC 不要求一脚一个电容，只提示 150 mil 内没有电容的电源脚。",
+        "limits": "不检查电源入口储能电容到入口的距离（≤ 500 mil），也不检查电容与 IC 之间是否经过过孔"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §5.1（两层板条款）、§5.2、§5.5 改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §5.1（两层板条款）、§5.2、§5.5 改写；WishBoard 作者经验印证（E5）",
       "baselineFinding": null
     },
     {
@@ -263,7 +298,8 @@
       "howToApply": "在顶层 netClasses 中定义线宽类（例如 POWER），在 nets 中把 VBUS、VBAT、BAT_N 等网络归入该类或直接写 width。nets 中的宽度对整个网络的每一段都生效，所以要取该网络所有分支都能做到的值；主干更宽的要求写在 meta.layout.powerPaths 中，由 WL-RTE-002 检查。",
       "check": {
         "auto": true,
-        "method": "数据：nets、netClasses、powers、meta.layout.powerPaths。判定：powers 中的每个电源网络和 powerPaths 中的每个网络在 nets 中都有 width 或 class，且对应宽度大于 pcb.rules.trackWidth。"
+        "implemented": true,
+        "method": "数据：nets、netClasses、powers、meta.layout.powerPaths、parts.pins。判定：powers 中的每个网络、powerPaths 中的每个网络，以及按网络名或电路推断的电池网络（名字含 BAT 的网络、保护 MOSFET 的公共漏极等），在 nets 中都有 width 或有效的 class，且对应宽度大于 pcb.rules.trackWidth。"
       },
       "source": "WishBoard 原创（基于官方 design.json 的 nets、netClasses 字段和 D002 检查）",
       "baselineFinding": "#3：design.json 没有 nets 和 netClasses，VBUS、VBAT、BAT_N 等网络只受全局 trackWidth = 8 mil 约束。"
@@ -279,7 +315,9 @@
       "howToApply": "主干器件按电流方向依次相邻摆放（例如 J1 → 输入电容 → 充电芯片 → 输出电容 → 电池接口）。主干从起点到终点的走线长度 ≤ 1.3 × 两端的曼哈顿距离。开关电源的输入回路（输入电容 → 开关管 → 续流器件）压在 150 mil 内，并且在同一层。",
       "check": {
         "auto": true,
-        "method": "数据：meta.layout.powerPaths（起点焊盘、终点焊盘、电流）、pcb.tracks、pcb.vias、--geometry 焊盘。判定：在同网络走线和过孔构成的图上，求起点到终点的最短路径长度，它与曼哈顿距离之比 ≤ 1.3。没有声明 powerPaths 时无法自动确定哪条是主干。"
+        "implemented": true,
+        "method": "数据：meta.layout.powerPaths（起点焊盘、终点焊盘、电流）、pcb.tracks、pcb.vias、--geometry 焊盘。判定：在同网络走线和过孔构成的图上，求起点到终点的最短路径长度，它与曼哈顿距离之比 ≤ 1.3。没有声明 powerPaths 时无法自动确定哪条是主干。",
+        "limits": "没有声明 meta.layout.powerPaths 时固定输出“无法判断”"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.4、§5.4、§5.5 改写；1.3 为 WishBoard 默认值",
       "baselineFinding": null
@@ -295,6 +333,7 @@
       "howToApply": "电池接口负极、双 MOSFET、P− 出口排成一线并紧挨着；保护 IC 放在 MOSFET 旁边，VCC 滤波电阻和电容靠近保护 IC 的 VCC、VSS 脚，过流检测电阻靠近 VM 脚。B− 和系统地是两个网络，铺铜时不能把 B− 并进系统地。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：parts.ic（识别保护 IC 和 MOSFET）、parts.pins、pcb.place、--geometry、pcb.tracks。判定：电池接口负极焊盘到 MOSFET 对应源极焊盘的走线长度 ≤ 300 mil（WishBoard 默认值）；保护 IC 与 MOSFET 的 bbox 间距 ≤ 250 mil；滤波电容到保护 IC VCC 脚的中心距 ≤ 150 mil。"
       },
       "source": "WishBoard 原创（依据锂电保护 IC 典型应用电路的通用布局做法）",
@@ -311,6 +350,7 @@
       "howToApply": "按“连接器 → 保护器件 → 其他电路”的顺序摆放，保护器件距连接器对应引脚 ≤ 200 mil，与连接器同层并放在线缆一侧。TVS 的地脚按 WL-RTE-007 就近接地。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：由 parts.ic 或 meta.layout 标注识别的保护器件、parts.pins、--geometry 焊盘、pcb.tracks。判定：保护器件焊盘到同网络连接器焊盘的中心距 ≤ 200 mil，并且沿走线看，它位于连接器和其他器件之间。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.4、§5.5 改写",
@@ -327,10 +367,28 @@
       "howToApply": "本 Skill 不覆盖高压设计。出现这类电路时，按适用的安全标准（例如 IEC 62368-1）确定间距，隔离两侧在物理上分开，必要时开槽，并交给人工评审。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "人工评审。可以先按网络名（如 AC_L、AC_N、HV）提示“需要人工评审”。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §3 改写；具体间距以安全标准为准",
       "baselineFinding": null
+    },
+    {
+      "id": "WL-PWR-007",
+      "title": "开关电源热回路",
+      "category": "power",
+      "priority": "P2",
+      "severity": "must",
+      "appliesWhen": "有 DC-DC 变换器（降压、升压、升降压），包括内置开关管的芯片和外置开关管的控制器",
+      "rationale": "开关瞬间电流在一个固定回路里切换，这个回路（降压电路是输入电容 → 开关管或芯片 VIN → 续流器件 → GND → 输入电容）的电流变化率最大。回路面积就是辐射天线，回路电感会在开关节点上产生尖峰和振铃。SW 节点的电压跳变剧烈，铜面积越大，向周围耦合的噪声越多。反馈节点阻抗高，靠近电感或 SW 节点会拾取噪声，输出电压随之抖动。",
+      "howToApply": "先放输入电容、开关芯片（或开关管）和续流器件，使热回路面积最小、全部在同一层，回路中间不经过过孔；输入电容的地和续流器件的地就近相连，再接到地平面。SW 节点的铜只要满足电流即可，不扩大成大片铜；电感紧靠 SW 引脚。反馈分压电阻靠近芯片 FB 脚，反馈线从输出电容处取样，远离电感和 SW 节点，不从电感下方经过。升压电路的热回路是开关管 → 续流二极管 → 输出电容 → GND，按同样的原则处理。具体尺寸以芯片手册的布局建议为准。",
+      "check": {
+        "auto": false,
+        "implemented": false,
+        "method": "对照芯片手册的布局建议，在截图或客户端中确认热回路面积、是否同层、SW 节点铜面积和反馈线的走向。lint 不自动判断：design.json 中无法可靠识别热回路由哪几个元件组成（哪颗是输入电容、哪个是续流器件），也无法从走线和铺铜算出回路面积。以后可以在 meta.layout 中声明热回路元件后再实现。"
+      },
+      "source": "行业通用：开关电源 PCB 布局的热回路原则（各 DC-DC 芯片手册的 Layout Guidelines）；references/placement.md 原有的一句正式立为规则",
+      "baselineFinding": "基线没有 DC-DC 变换器，本条不适用（auto = false，lint 只列出提醒）。"
     },
     {
       "id": "WL-THM-001",
@@ -343,7 +401,9 @@
       "howToApply": "先估算功耗：线性器件 P = (Vin − Vout) × I。例如 TP4056 在 5 V 输入、0.3 A 充电时，电池为 3.0 V 时约 0.6 W，4.2 V 时约 0.24 W。外露焊盘接芯片手册规定的网络（多数是 GND），焊盘内按手册打导热过孔连到底层地铜；焊盘周围不切断铺铜；热焊盘投影区不放其他器件。",
       "check": {
         "auto": true,
-        "method": "数据：--geometry 焊盘（位于封装中心、面积最大的焊盘视为外露焊盘）、parts.pins、pcb.vias。判定：外露焊盘接了网络；焊盘矩形内的同网络过孔数 ≥ 手册推荐值（未知时 ≥ 2）。铜面积要等铺铜后在客户端看。"
+        "implemented": true,
+        "method": "数据：--geometry 焊盘（位于封装中心、面积最大的焊盘视为外露焊盘）、parts.pins、pcb.vias。判定：外露焊盘接了网络；焊盘矩形内的同网络过孔数 ≥ 手册推荐值（未知时 ≥ 2）。铜面积要等铺铜后在客户端看。",
+        "limits": "铜面积要等铺铜后在客户端确认；手册推荐的过孔数要写进 meta.layout.thermalVias"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §6.5、pcb-design-rules.md §8.3 改写；功耗公式为通用电路知识",
       "baselineFinding": null
@@ -359,6 +419,7 @@
       "howToApply": "发热器件 bbox 到怕热器件 ≥ 200 mil（5 mm，easyeda-agent 经验值）。发热器件自己的陶瓷输入、输出电容不受这一限制（WL-PWR-001 优先）。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：meta.layout 中的 hot 和 sensitive 标注（或由型号、位号推断）、--geometry bbox。判定：两类器件 bbox 之间的距离 ≥ 200 mil。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §6.2–§6.3、§10 第 1 条改写",
@@ -375,6 +436,7 @@
       "howToApply": "定时电容、反馈电阻紧靠芯片对应的引脚，这类网络的走线总长 ≤ 500 mil（WishBoard 默认值，待校准）；不与开关节点或大电流走线长距离平行。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：meta.layout.sensitiveNets（或按网络名推断，如 FB、TMR、ADC）、pcb.tracks。判定：网络走线总长 ≤ 500 mil；与噪声网络平行且中心距小于 3 倍线宽的长度 ≤ 200 mil。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.1、pcb-design-rules.md §1.4（3W 间距）改写；长度阈值为 WishBoard 默认值",
@@ -382,18 +444,20 @@
     },
     {
       "id": "WL-SIG-002",
-      "title": "晶振紧靠芯片，周围只放负载电容",
+      "title": "晶振紧靠芯片，周围只放负载电容，打过孔包地",
       "category": "signal",
       "priority": "P2",
       "severity": "should",
       "appliesWhen": "有无源晶振或有源振荡器",
-      "rationale": "振荡回路长了会起振不良、频率偏移，还会向外辐射。",
-      "howToApply": "晶振中心到芯片振荡引脚 ≤ 300 mil，两颗负载电容紧挨晶振；晶振周围 200 mil 内只放晶振和负载电容，晶振下方不走其他信号，周围用地铜包围。",
+      "rationale": "振荡回路长了会起振不良、频率偏移，还会向外辐射。包地铜必须多点接地：只有一点接地、甚至悬空的包地铜本身会变成天线，反而把噪声辐射出去或耦合进来，所以要沿包地每隔 ≤ 200 mil 打一个 GND 过孔。",
+      "howToApply": "晶振中心到芯片振荡引脚 ≤ 300 mil，晶振到 MCU 引脚的走线尽量短（目标 ≤ 300 mil，WishBoard 默认值）；两颗负载电容紧挨晶振；晶振周围 200 mil 内只放晶振和负载电容。在晶振和负载电容周围用 GND 铜或 GND 走线围一圈，并且每隔 ≤ 200 mil 打一个 GND 过孔（写进 pcb.vias）。晶振下方的铜和走线按 WL-SIG-006 处理。",
       "check": {
         "auto": true,
-        "method": "数据：由位号 X、Y 或型号识别的晶振、parts.pins、--geometry、pcb.tracks。判定：晶振中心到相连芯片焊盘的距离 ≤ 300 mil；晶振 bbox 外扩 200 mil 内没有其他器件；晶振 bbox 投影内没有其他网络的走线。"
+        "implemented": true,
+        "method": "数据：由位号 X、Y 或型号识别的晶振、parts.pins、--geometry、pcb.tracks、pcb.vias。判定：晶振中心到相连芯片焊盘的距离 ≤ 300 mil；晶振每个信号焊盘到芯片焊盘的走线长度 ≤ 300 mil；晶振 bbox 外扩 200 mil 内除负载电容和所接芯片外没有其他器件；晶振 bbox 投影内没有其他网络的走线；晶振和负载电容外接矩形外扩 100 mil 的环带内，GND 过孔数 ≥ 外扩 50 mil 处的周长 / 200 mil（至少 2 个）。",
+        "limits": "包地铜是否连续、过孔是否沿包地均匀分布，要在客户端铺铜后确认"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §7.1、§10 第 6 条改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §7.1、§10 第 6 条改写；WishBoard 作者经验（E6）",
       "baselineFinding": null
     },
     {
@@ -404,10 +468,12 @@
       "severity": "should",
       "appliesWhen": "有 USB D+/D−、以太网等差分对（design.json 中 expect.pairs 声明的配对）",
       "rationale": "两条线的长度和间距不一致时，一部分差分信号会变成共模噪声，信号变差、辐射增加。",
-      "howToApply": "两条线同层、平行、间距一致、长度相近，尽量短，下方参考地连续，两线之间不放过孔或器件。两层板一般做不了阻抗控制，只能保持短而紧耦合。官方 I003、I006 只记录配对，差分走线要自己写进 pcb.tracks 或在客户端完成。",
+      "howToApply": "两条线同层、平行、间距一致、长度相近，尽量短，下方参考地连续，两线之间不放过孔或器件。两层板一般做不了阻抗控制，只能保持短而紧耦合。官方 I003、I006 只记录配对，差分走线要自己写进 pcb.tracks 或在客户端完成。常见的“0.1 mm 线宽加 0.1 mm 间距约等于 90 Ω”只适用于介质很薄（信号层到参考地层约 0.1 mm）的四层板；常见的 1.6 mm 两层板介质厚得多，同样的线宽和间距远达不到 90 Ω，不要照抄这个参数。",
       "check": {
         "auto": true,
-        "method": "数据：expect.pairs、pcb.tracks。判定：两条线在同一层；长度差 ≤ 较长者的 10%，平行段的间距变化 ≤ 20%（均为 WishBoard 默认值）。"
+        "implemented": true,
+        "method": "数据：expect.pairs、pcb.tracks。判定：两条线在同一层；长度差 ≤ 较长者的 10%，平行段的间距变化 ≤ 20%（均为 WishBoard 默认值）。",
+        "limits": "不计算阻抗；只检查 pcb.tracks 中已经写入的走线"
       },
       "source": "easyeda-agent pcb-design-rules.md §7.1–§7.2 改写；阈值为 WishBoard 默认值",
       "baselineFinding": null
@@ -423,10 +489,47 @@
       "howToApply": "第二层做完整地平面，高速线不跨平面分割；去耦距离可以放宽到 250 mil，但电容焊盘旁要能打过孔；阻抗线按板厂叠层计算；天线下方和周围按模组手册留净空。需要时交给人工评审。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "人工或客户端评审，本 Skill 不做自动检查。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §5.1、§7.5–§7.7 改写",
       "baselineFinding": null
+    },
+    {
+      "id": "WL-SIG-005",
+      "title": "模组天线净空",
+      "category": "signal",
+      "priority": "P0",
+      "severity": "must",
+      "appliesWhen": "使用带 PCB 天线或陶瓷天线的无线模组（例如 ESP32-C3-MINI、ESP32-S3-WROOM）。两层板同样适用，不只是四层板和高速设计的提醒",
+      "rationale": "板载天线靠周围的净空区辐射。天线下方或旁边有铜、走线、过孔或器件，天线会失谐、效率下降，通信距离明显变短；这种问题在原理图检查和 DRC 中都发现不了，只能在布局时避免。",
+      "howToApply": "布局时先放模组：天线一端伸出板边或与板边齐平，天线朝外。按模组手册给出的净空尺寸，在 meta.layout.keepouts 中声明 kind 为 antenna 的禁布区（ref 写模组位号，layers 写 all），区内所有层禁铜、禁走线、禁过孔，也不放器件。手册没有给出尺寸时，至少让整个天线区域落在板外或贴齐板边，并在报告中说明。构建后用 add-region.js 把禁布区画进客户端，避免铺铜进入。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：parts.ic（按型号识别 ESP32 MINI、WROOM、WROVER 等带天线的模组）、meta.layout.keepouts、pcb.tracks、pcb.vias、--geometry bbox、board。判定：每个带天线的模组都有 kind = antenna 的禁布区；禁布区到最近板边 ≤ 20 mil（伸出或贴齐板边）；区内任何层没有走线（按铜边计）和过孔，没有其他器件的 bbox；禁布层覆盖所有层。没有这类模组、也没有声明天线禁布区时为“不适用”。",
+        "limits": "净空尺寸是否符合模组手册、客户端铺铜是否避开禁布区，要人工确认；型号识别只覆盖常见的乐鑫模组命名，其他模组要在 meta.layout.keepouts 中声明"
+      },
+      "source": "行业通用：无线模组手册中的天线净空要求（例如乐鑫模组技术规格书中的 PCB 天线布局建议）；原 WL-SIG-004 中“天线按模组手册留净空”的提醒提升为两层板同样适用的规则",
+      "baselineFinding": "基线没有无线模组，本条不适用。"
+    },
+    {
+      "id": "WL-SIG-006",
+      "title": "晶振、电感下方的铜",
+      "category": "signal",
+      "priority": "P2",
+      "severity": "should",
+      "appliesWhen": "有无源晶振、有源振荡器或功率电感",
+      "rationale": "晶振的振荡节点阻抗高、幅度小，下方的铜会增加寄生电容、改变有效负载电容，并把其他信号耦合进来；从下方经过的信号线会直接干扰振荡。非屏蔽电感的磁场会在下方的铜里感应出涡流，增加损耗，并把开关噪声耦合进地。业内另有一种做法：在晶振下面的相邻层保留完整的地，作为屏蔽。WishBoard 的默认值（项目负责人决定）是晶振本体和焊盘正下方所有层都禁铺，以减小振荡节点的寄生电容和耦合；MCU、模组手册或参考设计明确要求晶振下方保留地时，让位于手册。禁铺区四周仍按 WL-SIG-002 用地铜包围、多打地过孔。屏蔽电感的磁场主要被屏蔽罩约束，下方保留地。",
+      "howToApply": "晶振和电感正下方任何层都不走信号线，这一条不打折扣（本器件焊盘的引出段除外）。WishBoard 默认值：晶振本体及焊盘正下方所有层禁铺；非屏蔽电感所有层禁铺；屏蔽电感保留地（在 meta.layout.classes.shielded 中列出位号）。禁铺区写进 meta.layout.keepouts（ref 写器件位号，layers 写 all，prohibit 含 COPPER），范围为器件外框向外扩 ≥ 20 mil（WishBoard 默认值），构建后可以用官方 add-region.js 画出。只有当 MCU、模组手册或参考设计明确要求晶振下方保留地时，才按手册执行：在该禁布区中写 keepGround: true 和 reason（依据），并在运行记录中写明依据和偏离默认值的原因。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：按位号识别的晶振（X、Y、XTAL、OSC）和电感（L）、--geometry bbox 与焊盘、pcb.tracks、pcb.vias、meta.layout.keepouts、meta.layout.classes.shielded。判定：器件 bbox 下方任何层都没有走线（按铜边计，本器件焊盘的引出段除外）和过孔；屏蔽电感或声明了 keepGround + reason 的器件，GND 走线和 GND 过孔不计入。晶振和非屏蔽电感在 meta.layout.keepouts 中有 ref 为该位号的禁铺区，覆盖外框外扩 20 mil、所有层、禁止 COPPER（或 FILL、PLANE）。",
+        "limits": "客户端铺铜是否真的避开禁铺区要人工确认；没有声明 classes.shielded 时电感一律按非屏蔽处理"
+      },
+      "source": "WishBoard 作者经验（E7）；“晶振下一层保留完整地”是另一种行业通用做法，见各 MCU 手册的晶振布局建议",
+      "baselineFinding": "基线没有晶振和电感，本条不适用。"
     },
     {
       "id": "WL-RTE-001",
@@ -439,7 +542,8 @@
       "howToApply": "IPC-2221 公式：I = k × ΔT^0.44 × A^0.725（I 单位为 A，ΔT 为允许温升 °C，A 为截面积 mil²；外层 k = 0.048，内层 k = 0.024）。1 oz 铜厚 35 µm ≈ 1.378 mil，线宽 = A / 1.378。WishBoard 默认按外层、1 oz、ΔT = 10 °C 计算：0.5 A → 4.6 mil，1 A → 11.8 mil，1.5 A → 20.7 mil，2 A → 30.8 mil，3 A → 53.8 mil；反过来，10 mil 约 0.89 A，20 mil 约 1.46 A，40 mil 约 2.42 A。电流取持续电流的最大值（充电电流、负载峰值）；保护器件动作前的短时过流不按这个公式算。结果写进 nets 和 netClasses（WL-PWR-002）。IPC-2152 是更新的标准，曲线不同，本 Skill 暂不采用。",
       "check": {
         "auto": true,
-        "method": "数据：meta.layout.powerPaths[].current_mA（缺省时用 meta.current_mA 作为所有电源网络的电流）、pcb.tracks。判定：声明了路径的，检查路径上的每段走线；没有声明的，检查整个网络。每段 width ≥ IPC-2221（I，ΔT = 10 °C，外层，1 oz）的计算值。"
+        "implemented": true,
+        "method": "数据：meta.layout.powerPaths[].current_mA（没有声明 powerPaths 时，用 meta.current_mA 作为所有电源网络和地网络的电流，证据中标明“按整板电流推断”）、pcb.tracks。判定：声明了路径的，检查路径上的每段走线；没有声明的，检查整个网络。每段 width ≥ IPC-2221（I，ΔT = 10 °C，外层，1 oz）的计算值。声明了 meta.layout.pours 的网络按“铺铜承载”处理，在证据中注明，铺铜的最窄处由 WL-RTE-013 检查。"
       },
       "source": "行业通用：IPC-2221 导体载流公式（外层 k = 0.048，1 oz 铜，温升 10 °C）。easyeda-agent pcb-design-rules.md §1.3、§6.3 的查表与该公式的结果一致，仅作对照",
       "baselineFinding": null
@@ -455,7 +559,8 @@
       "howToApply": "WishBoard 线宽分级（策略值，不是 IPC 推导的结果）：信号线 10 mil；电源干线 ≥ max(20 mil, WL-RTE-001 的计算值)。同一条干线全程同宽，只在进入比线窄的焊盘时局部收窄，收窄段不超过焊盘长度。只给芯片供电的小电流支路（例如保护 IC 的 VCC 滤波支路）不算干线。",
       "check": {
         "auto": true,
-        "method": "数据：meta.layout.powerPaths、pcb.tracks、pcb.vias、--geometry 焊盘。判定：沿声明的主干路径，每段 width ≥ 干线下限，且各段宽度相同（焊盘处收窄除外）。没有声明 powerPaths 时，对 powers 中的网络和电池网络统计用到的宽度种类，作为提示。"
+        "implemented": true,
+        "method": "数据：meta.layout.powerPaths、meta.layout.pours、pcb.tracks、pcb.vias、--geometry 焊盘。判定：沿声明的主干路径（同网络走线和过孔构成的图上的最短路径），每段 width ≥ 干线下限（地为 max(12, IPC-2221)），且各段宽度相同；比下限窄、一端落在更窄的焊盘内、长度不超过焊盘长边的收窄段除外。没有声明 powerPaths 时按整板电流推断（电流取 meta.current_mA，证据中标明；网络取 powers 中的 up 网络、名字含 BAT 的网络、保护 MOSFET 之间的网络）：某个网络最宽的一段都没有达到干线下限时判不通过，达到时把较窄的段列为提示；地网络只检查 ≥ 12 mil。声明了 meta.layout.pours 的网络按“铺铜承载”处理。"
       },
       "source": "WishBoard 原创（方阻按铜电阻率 1.72 × 10⁻⁸ Ω·m、铜厚 35 µm 计算）",
       "baselineFinding": "#3：VBUS 混用 10、12、16 mil（长度约 175、459、786 mil），BAT_N 用 12 和 16 mil，FET_D 为 12 mil，地走线用 12、16、20 mil；只有 VBAT 主干是 20 mil。"
@@ -471,6 +576,7 @@
       "howToApply": "任何走线的铜边到板边 ≥ 40 mil（1 mm）；与板边平行、长度 ≥ 300 mil 的线段 ≥ 80 mil（2 mm）。pcb.rules.edgeClearance（默认 12 mil，官方 D003）只是制造下限。走线需要绕行时从板内走，不沿着板边绕。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：pcb.tracks、board。判定：每个线段到四条板边的距离减去半个线宽；与板边夹角 < 10° 的线段按长度分级比较上述阈值。"
       },
       "source": "WishBoard 原创（由基线问题 #5 归纳；阈值为 WishBoard 默认值，待校准）；参考 easyeda-agent pcb-layout-conventions.md §8.5 的板边分层做法",
@@ -487,6 +593,7 @@
       "howToApply": "每条 pcb.tracks 折线的长度 ≤ 1.3 × 两端点的曼哈顿距离（WishBoard 默认值，待校准）。超出时先调整器件位置，而不是继续绕线。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：pcb.tracks。判定：逐条计算折线长度与两端点曼哈顿距离之比；两端点距离 < 150 mil 的短线不计。"
       },
       "source": "WishBoard 原创",
@@ -503,6 +610,7 @@
       "howToApply": "底层尽量整片铺 GND；底层信号线只做短跳线（≤ 300 mil，WishBoard 默认值），走向与顶层的主要走线垂直；大电流回路正下方保持地铜连续。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：pcb.tracks（layer = 2）。判定：底层每条非 GND 走线的长度 ≤ 300 mil。地铜是否连续要在客户端铺铜后看（见 WL-RTE-006）。"
       },
       "source": "easyeda-agent pcb-design-rules.md §4.3、pcb-layout-conventions.md §7.5 改写",
@@ -519,6 +627,7 @@
       "howToApply": "构建并改完板框后，用 eda.js pour 在顶层和底层铺 GND；删除孤岛；在顶层大片地铜和底层地之间均匀打缝合过孔（间距 5–10 mm，WishBoard 默认值）；手工焊接的焊盘用十字花连接。铺铜不在 design.json 里，重建后要重铺。官方 D006 只检查有没有铺铜。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "铺铜只存在于客户端工程中。在客户端截图或保存后的工程里检查孤岛、缝合过孔的间距，以及大电流回路下方是否有地铜。"
       },
       "source": "easyeda-agent pcb-design-rules.md §5、§8.4 改写",
@@ -526,18 +635,20 @@
     },
     {
       "id": "WL-RTE-007",
-      "title": "地焊盘就近接到地平面",
+      "title": "地焊盘就近接到地平面，每个地焊盘有自己的地过孔",
       "category": "routing",
       "priority": "P3",
       "severity": "should",
-      "appliesWhen": "去耦电容、IC、晶体管和连接器的 GND 焊盘",
-      "rationale": "地脚到地平面的这一段是回路的另一半，绕远了，去耦和回流都会变差。",
-      "howToApply": "每个贴片 GND 焊盘 100 mil 内要有 GND 过孔、接地的通孔焊盘或同层的大片地铜。导热焊盘的过孔按 WL-THM-001 处理。",
+      "appliesWhen": "去耦电容、IC、晶体管和连接器的 GND 焊盘；靠另一层铺铜供电的 IC 电源脚",
+      "rationale": "地脚到地平面的这一段是回路的另一半，绕远了，去耦和回流都会变差。不同器件的焊盘共用一个过孔时，两路电流挤在同一个过孔和同一段铜里，互相耦合；各自打过孔，接地阻抗更低。同一器件上相邻、同网络、并且已经用同层铜直接连在一起的引脚（例如 FS8205A 的 2、3 脚）本来就是一个节点，算一组，共用这一组自己的过孔即可。过孔离同网络焊盘太近的风险是焊接时焊锡顺着过孔被吸走（焊点少锡、虚焊），不是短路，所以这个距离不用电气间距，而是单独设参数 sameNetViaToPad_mil。",
+      "howToApply": "每个贴片 GND 焊盘 100 mil 内要有 GND 过孔、接地的通孔焊盘或同层的大片地铜，并且要有自己的地过孔，不和其他焊盘共用一个。同一器件上相邻、同网络、并且用同层铜直接相连的引脚算一组，共用这一组自己的过孔，但不能再和其他器件的焊盘共用。IC 电源脚如果靠另一层的铺铜供电，也要在脚旁就近打过孔。大电流脚按 WL-RTE-008 打多个过孔。限定条件：过孔不能打在焊盘上（盘中孔需要特殊工艺）；过孔边缘到同网络焊盘边缘 ≥ sameNetViaToPad_mil，默认 6 mil（依据：阻焊开窗单边约 2 mil 加阻焊桥约 4 mil；WishBoard 默认值，待按嘉立创工艺核实），可以在 meta.layout.sameNetViaToPad_mil 中修改。不同网络的过孔和焊盘按官方间距 pcb.rules.clearance，由官方 DRC 检查。导热焊盘的过孔按 WL-THM-001 处理。",
       "check": {
         "auto": true,
-        "method": "数据：parts.pins、--geometry 焊盘、pcb.vias。判定：每个 GND 贴片焊盘的中心到最近的 GND 过孔或 GND 通孔焊盘的中心 ≤ 100 mil。同层铺铜是否覆盖要在客户端确认。"
+        "implemented": true,
+        "method": "数据：parts.pins、--geometry 焊盘、pcb.tracks、pcb.vias、meta.layout.pours、meta.layout.sameNetViaToPad_mil、meta.layout.throughHole。判定：(1) 每个 GND 贴片焊盘的中心 100 mil 内有 GND 过孔或 GND 通孔焊盘；(2) 先分组：同一器件上相邻（中心距不超过该器件最小引脚间距的 1.5 倍，中心连线不穿过该器件的其他焊盘）、同网络、并且用同层铜直接相连（在两者共有的一层上沿同网络走线相连，不经过过孔和其他焊盘，路径长度不超过 200 mil，即两个脚到汇合处都在 100 mil 的就近范围内，按 references/routing.md 第 8.5 节各自引出再汇合也算，WishBoard 默认值）的焊盘算一组；再用二分匹配给每组（单个焊盘自成一组）分配 100 mil 内的过孔，分不到自己的过孔、只能和其他组共用的列为违反；(3) 没有过孔压在焊盘上（外露焊盘内的同网络导热过孔除外），过孔边缘到同网络焊盘边缘 ≥ sameNetViaToPad_mil（默认 6 mil）；(4) 在 meta.layout.pours 中只铺在另一层的网络，其 IC 电源脚 100 mil 内有同网络过孔。同层铺铜是否覆盖地焊盘要在客户端确认。",
+        "limits": "官方 --geometry 对库器件不输出钻孔，连接器外壳等通孔 GND 焊盘会被当作贴片焊盘检查（证据中会注明，可在 meta.layout.throughHole 中声明）；sameNetViaToPad_mil 的默认值 6 mil 待按嘉立创工艺核实；不同网络焊盘与过孔的间距由官方 DRC 检查"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §5.1 改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §5.1 改写；WishBoard 作者经验（E1）",
       "baselineFinding": null
     },
     {
@@ -551,6 +662,7 @@
       "howToApply": "每个换层点至少 2 个过孔并联。电流更大时，按 IPC-2221 把孔壁当作导体估算单孔的承载能力（截面积 ≈ π × 钻孔直径 × 孔铜厚度，孔铜厚度以板厂工艺参数为准）。过孔尺寸本身由官方 D008、D009、D010 检查。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：meta.layout.powerPaths 的电流、pcb.vias。判定：同一网络中相距 < 100 mil 的过孔算一组换层点，每组过孔数 ≥ 2。"
       },
       "source": "行业通用：IPC-2221 截面积法；easyeda-agent pcb-design-rules.md §2.3、§8.3 改写",
@@ -567,10 +679,83 @@
       "howToApply": "进入焊盘的线宽 ≤ 焊盘窄边；从焊盘端面中心引出；0603 及以下的两端器件，两端的线宽和铺铜方式尽量对称；不从细间距引脚之间穿线。",
       "check": {
         "auto": true,
-        "method": "数据：pcb.tracks 的端点、--geometry 焊盘。判定：端点落在焊盘内的走线 width ≤ 焊盘窄边。两端是否对称要结合铺铜在客户端确认。"
+        "implemented": true,
+        "method": "数据：pcb.tracks 的端点、--geometry 焊盘。判定：端点落在焊盘内的走线 width ≤ 焊盘窄边。两端是否对称要结合铺铜在客户端确认。",
+        "limits": "不检查两端对称、从端面中心引出、细间距引脚间穿线"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.2.1、§8.8 改写",
       "baselineFinding": null
+    },
+    {
+      "id": "WL-RTE-010",
+      "title": "走线拐角用 45° 倒角",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "pcb.tracks 中写入的所有走线",
+      "rationale": "对低速板来说，90° 拐角在电气上没有实质影响：拐角处多出的一小块铜带来的寄生电容和阻抗变化，在信号边沿远慢于走线延时的电路中可以忽略。常说的“拐角处会残留蚀刻液、形成腐蚀坑”针对的是小于 90° 的锐角，不是直角；官方 D012 检查的也是夹角小于 minAngle（默认 45°）的锐角，所以 90° 拐角是合法的。本规则要求 45° 倒角，理由是版面习惯：规范的 45° 走线是行业通行做法，走线略短，线间距更容易保持一致，评审一眼就能看出布线是否规范。因此它只是 P7 的 should。",
+      "howToApply": "手写 pcb.tracks 时，在需要转 90° 的位置插入一段 45° 斜线，用两次 135° 的转弯代替一次 90° 的转弯；斜段长度一般取线宽的 1–3 倍，绕开障碍时可以更长。不要写出小于 90° 的锐角。拐点落在同网络焊盘铜内的短引出段，拐角被焊盘覆盖，可以不倒角。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：pcb.tracks、--geometry 焊盘。判定：同网络、同层、端点重合、并且恰好两条线段相接的点是拐点（三条及以上线段相接的 T 形分叉不算，夹角 ≥ 179° 的直线连接不算）；拐点处夹角 ≤ 91° 记为违反，90° 直角和更小的锐角分开列出。豁免条件：拐点落在同层、同网络焊盘的矩形内（这一小段被焊盘铜覆盖，拐角看不出来）。证据中另外给出水平或竖直的正交线段数量，作为参考。",
+        "limits": "没有 --geometry 时无法判断焊盘豁免，所有直角拐点都计入；同一条折线内部的拐点和不同折线首尾相接的拐点同样计入"
+      },
+      "source": "行业通用版面习惯；官方 eprj3 Skill 的 pcb.rules.minAngle 默认 45°（D012 只检查锐角）。WishBoard 默认值",
+      "baselineFinding": "基线 126 段走线全部是水平或竖直的（坐标严格相等的 120 段，另 6 段有 ≤ 0.005 mil 的坐标误差），有 28 个 90° 直角拐点（另有 1 个落在 VSYS 焊盘内，豁免），不通过。"
+    },
+    {
+      "id": "WL-RTE-011",
+      "title": "电流采样电阻 Kelvin 接法",
+      "category": "routing",
+      "priority": "P3",
+      "severity": "advisory",
+      "appliesWhen": "有电流检测电阻（用于电流采样的低阻值电阻，阻值通常在 1 Ω 以下）",
+      "rationale": "采样电阻的阻值很小，大电流走线和焊点本身的电阻就可能与它相当。采样线如果和大电流走线共用一段铜，这一段的压降会叠加到采样电压上，测得的电流偏大，而且随温度和焊接质量变化。采样线从焊盘内侧单独引出（四线法，Kelvin 接法），测到的才是电阻本身两端的电压。",
+      "howToApply": "大电流从两个焊盘的外侧进出；两条采样线分别从两个焊盘的内侧（靠电阻本体的一侧）单独引出，不和大电流走线共用任何一段。两条采样线平行、靠近，一起走到采样芯片或运放，需要时在芯片一端加 RC 滤波。四端子采样电阻按手册的焊盘分配连接。",
+      "check": {
+        "auto": false,
+        "implemented": false,
+        "method": "在截图或客户端中确认采样线的引出位置。lint 不自动判断：design.json 中无法可靠区分采样电阻和普通电阻，也无法判断走线从焊盘的哪一侧引出、是否和大电流走线共用一段铜。"
+      },
+      "source": "行业通用：电流采样电阻的四线（Kelvin）连接",
+      "baselineFinding": "基线没有电流采样电阻，本条不适用（auto = false，lint 只列出提醒）。"
+    },
+    {
+      "id": "WL-RTE-012",
+      "title": "空白区地缝合过孔",
+      "category": "routing",
+      "priority": "P3",
+      "severity": "should",
+      "appliesWhen": "两层板，两面都铺 GND；在布线全部完成之后执行",
+      "rationale": "两面的地铜只靠少数过孔相连时，回流电流要绕远，大片地铜的边缘和孤岛还会像天线一样辐射。在空白处按固定间距打地过孔，把两面的地铜缝成一个整体，回流路径更短，铺铜孤岛也更少。",
+      "howToApply": "布线完成后，把板面按 200 mil（约 5 mm，WishBoard 默认值，可以在 meta.layout.stitching.pitch_mil 中修改）划成网格，在两层都没有走线、焊盘和器件的格子里打 GND 过孔。过孔以 net 为 GND 写进 pcb.vias，这样重建后不会丢失。限定条件：只在两层都会铺 GND 的区域打；天线净空区（WL-SIG-005）和安装孔禁布区内不打；不能让过孔把信号线的通道堵死，要给以后改线留出空间。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：board、pcb.tracks、pcb.vias、--geometry 焊盘与 bbox、meta.layout.keepouts、meta.layout.pours、meta.layout.stitching.pitch_mil、安装孔。判定：网格在板内居中（板子尺寸不是间距整数倍时余量平分到两侧），只看完整落在板内的格子；两层都没有走线铜、焊盘、器件 bbox 和非 GND 过孔，也不在禁布区、非 GND 铺铜和安装孔禁布圆内的格子是空白格；每个空白格内至少有一个 GND 过孔。只适用于两层板。",
+        "limits": "不检查过孔是否堵死信号通道；不知道客户端实际的铺铜范围，按“两面都铺 GND”处理"
+      },
+      "source": "WishBoard 作者经验（E2）；间距 200 mil 为 WishBoard 默认值",
+      "baselineFinding": "按 200 mil 网格（板内居中）划分，完整落在板内的 45 个格子中有 5 个空白格，都在右侧 X 1650–1850 一列，里面没有 GND 过孔，不通过。"
+    },
+    {
+      "id": "WL-RTE-013",
+      "title": "大电流电源用铺铜代替走线",
+      "category": "routing",
+      "priority": "P2",
+      "severity": "should",
+      "appliesWhen": "电源网络持续电流 ≥ 1 A 时为 should；电流更小时降为 advisory（lint 按实际电流报告 severity），用走线即可",
+      "rationale": "大电流用走线承载时线宽要很宽（IPC-2221，外层、1 oz、温升 10 °C：2 A 约 31 mil，3 A 约 54 mil），小板上很难全程保持。用宽大的多边形铺铜承载，截面积更大，压降和温升更小，也更容易绕开器件。",
+      "howToApply": "构建后用官方 eda.js pour --net <电源网络> 铺矩形铜（目前只支持矩形区域）。重建会丢失铺铜，所以把参数记进 design.json 的 meta.layout.pours[]（格式见 references/eprj3-mapping.md 第 4 节），以后重放（任务 03 实现）。限定条件：两层板上电源铺铜放在顶层，不能切断底层的地；铺铜避让其他网络后，最窄处也要满足 IPC-2221 计算的宽度（WL-RTE-001），把最窄处记在 neck_mil 中。声明了铺铜的网络，在 WL-RTE-001 和 WL-RTE-002 中按“铺铜承载”处理。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：meta.layout.powerPaths[].current_mA（缺省时用 meta.current_mA）、meta.layout.pours、board.layers。判定：持续电流 ≥ 1 A 的非地网络在 meta.layout.pours 中有铺铜；两层板上电源铺铜不含底层；最窄处（neck_mil，没有声明时取矩形短边）≥ IPC-2221 线宽。没有 ≥ 1 A 的网络、也没有声明铺铜时为“不适用”。",
+        "limits": "实际铺铜形状和避让后的最窄处只能在客户端确认；没有声明 neck_mil 时按矩形短边估计，偏乐观"
+      },
+      "source": "WishBoard 作者经验（E4）；线宽按 IPC-2221",
+      "baselineFinding": "基线电流 300 mA，没有声明铺铜，本条不适用。"
     },
     {
       "id": "WL-DFM-001",
@@ -583,7 +768,9 @@
       "howToApply": "器件外框（--geometry 的 bbox，官方 D013 也用它近似本体）之间的间隙 ≥ 12 mil（0.3 mm），0402 以下的密集阵列可以降到 8 mil；0603 及以下的小件离连接器、开关、大 IC ≥ 20 mil（0.5 mm）。官方 D013 只查重叠，本规则查间隙够不够。",
       "check": {
         "auto": true,
-        "method": "数据：pcb.place、--geometry bbox。判定：旋转后两两计算 bbox 边距；小件和大件用位号前缀（J、SW、U）和 bbox 尺寸近似区分。"
+        "implemented": true,
+        "method": "数据：pcb.place、--geometry bbox。判定：旋转后两两计算 bbox 边距；小件和大件用位号前缀（J、SW、U）和 bbox 尺寸近似区分。",
+        "limits": "bbox 可能包含丝印框，比真实本体略大；不处理 0402 以下密集阵列可以降到 8 mil 的例外"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.1–§8.2 改写",
       "baselineFinding": null
@@ -599,7 +786,9 @@
       "howToApply": "每个功能块内同类件只用一个方向（全横或全竖）；全板只用 0° 和 90°，180° 和 270° 只在需要统一极性方向时使用。为了贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先）。",
       "check": {
         "auto": true,
-        "method": "数据：pcb.place 的角度、blocks[]。判定：每块内电阻、电容、电感的主方向占比为 100%（列出例外）；全板角度为 180° 或 270° 的电阻、电容、电感数量为 0。"
+        "implemented": true,
+        "method": "数据：pcb.place 的角度、blocks[]。判定：每块内电阻、电容、电感的主方向占比为 100%（列出例外）；全板角度为 180° 或 270° 的电阻、电容、电感数量为 0。",
+        "limits": "为贴近引脚而转向的去耦电容（WL-PWR-001 优先）不自动豁免，需要人工确认"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.3、§9.3 改写",
       "baselineFinding": "#6：20 颗电阻电容中横放 9 颗、竖放 11 颗，各功能块内主方向的占比只有 50%–80%；其中 14 颗用了 180° 或 270°。"
@@ -615,7 +804,8 @@
       "howToApply": "二极管和 LED 的阴极、有极性电容的正极、IC 的 1 脚在全板朝同一方向（至少在同一功能块内一致），通常朝上或朝左。",
       "check": {
         "auto": true,
-        "method": "数据：parts.polarity（二极管）、1 号焊盘、pcb.place、--geometry 焊盘。判定：阴极焊盘或 1 号焊盘相对器件中心的方向（+X、−X、+Y、−Y）在同类器件中只有一种。"
+        "implemented": true,
+        "method": "数据：parts.polarity 或按位号识别的二极管、LED、极性电容，IC 和晶体管的 1 号焊盘，pcb.place、--geometry 焊盘。判定：阴极焊盘（或正极、1 号焊盘）相对焊盘包络中心的主方向（+X、−X、+Y、−Y）在同类器件中只有一种。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.4 改写",
       "baselineFinding": "#6（同类问题延伸到极性器件）：D1、D2 的阴极朝 +X，D3 朝 +Y；IC 和晶体管的 1 脚有 −Y（U1）、+Y（U2、Q2）、−X（U3、Q1）三种朝向。"
@@ -631,6 +821,7 @@
       "howToApply": "器件原点放在 5 mil 网格上（摆放时以 25 mil 网格为目标）。公制间距器件（如 2.0 mm 间距的 JST 座）可以不在网格上，但至少要有一个焊盘与相连器件的焊盘在 X 或 Y 方向对齐。同类成排器件同轴、等距。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：pcb.place、--geometry 焊盘、parts.pins。判定：x、y 是否为 5 的整数倍；不是时，检查是否有焊盘与同网络焊盘的 x 或 y 相差 ≤ 0.5 mil。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §9.1–§9.2 改写",
@@ -647,6 +838,7 @@
       "howToApply": "每个电源轨和 GND 至少一个可探测的测试点（焊盘 ≥ 40 mil，测试点之间中心距 ≥ 100 mil），放在同一面、远离高器件，旁边用丝印标出网络名。通孔焊盘或连接器焊盘可以兼作测试点，但要在丝印上标出来。",
       "check": {
         "auto": true,
+        "implemented": true,
         "method": "数据：parts（位号 TP 或单焊盘器件）、parts.pins。判定：powers 中的每个网络至少有一个测试点，或有一个在 meta.layout 中登记过的可探测焊盘。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.7 改写",
@@ -663,6 +855,7 @@
       "howToApply": "电池和电源接口的每个脚旁标 + 和 −（或 VBAT、GND）。标记放在连接器本体外侧、对准对应的焊盘，装上连接器后还能看见。二极管的阴极标记和 IC 的 1 脚标记多数由封装自带，要核对没有被删掉或盖住。文字用 add-pcb-text.js 放在丝印层（WL-SILK-007）。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "丝印在构建后由客户端添加，design.json 中没有。人工对照客户端截图核对。以后如果把丝印计划写进 meta.layout.silk，可以检查条目是否齐全（尚未实现）。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §9.4.1、pcb-design-rules.md §11.2 改写",
@@ -679,6 +872,7 @@
       "howToApply": "开关两端标 ON 和 OFF（或 ON 加箭头），哪一端接通要按开关规格书和原理图确认；按键标功能（RST、BOOT、MODE）；指示灯标含义（例如 CHG、FULL、PWR）。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "同 WL-SILK-001：人工对照截图；以后可以检查 meta.layout.silk。"
       },
       "source": "WishBoard 原创（由基线问题 #2 归纳）；参考 easyeda-agent pcb-design-rules.md §11.2 中“每个引脚标功能”的思路",
@@ -695,6 +889,7 @@
       "howToApply": "连接器旁标名称和电压，例如“5V IN”“BAT 3.7V”；排针逐脚标功能；文字放在板内一侧，不放在连接器本体的投影内。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "同 WL-SILK-001。"
       },
       "source": "easyeda-agent pcb-design-rules.md §11.2 改写",
@@ -711,6 +906,7 @@
       "howToApply": "在空白处标“板名 + 版本”（例如 WishBoard-555 V1.0），旁边加日期（例如 2026-12）；字高 ≥ 1 mm；每次改版同步更新。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "同 WL-SILK-001。以后可以检查 meta.layout.silk 中是否有带版本号的条目，并与 design.json 的 name 对应。"
       },
       "source": "WishBoard 原创（行业通用做法）",
@@ -727,6 +923,7 @@
       "howToApply": "位号只用 0°（从左往右读）或 90°（从下往上读）；放在器件外框外侧，紧挨本体；同类器件的位号放在同一相对位置。不压焊盘由官方 D011 检查，本规则补充可读性和归属。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "位号位置由客户端决定（基线是在构建后用脚本调整的），design.json 中没有。人工对照截图，或解析客户端保存的工程。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §9.4 改写",
@@ -743,6 +940,7 @@
       "howToApply": "字高 ≥ 1.0 mm（40 mil），笔画宽 ≥ 0.15 mm（6 mil）。这是 easyeda-agent 记录的嘉立创丝印工艺值，下单前以板厂当前的工艺说明为准。add-pcb-text.js 的 --size 是字号（默认 60），按 PCB 数据单位推测为 mil，尚未验证；脚本没有笔画宽度参数。添加后在客户端核对实际字高和笔画宽度。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "在客户端检查文字属性，或解析客户端保存后的工程。"
       },
       "source": "easyeda-agent pcb-design-rules.md §11.1 改写",
@@ -759,6 +957,7 @@
       "howToApply": "顶层丝印用 --layer 3；底层丝印用 --layer 4（脚本对底层文字默认镜像，确认 --mirror 为 1，从板底看是正的）。添加后在客户端截图中核对文字所在的层。",
       "check": {
         "auto": false,
+        "implemented": false,
         "method": "检查添加文字时使用的命令参数，或在客户端核对文字所在的层。"
       },
       "source": "WishBoard 原创（依据官方 add-pcb-text.js 的参数说明）",

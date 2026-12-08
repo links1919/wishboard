@@ -18,7 +18,7 @@ description: WishBoard 的 PCB 布局质量子 Skill。用官方 easyeda-eprj3 S
 |---|---|---|
 | 目标 | 画对：工程能生成，连通、间距、钻孔等满足制造下限 | 画好：结构能装、电源回路合理、能生产、能看懂 |
 | 写入 | design.json → .eprj3 工程；客户端脚本 | 不写任何新格式，全部通过官方字段和脚本落地 |
-| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则；不重复官方检查，只在需要时引用 |
+| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（54 条），其中 41 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
 
 规则到官方字段和脚本的对应关系见 [references/eprj3-mapping.md](references/eprj3-mapping.md)。
 
@@ -35,14 +35,14 @@ priority 决定冲突时谁让步；severity 决定违反后能不能交付。
 
 | 级别 | 管什么 | 小板上的例子 |
 |---|---|---|
-| P0 | 机械与装配 | Type-C 贴边、插口朝外；四角留安装孔；连接器固定脚旁不穿线 |
+| P0 | 机械与装配 | Type-C 贴边、插口朝外；四角留安装孔；连接器固定脚旁不穿线；无线模组天线净空 |
 | P1 | 电气安全 | 接口 TVS 紧贴连接器；有市电时的隔离（本 Skill 只提醒） |
-| P2 | 大电流回路与关键去耦 | 锂电保护回路（DW01A + FS8205A）紧凑；充电芯片输入电容贴近引脚；按电流定线宽 |
+| P2 | 大电流回路与关键去耦 | 锂电保护回路（DW01A + FS8205A）紧凑；开关电源热回路小；充电芯片输入电容贴近引脚；按电流定线宽 |
 | P3 | 回流路径与敏感信号 | 底层以地为主；地焊盘就近打孔；555 定时节点短 |
 | P4 | 热 | 充电芯片的导热焊盘打过孔；热源远离电池和电解电容 |
 | P5 | 功能分区与信号流 | 按 blocks[] 分区，按“输入 → 充电 → 电池 → 负载”排布 |
 | P6 | 可制造与可使用 | 器件间距、离板边距离、极性和操作丝印、板名版本 |
-| P7 | 整齐 | 无源件朝向统一、网格对齐、位号朝向 |
+| P7 | 整齐 | 无源件朝向统一、网格对齐、位号朝向、走线 45° 倒角 |
 
 几条具体约定：
 
@@ -54,7 +54,8 @@ priority 决定冲突时谁让步；severity 决定违反后能不能交付。
 
 ## 4. 布局工作流
 
-每一步都列出主要对应的规则。`<project>` 指工程目录，脚本都在官方 Skill 的 `scripts/` 下。
+每一步都列出主要对应的规则。`<project>` 指工程目录；`scripts/` 下的脚本属于官方 Skill，
+`bin/wish.js` 属于 WishBoard 仓库（在仓库根目录运行，只读输入文件，不需要客户端）。
 
 **第 1 步：读器件几何。**
 ```bash
@@ -65,31 +66,47 @@ node scripts/build.js --design design.json --dir <project> --geometry
 
 **第 2 步：定板框、安装孔和连接器（P0）。**
 - 尺寸先按毫米取整，再换算成 mil 写入 `board`（WL-OUT-002）。
-- 按紧固件规格在四角放安装孔，并留出禁布圆（WL-MECH-002、WL-MECH-003）。
-- 对外连接器和开关贴边、插口朝外，前方留出插拔走廊；在 `meta.layout.connectors` 写明朝向（WL-MECH-001、WL-MECH-005、WL-MECH-006）。
+- 按紧固件规格在四角放安装孔，并留出禁布圆；在 `meta.layout.mounting.type` 中写明接地孔或绝缘孔，接地孔打一圈 GND 过孔（WL-MECH-002、WL-MECH-003、WL-MECH-007）。
+- 对外连接器、开关和按键贴边、插口朝外，前方留出插拔走廊；在 `meta.layout.connectors` 写明朝向（WL-MECH-001、WL-MECH-005、WL-MECH-006）。
 - 标出连接器固定脚周围和本体下方的不走线区（WL-MECH-004）。
+- 有带天线的无线模组时，模组和天线净空区也在这一步定下来，写进 `meta.layout.keepouts`（WL-SIG-005）。
 
 **第 3 步：功能分区（P5）。**
 按 `blocks[]` 给每个功能块划区域，按功率流、信号流排顺序，块之间不重叠（WL-PART-001、WL-PART-002）。
 
 **第 4 步：电源与去耦（P2）。**
-去耦电容贴近电源脚（WL-PWR-001）；主干器件顺着电流方向排（WL-PWR-003）；电池保护回路紧凑（WL-PWR-004）；保护器件紧贴接口（WL-PWR-005）。
+去耦电容贴近电源脚（WL-PWR-001）；主干器件顺着电流方向排（WL-PWR-003）；电池保护回路紧凑（WL-PWR-004）；保护器件紧贴接口（WL-PWR-005）；
+开关电源热回路面积最小、同层（WL-PWR-007）。
 
 **第 5 步：摆其余器件（P3–P7）。**
-- 支撑器件贴近芯片（WL-PART-003）；高阻节点短（WL-SIG-001）；晶振（WL-SIG-002）；噪声源与敏感电路分开（WL-PART-004）。
+- 支撑器件贴近芯片（WL-PART-003）；高阻节点短（WL-SIG-001）；晶振贴近芯片并打过孔包地（WL-SIG-002）；
+  晶振、电感下方的禁铺区写进 `meta.layout.keepouts`（WL-SIG-006）；噪声源与敏感电路分开（WL-PART-004）。
+- 每个 IC 四周留出所有焊盘同时引出的通道（references/routing.md 第 8.1 节）。
 - 导热焊盘与过孔、热源间距（WL-THM-001、WL-THM-002）。
 - 器件间距、离板边距离、朝向、网格（WL-DFM-001～004、WL-OUT-003）。
 
 **第 6 步：按电流定线宽并布线。**
-- 列出每条电源路径的电流，按 IPC-2221 算最小线宽（WL-RTE-001），再按 WishBoard 分级定干线宽度（WL-RTE-002），写入 `nets` 和 `netClasses`（WL-PWR-002）。
-- 布线顺序：电源主干和地 → 敏感信号与差分对 → 其他信号。
-- 检查走线离板边距离、绕行、底层用法、地过孔、换层过孔、焊盘出线、差分对（WL-RTE-003～009、WL-SIG-003）。
+- **必做：在 `meta.layout.powerPaths` 中声明每条电源主干的起止焊盘和持续电流**（格式见 references/eprj3-mapping.md 第 4 节）。
+  没有声明时，lint 和线宽工具只能按整板电流（`meta.current_mA`）保守推断，结论里会标明“按整板电流推断”，
+  小电流支路也会被当成干线，WL-PWR-003 也无法判断。然后用工具算线宽并生成 `nets` 和 `netClasses`：
+  ```bash
+  node bin/wish.js trace-width --current 0.31                                  # 单次计算
+  node bin/wish.js trace-width --design design.json --out design.widths.json   # 写到新文件，不改输入
+  ```
+  线宽按 IPC-2221 算出最小值（WL-RTE-001），再按 WishBoard 分级定干线宽度（WL-RTE-002），写入 `nets` 和 `netClasses`（WL-PWR-002）。
+  默认不覆盖已有声明（`--force` 才覆盖）；输出中列出的窄线段，写入后官方 DRC 会报 D002，要先加宽。
+- 按 references/routing.md 第 8 节画线：先检查每个焊盘都有出口，再把电源主干和关键网络写进 `pcb.tracks`，然后处理其余网络。
+  推荐全部显式写 `pcb.tracks`；客户端自动布线会不会保留已有走线还没有验证。
+- 地焊盘各自打地过孔，同一器件上相邻、同层直连的同网络引脚可以共用一组过孔；过孔边缘离同网络焊盘 ≥ 6 mil（WL-RTE-007）；拐角用 45°（WL-RTE-010）；采样电阻用 Kelvin 接法（WL-RTE-011）；
+  布完在空白处补地缝合过孔，写进 `pcb.vias`（WL-RTE-012）。
+- 检查走线离板边距离、绕行、底层用法、换层过孔、焊盘出线、差分对（WL-RTE-003～005、008、009，WL-SIG-003）。
 
 **第 7 步：铺铜（构建后，在客户端）。**
 ```bash
 node scripts/eda.js pour --dir <project> --net GND --outline x1,y1,x2,y2 --layers 1,2
 ```
-需要修改板框（例如圆角，WL-OUT-001）时，在铺铜之前改。铺完检查孤岛和缝合过孔（WL-RTE-006）。
+需要修改板框（例如圆角，WL-OUT-001）时，在铺铜之前改。铺完检查孤岛（WL-RTE-006）。
+持续电流 ≥ 1 A 的电源网络在顶层用铺铜承载（WL-RTE-013）。每次铺铜的参数都记进 `meta.layout.pours`，重建后按记录重铺。
 
 **第 8 步：丝印和标识（构建后，在客户端）。**
 ```bash
@@ -100,20 +117,26 @@ node scripts/add-pcb-text.js --dir <project> --pcb PCB1 --value "WishBoard-555 V
 
 **第 9 步：自检两轮。** 按第 5 节的清单进行。
 
-**第 10 步：交给官方检查。**
+**第 10 步：lint 自检，再交给官方检查。**
 ```bash
+node bin/wish.js lint-pcb --design design.json --geometry geometry.json            # 终端报告
+node bin/wish.js lint-pcb --design design.json --geometry geometry.json --format md --out lint-report.md
 node scripts/drc.js --dir <project>
 node scripts/netcheck.js --dir <project> --design design.json
 ```
-最后以客户端 DRC 的结果为准。官方检查报错时先修错误；改了任何东西都要回到第 9 步，重新自检两轮。
+`geometry.json` 是填好 `pcb.place` 后第 1 步命令的输出。lint 的退出码：0 表示没有 must 级别的不通过（`--fail-on` 可调），
+1 表示有，2 表示输入错误。先处理 P0–P2 的不通过项；“无法判断”多半是缺少 `meta.layout` 声明，补上再跑。
+“人工检查”的 13 条要按第 5 节的清单逐条看。
+最后以客户端 DRC 的结果为准。官方检查或 lint 报错时先修错误；改了任何东西都要回到第 9 步，重新自检两轮。
 
 > **重建会丢东西。** 第 7、8 步和板框修改都不在 design.json 里，`build.js --force` 重建后会全部丢失。
-> 把这些步骤的参数写进 `meta.layout` 或保存成脚本，每次重建后按原样重做。
+> 把这些步骤的参数写进 `meta.layout`（铺铜 `pours`、禁布区 `keepouts`、丝印 `silk`）或保存成脚本，每次重建后按原样重做。
+> 地缝合过孔和安装孔过孔环直接写进 `pcb.vias`，不会丢。
 
 ## 5. 自检清单（两轮）
 
-**第 1 轮：整板检查。** 用最新的 `--geometry` 输出和 design.json 逐项测量，再看整板截图
-（`node scripts/eda.js screenshot --dir <project> --out <dir> --doc pcb`）。
+**第 1 轮：整板检查。** 先用最新的 `--geometry` 输出跑一遍 `wish lint-pcb`，再按清单逐项核对它给不出结论的项目
+（“无法判断”和“人工检查”），并看整板截图（`node scripts/eda.js screenshot --dir <project> --out <dir> --doc pcb`）。
 发现问题就改；改了以后本轮不算数，从第 1 轮重新开始。
 
 **第 2 轮：复核。** 只有第 1 轮没有任何修改时才进入。重新构建或重新加载工程，重新导出几何数据和截图，
@@ -123,9 +146,10 @@ node scripts/netcheck.js --dir <project> --design design.json
 （通过 / 不通过 / 无法判断 / 不适用）、改了什么。
 
 机械与板框
-- [ ] 安装孔的数量、孔径、位置和禁布圆（WL-MECH-002、WL-MECH-003）
+- [ ] 安装孔的数量、孔径、位置和禁布圆；接地孔的焊盘外径和过孔环（WL-MECH-002、WL-MECH-003、WL-MECH-007）
 - [ ] 对外连接器贴边、插口朝外，朝向已写入 `meta.layout.connectors`（WL-MECH-001）
 - [ ] 插拔走廊留空，开关和按键朝外（WL-MECH-005、WL-MECH-006）
+- [ ] 无线模组天线伸出或贴齐板边，净空区内所有层无铜、无线、无过孔、无器件（WL-SIG-005）
 - [ ] 连接器固定脚周围和本体下方没有穿线（WL-MECH-004）
 - [ ] 四角圆角、尺寸取整（WL-OUT-001、WL-OUT-002）
 - [ ] 非边缘器件离板边 ≥ 1 mm（WL-OUT-003）
@@ -136,17 +160,21 @@ node scripts/netcheck.js --dir <project> --design design.json
 - [ ] 去耦电容到电源脚 ≤ 150 mil（WL-PWR-001）
 - [ ] 电源网络在 `nets`、`netClasses` 中声明了线宽（WL-PWR-002）
 - [ ] 电源主干不折返、电池保护回路紧凑、保护器件紧贴接口（WL-PWR-003、WL-PWR-004、WL-PWR-005）
+- [ ] 开关电源热回路面积最小、同层，SW 铜小，反馈线远离电感（WL-PWR-007，人工检查）
 - [ ] 有没有高压或隔离电路需要人工评审（WL-PWR-006）
 
 热与信号
 - [ ] 导热焊盘与过孔、热源与怕热器件的间距（WL-THM-001、WL-THM-002）
-- [ ] 高阻节点、晶振、差分对（WL-SIG-001、WL-SIG-002、WL-SIG-003）；四层板和高速提醒（WL-SIG-004）
+- [ ] 高阻节点、晶振贴近与包地过孔、差分对（WL-SIG-001、WL-SIG-002、WL-SIG-003）；四层板和高速提醒（WL-SIG-004）
+- [ ] 晶振、电感正下方没有走线和过孔，禁铺区已声明（WL-SIG-006）
 
 布线与铺铜
 - [ ] 线宽 ≥ IPC-2221 计算值，干线分级且全程同宽（WL-RTE-001、WL-RTE-002）
 - [ ] 走线不贴板边、不绕远（WL-RTE-003、WL-RTE-004）
-- [ ] 底层以地为主、铺铜完整、地焊盘就近接地（WL-RTE-005、WL-RTE-006、WL-RTE-007）
+- [ ] 底层以地为主、铺铜完整、每个地焊盘有自己的地过孔（WL-RTE-005、WL-RTE-006、WL-RTE-007）
 - [ ] 大电流换层多过孔、焊盘出线规范（WL-RTE-008、WL-RTE-009）
+- [ ] 拐角 45°（WL-RTE-010）；采样电阻 Kelvin 接法（WL-RTE-011，人工检查）
+- [ ] 空白区有地缝合过孔（WL-RTE-012）；≥ 1 A 的电源用顶层铺铜承载，最窄处满足 IPC-2221（WL-RTE-013）
 
 可制造性
 - [ ] 器件间距、无源件朝向、极性与 1 脚方向、网格对齐（WL-DFM-001～004）
@@ -158,19 +186,35 @@ node scripts/netcheck.js --dir <project> --design design.json
 
 ## 6. 如实声明
 
-**检查状态。** `wish lint-pcb` 还没有实现。rules.json 中 `check.auto = true` 只表示这条规则以后可以用
-design.json、`--geometry` 输出和 `meta.layout` 自动判断，并不表示已经实现。所有阈值都没有经过实板验证；
-注明“WishBoard 默认值”的是策略值，需要在更多用例中校准。
+**检查状态。** `wish lint-pcb`（WishBoard 仓库 `src/lint/`）已经实现：离线运行，只读 design.json、`--geometry` 输出和
+`meta.layout`，结果是确定的；不连接客户端，也不运行官方脚本。rules.json 每条规则的 `check.implemented` 如实标明是否已实现，
+能判断到什么程度以 `check.method` 和 `check.limits` 为准。
+**所有阈值都没有经过实板校准**；注明“WishBoard 默认值”的是策略值，需要在更多用例中校准。
+目前只用一块基线板（555 呼吸灯）校准过：lint 对它的通过率为 10 / 31（不计“不适用”和“人工检查”），
+与人工评审逐条对照的结果见 runs/2026-12-06_opus-5.5_555/review/lint-vs-manual.md。
 
-**以后可以自动检查的规则（35 条）**
-- 只需要 design.json 和 `--geometry`：WL-MECH-002、003、004，WL-OUT-002、003，WL-PART-001、002、003，
-  WL-PWR-001、002、004、005，WL-THM-001，WL-SIG-002、003，WL-RTE-003、004、005、007、009，WL-DFM-001～005。
-- 还需要 `meta.layout` 中的布局意图（没有声明时只能做部分判断，或给出“无法判断”）：
-  WL-MECH-001、005、006（连接器朝向），WL-PWR-003、WL-RTE-002（电源主干路径），
-  WL-RTE-001、WL-RTE-008（电流），WL-PART-004、WL-THM-002（器件分类），WL-SIG-001（敏感网络）。
+**已经自动检查的规则（41 条，`check.implemented = true`）**
+- 只需要 design.json 和 `--geometry`（18 条）：WL-MECH-004，WL-OUT-002，WL-PART-001、003，WL-PWR-001、004，WL-THM-001，
+  WL-SIG-002、003，WL-RTE-003、004、005、009、010，WL-DFM-001～004。
+- 还要用到 `meta.layout` 中的布局意图（23 条；没有声明时按网络名、位号推断，或给出“无法判断”）：
+  WL-MECH-001、005、006、WL-OUT-003（连接器朝向），WL-MECH-002、003、007（安装孔规格和类型），
+  WL-PWR-002、003，WL-RTE-001、002、008、013（电源路径和电流、铺铜），WL-PART-002（流向），
+  WL-PART-004、WL-THM-002、WL-PWR-005（器件分类），WL-SIG-001（敏感网络），
+  WL-SIG-005、006（禁布区），WL-RTE-007（通孔焊盘、铺铜层），WL-RTE-012（缝合间距、禁布区），WL-DFM-005（测试点）。
 
-**只能人工检查或在客户端检查的规则（11 条）**：WL-OUT-001、WL-PWR-006、WL-SIG-004、WL-RTE-006、WL-SILK-001～007。
-原因是圆角、铺铜和丝印都不在 design.json 里，高压和高速设计需要人工判断。
+**只能人工检查或在客户端检查的规则（13 条，`check.auto = false`）**：WL-OUT-001、WL-PWR-006、WL-PWR-007、WL-SIG-004、
+WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工检查”。原因：圆角、铺铜和丝印都不在 design.json 里；
+高压和高速设计需要人工判断；开关电源热回路和采样电阻在 design.json 中识别不出组成元件和引线位置。
+
+**lint 已知的局限**
+- 官方 `--geometry` 对库器件不输出钻孔，lint 分不出通孔和贴片焊盘；确实是通孔的要在 `meta.layout.throughHole` 中声明
+  （以后打算从构建好的工程中自动提取，任务 03）。
+- 没有 `meta.layout.powerPaths` 时，电流类规则和线宽工具按整板电流推断，偏保守；
+  WL-MECH-004 把所有不接网络的焊盘（固定脚或未用触点）都按固定脚检查，也偏保守。
+- 同网络过孔到焊盘的下限 `sameNetViaToPad_mil`（默认 6 mil）还没有按嘉立创工艺核实。
+- 器件外形用 bbox 近似（与官方 D013、D014 一致），bbox 可能只包住焊盘，也可能包含丝印框。
+- 客户端里的铺铜、禁布区、丝印和位号位置 lint 都看不到；`meta.layout.pours`、`keepouts` 只是记录，lint 按记录判断。
+- geometry 与 design.json 的焊盘网络不一致时，以 design.json 为准，并在报告说明中列出。
 
 **官方工具的限制**（eprj3 Skill v2.2.11，客户端 4.1.126）
 - `pcb.place` 只能把器件放在顶层；底层贴装要在客户端手动修改，本地 DRC 也不会镜像底层焊盘。
@@ -186,12 +230,12 @@ design.json、`--geometry` 输出和 `meta.layout` 自动判断，并不表示�
 
 | 文件 | 内容 |
 |---|---|
-| [rules.json](rules.json) | 规则目录，共 46 条 |
+| [rules.json](rules.json) | 规则目录，共 54 条（41 条已由 `wish lint-pcb` 自动检查） |
 | [references/placement.md](references/placement.md) | 布局：机械与连接器 → 分区 → 电源与去耦 → 热 → 信号 → DFM → 对齐 |
-| [references/routing.md](references/routing.md) | 布线：按电流定线宽、回流路径、过孔、铺铜、走线离板边的距离 |
+| [references/routing.md](references/routing.md) | 布线：按电流定线宽、回流路径、地过孔、过孔、铺铜、走线离板边的距离、走线形状、差分对、布线方法 |
 | [references/silkscreen.md](references/silkscreen.md) | 丝印：位号、极性、操作标识、接口名、板名、版本、日期 |
 | [references/board-outline.md](references/board-outline.md) | 板框、圆角、安装孔、板边净空、连接器插口方向 |
-| [references/eprj3-mapping.md](references/eprj3-mapping.md) | 规则在 design.json 字段或客户端脚本中的实现；`meta.layout` 建议格式；官方限制 |
-| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明 |
+| [references/eprj3-mapping.md](references/eprj3-mapping.md) | 规则在 design.json 字段或客户端脚本中的实现；`meta.layout` 格式；官方限制 |
+| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E8 |
 
 部分布局知识改写自 easyeda-agent（MIT 许可），详见仓库根目录的 NOTICE 和 [references/sources.md](references/sources.md)。
