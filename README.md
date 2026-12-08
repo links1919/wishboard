@@ -197,6 +197,18 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 - 锁定约束、增量修订及变更报告。
 - 可复现的测试用例与多模型运行记录。
 
+## 长期方向：局部最优解库
+
+现在的 WishBoard 用步骤卡带路、用功能块模板出图、用工具验收，这是为能力较弱的模型搭的脚手架。模型越强，需要的步骤指导越少；步骤写得越细，越可能限制强模型的发挥。我们认为不会过时的是两样东西：**经过验证的设计知识**，以及**自动把关的检查工具**。
+
+所以长期方向是：把一块 PCB 看成若干“局部最优解”的组合，再由社区共同维护这些最优解。局部最优解包括整板的模块预布局，也包括电源、晶振、接口等模块内部的布局。
+
+- 每个局部最优解是一个功能块，包含参数、多个变体（如紧凑版、散热版、不同朝向）、检查分数、验证等级和来源；
+- 块可以从数据手册重新设计，也可以从开源工程中提取，还可以来自强模型在自由档位设计、且分数更高的版本。入库前必须通过自动检查和人工审核；
+- 强模型产出更好的局部解，弱模型直接复用。库在使用中不断改进，不需要重新训练模型。
+
+现状：用例 01 的 7 个功能块和 L1 整板模板已经完成，可以看作一个很小的局部最优解库。同一道题，L1 模板的 lint 通过率是 32/34，官方工具做的基线是 10/31。提取、检索和择优的最小示例还在计划中；选型数据还在找数据来源。完整的库需要社区长期维护，本项目只验证这条路走得通。详见 [docs/vision.md](docs/vision.md)。
+
 ## 文档
 
 | 文档 | 内容 |
@@ -207,6 +219,7 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 | [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查、派生参数和器件目录、PCB 模板、`wish block check` |
 | [docs/layout.md](docs/layout.md) | compose、floorplan、expand、route、L1 整板模板、`wish drc-lite` |
 | [blocks/README.md](blocks/README.md) | 功能块清单 |
+| [docs/vision.md](docs/vision.md) | 长期方向：局部最优解库的设想、优缺点、困难和最小验证计划 |
 | [docs/metrics.md](docs/metrics.md) | `wish calc` 的公式与出处 |
 | [docs/verify.md](docs/verify.md) | `wish verify` 的关卡、基线对照，用例回放 |
 
@@ -221,3 +234,5 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 - [easyeda-agent](https://github.com/zhoushoujianwork/easyeda-agent)（设计思路参考；未复制其代码）
 
 致谢：布局子 Skill（`skills/wishboard-layout/`）中的部分 PCB 布局知识改写自 easyeda-agent（MIT 许可，Copyright (c) 2026 zhoushoujianwork and contributors），感谢原作者；许可全文见 [NOTICE](NOTICE)，逐条来源见 [sources.md](skills/wishboard-layout/references/sources.md)。
+
+许可证：MIT，见 [LICENSE](LICENSE)。

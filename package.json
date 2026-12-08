@@ -2,6 +2,7 @@
   "name": "wishboard",
   "version": "0.3.0",
   "private": true,
+  "license": "MIT",
   "description": "WishBoard 许愿板：许愿式硬件开发 Agent 的离线工具（流水线 wish init/next/check、规格与架构检查、wish calc 指标计算、wish verify 校验汇总、wish case 用例回放、wish lint-pcb 布局检查）",
   "type": "module",
   "bin": {
