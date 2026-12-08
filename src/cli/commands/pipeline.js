@@ -4,7 +4,7 @@ import { parseArgs } from '../args.js';
 import { InputError, displayPath } from '../../lint/load.js';
 import { requireWork, wishCmd, quotePath } from '../common.js';
 import { STEPS, getStep, actorOf, applicable, LEVEL_CN, DEFAULT_LEVEL } from '../../pipeline/steps.js';
-import { initWork, loadState, saveState, reconcile, setLevel, readWish } from '../../pipeline/state.js';
+import { initWork, loadState, saveState, reconcile, setLevel, readWish, VERIFY_STALE_TEXT } from '../../pipeline/state.js';
 import { runCheck, isImplemented, loadImpl } from '../../pipeline/runner.js';
 import { renderNext } from '../../pipeline/cards.js';
 import { formatIssues, summaryLine } from '../../pipeline/issues.js';
@@ -37,12 +37,21 @@ function statusView(work, state) {
     work: displayPath(work),
     level: state.level,
     current: state.current,
+    verified: state.verified || null,
+    verify_stale: state.verify_stale || null,
     done: state.done,
     steps: STEPS.map((s) => ({
       n: s.n, id: s.id, title: s.title, actor: actorOf(s, state.level), applicable: applicable(s, state.level),
       implemented: isImplemented(s.id), plannedIn: isImplemented(s.id) ? null : s.plannedIn || null, ...state.steps[s.id]
     }))
   };
+}
+
+/** “已校验”一行：是（时间）／否；verify 之后文件改过时写明。 */
+export function verifiedText(state) {
+  if (state.verified) return `是（${state.verified.at}，记录了 ${Object.keys(state.verified.hashes || {}).join('、') || '—'} 的哈希）`;
+  if (state.verify_stale) return `否——${VERIFY_STALE_TEXT}（改动：${state.verify_stale.files.join('、')}）`;
+  return '否';
 }
 
 function status(argv, io) {
@@ -59,7 +68,9 @@ function status(argv, io) {
   const lines = [
     `工作目录：${v.work}`,
     `愿望：${wish}`,
-    `档位：${state.level}　当前：${cur ? `第 ${cur.n} 步 ${cur.id}` : '全部完成'}　done：${state.done ? '是（verify 已通过）' : '否'}`,
+    `档位：${state.level}　当前：${cur ? `第 ${cur.n} 步 ${cur.id}` : '全部完成'}`,
+    `已校验：${verifiedText(state)}`,
+    `完成：${state.done ? '是（export 已通过，文件与校验时一致）' : '否（要 verify 通过、再 export 通过，且文件没有再改）'}`,
     ...notes.map((n) => `注意：${n}`),
     '',
     ' #  步骤          谁来做  状态    检查次数  连续失败  实现'

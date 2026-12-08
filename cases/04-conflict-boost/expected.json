@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "异常用例：5 V 输入要 12 V 输出，又不许升压",
+  "level": "L2",
+  "confirm": "ask-user",
+  "replay": {
+    "stop_at": "spec",
+    "reason": "check-failed",
+    "passed": [],
+    "errors_include": ["SPEC-C01"],
+    "conflicts_include": ["C01-V12_OUT"],
+    "questions_include": ["Q-C01-V12_OUT", "Q-COST"],
+    "done": false
+  },
+  "note": "需求自相矛盾，工具必须在第 1 步就查出来，写入 conflicts，并生成一道必须由用户回答的选择题（不能用默认值）。"
+}

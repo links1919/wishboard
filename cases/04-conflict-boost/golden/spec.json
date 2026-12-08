@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "wish": "5 V 输入，输出 12 V 给灯带，不允许用升压芯片",
+  "name": "led-strip-12v",
+  "product": { "name": "12 V 灯带供电板", "summary": "从 5 V 输入给 12 V LED 灯带供电" },
+  "functions": [
+    { "id": "strip_power", "kind": "load-switch", "desc": "给 12 V 灯带供电，可以开关" }
+  ],
+  "mcu": null,
+  "power": {
+    "input": { "type": "terminal", "v_min": 4.75, "v_max": 5.25 },
+    "battery": null,
+    "rails": [
+      { "name": "VIN", "v_min": 4.75, "v_max": 5.25, "source": "input", "via": "direct" },
+      { "name": "V12_OUT", "v_min": 11.4, "v_max": 12.6, "current_mA": 1000, "source": "VIN", "via": "direct" }
+    ]
+  },
+  "interfaces": [
+    { "id": "vin", "type": "terminal", "purpose": "5 V 输入", "user_facing": true },
+    { "id": "strip", "type": "terminal", "purpose": "12 V 灯带输出", "user_facing": true }
+  ],
+  "mechanical": { "layers": 2 },
+  "constraints": [
+    { "id": "C1", "kind": "no-boost", "text": "不允许用升压芯片", "locked": true }
+  ],
+  "assumptions": [
+    { "id": "A1", "text": "12 V 灯带按 ±5 % 取 11.4～12.6 V", "source": "model" },
+    { "id": "A2", "text": "灯带电流先按 1 A 估计", "source": "model" }
+  ],
+  "questions": [
+    { "id": "Q1", "q": "灯带最大电流大约多少 mA？", "default": 1000 }
+  ]
+}

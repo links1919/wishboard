@@ -9,11 +9,15 @@
 - 2026-12-06：项目初始化。
 - 2026-12-07：实现了两个离线工具：`wish lint-pcb`（按 `skills/wishboard-layout/rules.json` 检查布局质量，54 条规则中 41 条自动检查）
   和 `wish trace-width`（IPC-2221 线宽计算并生成 `netClasses`、`nets`）。只在一块基线板上校准过，阈值没有经过实板校准。
+- 2026-12-07（任务 03）：主线骨架。十步流水线和断点续跑（`wish init / next / check / status / level`）、规格格式与一致性规则、
+  功能块格式与架构检查（`wish blocks`、`wish schema`）、指标计算（`wish calc`）、校验汇总（`wish verify`）、用例回放（`wish case`），
+  以及主 Skill 入口 [SKILL.md](SKILL.md)。流水线第 1、2、3、9 步已实现；真正的功能块库和第 4～8、10 步尚未实现（任务 03b、04）。
 - “设计目标”中的其余功能仍是计划，尚未实现。
 
 ## 快速开始
 
-需要 Node.js 20 或更高版本，没有第三方依赖，不需要安装 `npm install`。以下命令都在仓库根目录运行，只读输入文件，不需要打开嘉立创EDA。
+需要 Node.js 20 或更高版本，没有第三方依赖，不需要安装 `npm install`。以下命令都在仓库根目录运行，不需要打开嘉立创EDA。
+`node bin/wish.js help` 列出全部子命令。给模型用的入口是 [SKILL.md](SKILL.md)。
 
 **1. 运行测试**
 
@@ -24,12 +28,77 @@ npm test
 预期输出的末尾（用时因机器而异）：
 
 ```
-ℹ tests 166
-ℹ pass 166
+ℹ tests 257
+ℹ pass 257
 ℹ fail 0
 ```
 
-**2. 对基线板运行布局检查**
+找不到官方 easyeda-eprj3 Skill 时，需要官方脚本的 1 个用例会跳过并写明原因（`skipped 1`）。
+
+**2. 流水线演示：init → next → check（用例 01）**
+
+```bash
+node bin/wish.js init --work tmp/demo --wish-file cases/01-555-breathing-typec/wish.txt
+node bin/wish.js next --work tmp/demo          # 打印第 1 步 spec 的步骤卡（≤ 60 行）
+cp cases/01-555-breathing-typec/golden/spec.json tmp/demo/   # 代替模型写出 spec.json
+node bin/wish.js check --work tmp/demo
+```
+
+`check` 的预期输出（退出码 0）：
+
+```
+第 1 步 spec 的检查结果
+! W1 [SPEC-C05] 位置：cost.target_cny
+     问题：没有成本目标：选型时无法比较价格
+     修改：工具已在 questions 里加入成本问题（Q-COST），第 2 步问用户
+· I1 [SPEC-C03] 位置：mechanical
+     问题：有面向用户的接口（usb、sw），但没有安装方式，也没有尺寸约束：……（已经在 questions 里问了）
+说明：工具已在 questions 里加入 Q-COST
+说明：spec.json 已由工具更新（见上面几条说明），不要删掉工具加的内容
+结论：通过（1 个提醒）
+下一步：第 2 步 confirm。运行 node bin/wish.js next --work tmp/demo
+```
+
+再运行 `next` 会列出要一次性问用户的 5 个问题；没有人可以回答时用 `check --work tmp/demo --assume-defaults`。
+`status --work tmp/demo` 查看十个步骤的状态。说明见 [docs/pipeline.md](docs/pipeline.md)。
+
+**3. 用例回放**
+
+```bash
+node bin/wish.js case run 01 --replay
+node bin/wish.js case run 04 --replay
+```
+
+预期（两条都是退出码 0，表示结果与 `expected.json` 一致）：
+
+- 用例 01：`✓ 第 1 步 spec`、`✓ 第 2 步 confirm`，然后 `■ 停在第 3 步 architecture：待实现（任务 03b：真正的功能块库与 golden/blocks.json）`。停在这里是本阶段的正常结果。
+- 用例 04（“5 V 输入，输出 12 V 给灯带，不允许用升压芯片”）：`✗ 第 1 步 spec：不通过（错误 SPEC-C01……）`，
+  并生成一道必须由用户回答的选择题 `Q-C01-V12_OUT`（允许升压 / 换输入电源 / 换负载 / 其他）。
+
+两个用例的说明见 [cases/01-555-breathing-typec/README.md](cases/01-555-breathing-typec/README.md) 和 [cases/04-conflict-boost/README.md](cases/04-conflict-boost/README.md)。
+
+**4. 对基线板运行校验汇总**
+
+```bash
+node bin/wish.js verify   --spec cases/01-555-breathing-typec/golden/spec.json   --design runs/2026-12-06_opus-5.5_555/design/design.json   --geometry runs/2026-12-06_opus-5.5_555/design/geometry-v2.json   --project runs/2026-12-06_opus-5.5_555/project   --out tmp/verify-baseline
+```
+
+预期（退出码 1）：规格达标通过（周期 4.9 s、充电电流 0.3077 A）；布局质量不通过（must 级不通过 4 条、无法判断 1 条）；
+官方检查通过：ERC、netcheck、DRC、intent 通过，validate 的 2 条报错是空记录体的删除记录，列在“已识别的误报”里（证据见
+`runs/2026-12-06_opus-5.5_555/review/verify-vs-run.md`）。官方脚本只在工程的临时副本上运行。报告写到 `tmp/verify-baseline/verify.md` 和 `verify.json`。
+没有安装官方 Skill 时官方检查记为“跳过”。与基线 `RUN.md` 的对照见 [docs/verify.md](docs/verify.md)。
+
+**5. 指标计算**
+
+```bash
+node bin/wish.js calc 555 --ra 47k --rb 330k --c 10uF      # 周期 4.9 s，占空比 53.3 %
+node bin/wish.js calc 555 --period 4.9 --duty 53.3%        # 推荐 RA 47k、RB 330k、C 10uF
+node bin/wish.js calc rprog --r 3.9k                       # TP4056 充电电流 307.7 mA
+```
+
+还有 `calc led`、`rc`、`ldo`、`battery`、`series`、`trace-width`，每条输出都附公式出处。说明见 [docs/metrics.md](docs/metrics.md)。
+
+**6. 对基线板运行布局检查**
 
 ```bash
 node bin/wish.js lint-pcb \
@@ -49,7 +118,7 @@ node bin/wish.js lint-pcb \
 完整报告见 [lint-pcb-report.md](runs/2026-12-06_opus-5.5_555/review/lint-pcb-report.md)，
 与人工评审的对照见 [lint-vs-manual.md](runs/2026-12-06_opus-5.5_555/review/lint-vs-manual.md)。
 
-**3. 计算一次线宽**
+**7. 计算一次线宽**
 
 ```bash
 node bin/wish.js trace-width --current 0.31
@@ -76,6 +145,17 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 - 基于官方 EasyEDA CLI 与 eprj3 Skill 生成、检查和导出工程。
 - 锁定约束、增量修订及变更报告。
 - 可复现的测试用例与多模型运行记录。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [SKILL.md](SKILL.md) | 给模型的入口：铁律、步骤、档位、与官方 Skill 的关系 |
+| [docs/pipeline.md](docs/pipeline.md) | 十个步骤、state.json、断点续跑、能力档位 |
+| [docs/spec.md](docs/spec.md) | 规格格式、一致性规则、确认步骤，与官方 intake 的区别 |
+| [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查 |
+| [docs/metrics.md](docs/metrics.md) | `wish calc` 的公式与出处 |
+| [docs/verify.md](docs/verify.md) | `wish verify` 的关卡、基线对照，用例回放 |
 
 ## 验收规划
 

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "title": "锂电池供电的 555 呼吸灯，Type-C 充电（官方练习题）",
+  "level": "L2",
+  "confirm": "assume-defaults",
+  "pending": {
+    "architecture": "任务 03b：真正的功能块库与 golden/blocks.json"
+  },
+  "replay": {
+    "stop_at": "architecture",
+    "reason": "pending",
+    "passed": ["spec", "confirm"],
+    "questions_include": ["Q1", "Q2", "Q3", "Q4", "Q-COST"],
+    "assumptions_include": ["A-Q1", "A-Q2", "A-Q3", "A-Q4", "A-Q-COST"],
+    "done": false
+  },
+  "verify": {
+    "required_gates": ["spec", "layout", "official"],
+    "metrics": [
+      { "key": "period", "label": "呼吸周期", "min": 3, "max": 6, "unit": "s" },
+      { "key": "charge_current", "label": "充电电流", "min": 0.25, "max": 0.4, "unit": "A" }
+    ],
+    "note": "流水线跑通第 4～8 步之后（任务 03b、04），wish verify 的这三个关卡必须通过，指标必须落在上面的范围内。现在可以先对基线设计运行 verify，见 README.md。"
+  }
+}

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE_ROOT, displayPath } from '../lint/load.js';
 import { STEPS, getStep, actorOf, lowerLevel, LEVEL_CN } from './steps.js';
-import { FAIL_LIMIT, readWish } from './state.js';
+import { FAIL_LIMIT, readWish, VERIFY_STALE_TEXT } from './state.js';
 import { readJsonFile } from './files.js';
 import { pendingQuestions, questionLine } from './questions.js';
 import { wishCmd, quotePath } from '../cli/common.js';
@@ -58,7 +58,8 @@ export function renderNext(work, state, { notes = [], implemented, blocked = nul
   const rec = state.steps[step.id];
   const actor = actorOf(step, state.level);
   head.push(`WishBoard 第 ${step.n}/${STEPS.length} 步：${step.id} —— ${step.title}（${ACTOR_CN[actor]}）`);
-  head.push(`工作目录：${workShown}　档位：${state.level}　本步已检查 ${rec.attempts} 次${state.done ? '　状态：已完成校验（done）' : ''}`);
+  head.push(`工作目录：${workShown}　档位：${state.level}　本步已检查 ${rec.attempts} 次${state.verified ? '　已校验（verify 通过）' : ''}${state.done ? '　已完成（done）' : ''}`);
+  if (state.verify_stale) head.push(`注意：${VERIFY_STALE_TEXT}（改动：${state.verify_stale.files.join('、')}）`);
   for (const n of notes) head.push(`注意：${n}`);
   if (rec.stale_reason) head.push(`注意：这一步之前通过过，但已作废：${rec.stale_reason}`);
   if (rec.last && !rec.last.ok) {

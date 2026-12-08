@@ -71,7 +71,8 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 ## 4. state.json
 
 ```json
-{ "schema": "wishboard-state/1", "level": "L2", "current": "confirm", "done": false,
+{ "schema": "wishboard-state/1", "level": "L2", "current": "export", "done": false,
+  "verified": { "at": "…", "hashes": { "spec.json": "…", "design.json": "…", "geometry.json": "…", "project/": "…" } },
   "steps": { "spec": { "status": "passed", "attempts": 2, "failures": 0,
                        "last": { "at": "…", "ok": true, "errors": 0, "warnings": 1, "codes": ["SPEC-C05"] } } },
   "files": { "spec.json": { "hash": "…", "by": "spec", "at": "…" } },
@@ -86,7 +87,19 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 - `failures` 是连续失败次数。达到 3 次时，`wish next` 不再让模型继续猜，而是给出二选一：降一档重来
   （步骤卡里给出带 `--reason` 的 `wish level` 命令），或者把检查结果原文发给用户。L1 已是最低档，只给第二个选项。
 - `history` 只追加：`check`（每次检查）、`reset`（作废了哪些步骤、为什么）、`level`（换档：`from`、`to`、`reason`、`at`）。
-- 只有 `wish verify` 能把 `done` 置为 true。
+
+### 4.1 已校验和完成（两级）
+
+| 字段 | 什么时候写 | 什么时候清掉 |
+|---|---|---|
+| `verified = { at, hashes }` | 第 9 步 verify 总结论通过。`hashes` 是工作目录里 `spec.json`、`design.json`、`geometry.json` 的哈希；有 `project/` 时再加整个工程目录的哈希（只记存在的文件） | verify 之后这些文件被改过、增删过；verify 重新检查不通过；更早的步骤作废 |
+| `done = true` | 第 10 步 export 通过，**并且**上面这些文件的哈希仍与 `verified` 一致 | 同上 |
+
+- verify 之后文件又被改过：下次 `status`、`next` 或 `check` 时工具发现哈希变了，清掉 `verified`，记下 `verify_stale = { at, files }`，
+  第 9、10 步回到待做。`status` 和 `next` 都提示“已校验，但之后文件有改动，需要重新 verify（改动：…）”，直到 verify 再次通过。
+- `wish status` 分两行显示：“已校验：是／否”和“完成：是／否”。
+- **第 10 步 export 由任务 04 实现。在那之前，任何工作目录都到不了 done**（“完成”一行总是“否”），这是预期结果；
+  第 9 步通过后流水线停在第 10 步，步骤卡会说明“尚未实现，现在停下”。
 
 ## 5. 检查结果的格式
 

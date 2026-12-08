@@ -16,7 +16,7 @@ const readState = (work) => JSON.parse(fs.readFileSync(path.join(work, 'state.js
 const writeState = (work, s) => fs.writeFileSync(path.join(work, 'state.json'), JSON.stringify(s, null, 2));
 
 /** 把 work 的状态改成“当前在 stepId”。 */
-function moveTo(work, stepId, patch = {}) {
+function moveTo(work, stepId, patch = {}, top = {}) {
   const s = readState(work);
   let before = true;
   for (const st of STEPS) {
@@ -25,6 +25,7 @@ function moveTo(work, stepId, patch = {}) {
     s.steps[st.id].status = before ? 'passed' : 'pending';
   }
   Object.assign(s.steps[stepId], patch);
+  Object.assign(s, top);
   s.files = {};
   writeState(work, s);
 }
@@ -85,8 +86,10 @@ test('每个步骤都有步骤卡；wish next 输出的每张卡 ≤ 60 行（�
     assert.ok(fs.existsSync(cardPath(st.id)), `缺少步骤卡 ${st.id}.md`);
     const raw = fs.readFileSync(cardPath(st.id), 'utf8').split('\n').length;
     assert.ok(raw <= MAX_LINES, `${st.id}.md 有 ${raw} 行`);
-    for (const patch of [{}, { failures: 3, attempts: 5, last: { ok: false, errors: 9, warnings: 1, codes: ['A-1', 'B-2'] }, stale_reason: 'spec.json 在通过检查后被改过' }]) {
-      moveTo(work, st.id, patch);
+    const worst = { failures: 3, attempts: 5, last: { ok: false, errors: 9, warnings: 1, codes: ['A-1', 'B-2'] }, stale_reason: 'spec.json 在通过检查后被改过' };
+    const stale = { verify_stale: { at: '2026-12-07T00:00:00.000Z', files: ['spec.json', 'design.json', 'geometry.json', 'project/'] } };
+    for (const [patch, top] of [[{}, {}], [worst, stale]]) {
+      moveTo(work, st.id, patch, top);
       const r = run(['next', '--work', work]);
       assert.equal(r.status, 0, r.stderr);
       const lines = r.stdout.replace(/\n$/, '').split('\n');

@@ -2,7 +2,10 @@
 //
 // 规则（全部由工具执行，模型不要手改 state.json）：
 //   - 当前步骤 = 按顺序第一个“适用于当前档位、且还没有通过”的步骤；
-//   - 检查通过：这一步记为 passed，记下产出文件的哈希；verify 通过时 done = true；
+//   - 检查通过：这一步记为 passed，记下产出文件的哈希；
+//   - 完成分两级：verify 通过 → verified = { at, hashes }（spec.json、design.json、geometry.json、project/ 的哈希）；
+//     export 通过、且这些哈希仍与 verified 一致 → done = true。verify 之后这些文件又被改过：清掉 verified，
+//     记 verify_stale，status 和 next 都提示“已校验，但之后文件有改动，需要重新 verify”，第 9、10 步重做；
 //   - 检查不通过：尝试次数和连续失败次数各加 1；后面已通过的步骤作废（回到 pending）；
 //   - 已通过步骤的产出文件被改过（哈希变了），且当前步骤不负责这个文件：从负责它的最早一步重来；
 //   - 换档位：不适用的步骤记为 skipped；与档位有关的步骤（从 floorplan 起）已通过的作废。
@@ -10,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { InputError, displayPath } from '../lint/load.js';
 import { STEPS, STEP_IDS, getStep, applicable, filesOf, checkLevel, DEFAULT_LEVEL } from './steps.js';
-import { readJsonFile, writeJsonFile, fileHash, readText } from './files.js';
+import { readJsonFile, writeJsonFile, fileHash, treeHash, readText } from './files.js';
 
 export const STATE_FILE = 'state.json';
 export const WISH_FILE = 'wish.txt';
@@ -19,6 +22,26 @@ const LEVEL_SENSITIVE_FROM = 'floorplan';
 const HISTORY_MAX = 200;
 
 const iso = (now) => (now ? new Date(now) : new Date()).toISOString();
+
+/** verified 记录哪些文件的哈希：存在的才记；project/ 按整个目录算。 */
+export const VERIFIED_FILES = ['spec.json', 'design.json', 'geometry.json', 'project/'];
+export const VERIFY_STALE_TEXT = '已校验，但之后文件有改动，需要重新 verify';
+
+export function verifiedHashes(work) {
+  const out = {};
+  for (const f of VERIFIED_FILES) {
+    const h = f.endsWith('/') ? treeHash(path.join(work, f.slice(0, -1))) : fileHash(path.join(work, f));
+    if (h) out[f] = h;
+  }
+  return out;
+}
+
+/** 与 verified 记录相比改动过的文件（新增、删除、内容变了）。 */
+export function changedSinceVerified(work, verified) {
+  const now = verifiedHashes(work);
+  const keys = new Set([...Object.keys(verified.hashes || {}), ...Object.keys(now)]);
+  return [...keys].filter((k) => (verified.hashes || {})[k] !== now[k]).sort();
+}
 
 function blankStep() {
   return { status: 'pending', attempts: 0, failures: 0, last: null, passed_at: null };
@@ -114,6 +137,7 @@ function invalidateFrom(state, fromIndex, reason) {
     }
   }
   if (hit.length || fromIndex <= indexOf('verify')) state.done = false;
+  if (fromIndex <= indexOf('verify') && state.verified) delete state.verified;
   return hit;
 }
 
@@ -132,6 +156,16 @@ function applyLevel(state) {
  */
 export function reconcile(work, state, now) {
   const notes = [];
+  if (state.verified) {
+    const changed = changedSinceVerified(work, state.verified);
+    if (changed.length) {
+      const reason = `${VERIFY_STALE_TEXT}（改动：${changed.join('、')}）`;
+      delete state.verified;
+      state.verify_stale = { at: iso(now), files: changed };
+      const hit = invalidateFrom(state, indexOf('verify'), reason);
+      log(state, { event: 'reset', step: 'verify', detail: `${reason}${hit.length ? `；作废：${hit.join('、')}` : ''}` }, now);
+    }
+  }
   for (const [file, rec] of Object.entries(state.files)) {
     const current = deriveCurrent(state);
     const curStep = current ? getStep(current) : null;
@@ -169,12 +203,21 @@ export function recordResult(work, state, stepId, result, now) {
       const h = fileHash(path.join(work, f));
       if (h) state.files[f] = { hash: h, by: stepId, at };
     }
-    if (stepId === 'verify') { state.done = true; state.done_at = at; }
+    if (stepId === 'verify') {
+      state.verified = { at, hashes: verifiedHashes(work) };
+      delete state.verify_stale;
+      state.done = false;
+    }
+    if (stepId === 'export') {
+      const same = state.verified && changedSinceVerified(work, state.verified).length === 0;
+      state.done = !!same;
+      if (same) state.done_at = at;
+    }
   } else {
     rec.status = 'failed';
     rec.failures += 1;
     const hit = invalidateFrom(state, indexOf(stepId) + 1, `第 ${step.n} 步 ${stepId} 重新检查未通过`);
-    if (stepId === 'verify') state.done = false;
+    if (stepId === 'verify') { state.done = false; delete state.verified; }
     if (hit.length) log(state, { event: 'reset', step: stepId, detail: `作废：${hit.join('、')}` }, now);
   }
   log(state, { event: 'check', step: stepId, ok: !!result.ok, detail: `${rec.last.errors} 个错误，${rec.last.warnings} 个提醒` }, now);
