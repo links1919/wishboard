@@ -21,7 +21,7 @@
 - 一个网络只能有一个供电端口（power-out）。
 - params 只写要改的，不写就用默认值。参数单位见 blocks show。
 - 一个指标有多个块都能提供时，在其中一个实例里写 "metrics": { "period": "period" } 绑定。
-- L1 档位：只改 params，不增删实例。
+- L1 档位：从板模板复制 blocks.json（{{wish}} boards show <板 id>，会给出完整文件，含 "board" 字段），只改 params，不增删实例、不改端口。
 
 ## 验收
 - 块存在，参数在范围内，端口全部接上或标为 NC。

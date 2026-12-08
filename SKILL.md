@@ -43,15 +43,19 @@ wish status --work <目录>    # 十个步骤的状态
 | 9 | verify | 工具 | `reports/verify.md` |
 | 10 | export | 工具（需要客户端） | Gerber、BOM |
 
-当前实现情况：第 1、2、3、9 步已实现，第 3 步的真正功能块库、第 4～8 步和第 10 步尚未实现（任务 03b、04）。
-`wish next` 遇到尚未实现的步骤会明确说“现在停下”，照做即可，不要自己补。
+当前实现情况：
+
+- 第 1～7、9 步离线可用。功能块库有 7 个块（`wish blocks list`），L1 有一块整板模板（`wish boards list`）。
+- 需要嘉立创EDA客户端的部分尚未实现（任务 04）：第 7 步的 L2 自动布线、第 8 步 build、第 10 步 export。
+
+`wish next` 遇到需要客户端或尚未实现的步骤，会明确说“现在停下”。照做即可，不要自己补。
 
 ## 4. 能力档位
 
 | 档位 | 什么时候用 |
 |---|---|
 | L2（默认） | 一般情况。模型写布局，布线交给客户端 |
-| L1 | 当前模型或平台能力较弱、上下文较短、容易写错 JSON 时。不做布局，用固定板模板 |
+| L1 | 当前模型或平台能力较弱、上下文较短、容易写错 JSON 时。不做布局，用固定板模板（`blocks.json` 写 `"board"`，只改参数） |
 | L3 | 能力强的模型，想自己写走线时 |
 
 切换：`wish level --work <目录> L1`。连续 3 次不通过时，`wish next` 也会建议降一档。
@@ -70,10 +74,15 @@ wish status --work <目录>    # 十个步骤的状态
 - Node.js ≥ 20。没有第三方依赖，不需要 `npm install`。
 - 官方 easyeda-eprj3 Skill：放在 `~/.claude/skills/easyeda-eprj3`（或用环境变量 `WISH_EPRJ3_DIR` 指定）。没有它时第 1～3 步照常工作，
   `wish verify` 的官方检查记为“跳过”。
-- 嘉立创EDA 专业版客户端：第 8 步（生成工程）和第 10 步（导出生产文件）需要；第 1～7、9 步不需要。
+- 嘉立创EDA 专业版客户端：第 8 步（生成工程）、第 10 步（导出生产文件）和 L2 的第 7 步（自动布线）需要；其余步骤不需要。
 
 ## 7. 出错时
 
 - `wish check` 的每条问题都有代码（例如 `SPEC-C01`）、位置、问题和修改方法，照“修改”做。
 - 退出码：0 通过，1 不通过，2 输入错误（命令写错、文件不存在、步骤尚未实现）。
-- 代码含义：`docs/spec.md`（SPEC-、CONF-）、`docs/blocks-format.md`（ARCH-）、`docs/verify.md`（VER-）、`docs/pipeline.md`（流水线）。
+- 代码含义：
+  - `docs/spec.md`：SPEC-、CONF-；
+  - `docs/blocks-format.md`：ARCH-、L1-；
+  - `docs/layout.md`：COMP-、FP-、EXP-、RTE-、DL-；
+  - `docs/verify.md`：VER-；
+  - `docs/pipeline.md`：流水线。

@@ -17,9 +17,9 @@ node bin/wish.js verify --design <design.json> [--spec <spec.json>] [--geometry 
 
 | 关卡 | 检查什么 | 跳过的条件 | 不通过的条件 |
 |---|---|---|---|
-| 流水线 | 第 1～8 步都已通过，或按档位跳过 | 没有 `--work` 或没有 state.json | 有步骤没通过（列出哪一步、是否尚未实现） |
+| 流水线 | 第 1～8 步都已通过，或按档位跳过 | 没有 `--work` 或没有 state.json | 有步骤没通过（列出哪一步，以及是否尚未实现或待客户端，例如“第 8 步 build 待客户端（任务 04）”） |
 | 规格达标 | 从 design.json 的实际器件值反算 spec 的量化指标（见第 2 节） | 没有 spec，或没有一项指标能反算 | 有指标不达标 |
-| 布局质量 | `wish lint-pcb`（带 geometry），摘要写质量分（通过率）、must 和 should 级的不通过与无法判断条数 | — | 没有 PCB 布局（`pcb.place` 为空）；没有 geometry（提示“缺少 geometry.json，先运行 compose，或用官方 `build.js --geometry` 导出”）；must 级有“不通过”或“无法判断”。should 级的不通过和无法判断不卡关，只计入通过率 |
+| 布局质量 | `wish lint-pcb`（带 geometry），摘要写质量分（通过率）、must 和 should 级的不通过与无法判断条数。expand 记下的块间待布线网络（`meta.wishboard.unrouted`）作为说明列出，标“待布线”，不算失败 | — | 没有 PCB 布局（`pcb.place` 为空）；没有 geometry（提示“缺少 geometry.json，先运行 compose，或用官方 `build.js --geometry` 导出”）；must 级有“不通过”或“无法判断”。should 级的不通过和无法判断不卡关，只计入通过率 |
 | 官方检查 | 官方 eprj3 Skill 的 `validate.js`、`erc.js --design`、`netcheck.js --design`、`drc.js --design`、`intent.js --design`，都加 `--json` | 没有 `--project`，或找不到官方 Skill | 任一脚本报错误（已识别的误报除外，见下文）；加了 `--require-official` 时“跳过”也算不通过 |
 
 - **总结论**：有一个关卡不通过就是不通过；没有不通过、且至少一个关卡通过，才是通过。退出码 0 通过、1 不通过、2 输入错误。
@@ -65,7 +65,7 @@ verify 在工程副本还在时逐条核对：到副本的工程文件里找这�
 
 1. **绑定**：`design.meta.wishboard.metrics`，例如
    `{ "period": { "fn": "ne555.astable", "args": { "ra": "R8", "rb": "R9", "c": "C6" } } }`。
-   `args` 的值是位号时取该器件的 `value`，否则按数值解析。第 4 步 compose（任务 03b）会写这一段。
+   `args` 的值是位号时取该器件的 `value`，否则按数值解析。第 4 步 compose 按功能块 `metrics.<名字>.bind` 写这一段。
 2. **识别规则**（`src/verify/derive.js`）：
    - 555 无稳态：芯片型号含 555；RA 接 8 脚–7 脚，RB 接 7 脚–6 脚，C 接 6 脚–1 脚，2 脚与 6 脚同网络。
    - TP4056：R_PROG 接 2 脚（PROG）–3 脚（GND）。
@@ -99,7 +99,20 @@ node bin/wish.js case run <id 或编号> --replay [--level L1|L2|L3] [--keep] [-
 
 - 建临时工作目录，依次放入 `cases/<id>/golden/` 里存好的模型产出，逐步运行 `wish check`；工具步骤由工具执行。
 - 第 2 步（confirm）：`expected.json` 写 `"confirm": "assume-defaults"` 时用默认值；也可以放 `golden/answers.json` 作为用户回答。
-- 停下的原因：`check-failed`（检查不通过）、`not-implemented`（步骤尚未实现）、`pending`（golden 文件留给后续任务，原因写在 `expected.json` 的 `pending`）、`no-golden`（缺少 golden 文件）。
-- 最后与 `expected.json` 的 `replay` 段逐项比较：停在哪一步、原因、通过的步骤、最后一次检查报出的代码、spec.json 里的问题、矛盾和假设、done。
+- 停下的原因：
+  - `check-failed`：检查不通过；
+  - `not-implemented`：步骤尚未实现；
+  - `needs-client`：步骤需要嘉立创EDA客户端，例如第 8 步 build；
+  - `blocked`：步骤的前提不满足，例如 L2 的第 7 步 route 要等客户端自动布线；
+  - `pending`：golden 文件留给后续任务，原因写在 `expected.json` 的 `pending`；
+  - `no-golden`：缺少 golden 文件。
+- 停在 `needs-client` 或 `blocked`、并且已经有 design.json 时，接着运行 verify 的离线部分，结果写进回放报告。
+- 最后与 `expected.json` 逐项比较。用的是 `replay` 段；有 `replay_by_level` 时，用当前档位那一段。比较的内容：
+  - 停在哪一步、停下的原因、通过的步骤、最后一次检查报出的代码；
+  - spec.json 里的问题、矛盾和假设，以及 done 和 verified；
+  - 离线 verify 各关卡的结论，以及流水线关卡不通过的原因；
+  - 布局通过率下限、must 级是否干净、指标范围、待布线的网络。
+
+  **不比较 verify 的总结论**：总结论要等客户端步骤完成才能通过。
   全部一致时退出码 0，不一致 1，输入错误 2。
 - 评委不需要模型，也不需要嘉立创EDA客户端，就能复现每一步的检查结果。

@@ -12,6 +12,12 @@
 - 2026-12-07（任务 03）：主线骨架。十步流水线和断点续跑（`wish init / next / check / status / level`）、规格格式与一致性规则、
   功能块格式与架构检查（`wish blocks`、`wish schema`）、指标计算（`wish calc`）、校验汇总（`wish verify`）、用例回放（`wish case`），
   以及主 Skill 入口 [SKILL.md](SKILL.md)。流水线第 1、2、3、9 步已实现；真正的功能块库和第 4～8、10 步尚未实现（任务 03b、04）。
+- 2026-12-08（任务 03b）：
+  - 功能块库：用例 1 的 7 个功能块，原理图、PCB 模板和几何缓存取自基线，`wish block check` 全部通过；
+  - 新增命令：`wish compose`（工程合成）、`wish expand`（平面布局展开）、`wish drc-lite`（离线铜间距预检）；
+  - L1 整板模板 `boards/555-breathing-typec/`：lint 32/34，基线 10/31。
+
+  流水线第 1～7、9 步离线可用。需要嘉立创EDA客户端的第 8 步 build、第 10 步 export 和 L2 自动布线尚未实现（任务 04）。
 - “设计目标”中的其余功能仍是计划，尚未实现。
 
 ## 快速开始
@@ -28,12 +34,12 @@ npm test
 预期输出的末尾（用时因机器而异）：
 
 ```
-ℹ tests 257
-ℹ pass 257
+ℹ tests 323
+ℹ pass 323
 ℹ fail 0
 ```
 
-找不到官方 easyeda-eprj3 Skill 时，需要官方脚本的 1 个用例会跳过并写明原因（`skipped 1`）。
+找不到官方 easyeda-eprj3 Skill 时，需要官方脚本的 3 个用例会跳过并写明原因（`skipped 3`）：verify 的官方检查、7 个功能块的官方 intent.js、L1 模板的官方 intent.js。
 
 **2. 流水线演示：init → next → check（用例 01）**
 
@@ -71,11 +77,56 @@ node bin/wish.js case run 04 --replay
 
 预期（两条都是退出码 0，表示结果与 `expected.json` 一致）：
 
-- 用例 01：`✓ 第 1 步 spec`、`✓ 第 2 步 confirm`，然后 `■ 停在第 3 步 architecture：待实现（任务 03b：真正的功能块库与 golden/blocks.json）`。停在这里是本阶段的正常结果。
+- 用例 01：默认按 L1 档位回放，一路跑到离线 verify，详见下一节。
 - 用例 04（“5 V 输入，输出 12 V 给灯带，不允许用升压芯片”）：`✗ 第 1 步 spec：不通过（错误 SPEC-C01……）`，
   并生成一道必须由用户回答的选择题 `Q-C01-V12_OUT`（允许升压 / 换输入电源 / 换负载 / 其他）。
 
 两个用例的说明见 [cases/01-555-breathing-typec/README.md](cases/01-555-breathing-typec/README.md) 和 [cases/04-conflict-boost/README.md](cases/04-conflict-boost/README.md)。
+
+**3a. 用例 01 的 L1 回放：一句话需求 → 整板 design.json（离线）**
+
+```bash
+node bin/wish.js case run 01 --replay --level L1
+```
+
+预期（退出码 0），节选：
+
+```
+  ✓ 第 1 步 spec：通过（提醒 SPEC-C05）　[放入 golden/spec.json]
+  ✓ 第 2 步 confirm：通过　[--assume-defaults]
+  ✓ 第 3 步 architecture：通过　[放入 golden/blocks.json]
+  ✓ 第 4 步 compose：通过
+  ✓ 第 6 步 expand：通过
+  ✓ 第 7 步 route：通过
+  ■ 停在第 8 步 build：待客户端（任务 04）
+离线 verify（第 8 步需要客户端，接着运行 wish verify 的离线部分）：总结论 不通过
+  ✗ pipeline：1 个步骤还没有通过，第一个是第 8 步 build
+  ✓ spec：2 项达标，0 项不达标，0 项无法核对
+  ✓ layout：质量分（通过率）32/34（94.1 %）；must 级不通过 0 条、无法判断 0 条（都算不通过）；should 级不通过 2 条、无法判断 0 条（不卡关，只计入通过率）
+  - official：没有提供工程（--project），不运行官方检查
+……
+  ✓ 指标 呼吸周期：预期 3～6 s，实际 4.8995 s
+  ✓ 指标 充电电流：预期 0.25～0.4 A，实际 0.3077 A
+  ✓ 指标 LED 电流：预期 0.005～0.02 A，实际 0.0107 A
+结论：与预期一致
+```
+
+verify 的总结论是“不通过”，这是本阶段的预期结果：唯一原因是第 8 步 build 要等客户端（任务 04）。规格和布局两关都通过，官方检查没有工程可查，记为跳过。
+
+加 `--level L2` 时，模型写的 `golden/floorplan.json` 会经过 floorplan 检查并展开，然后停在第 7 步 route（自动布线要等客户端）。verify 把 4 个块间网络列为“待布线”，不算失败。
+
+L1 整板模板与基线对比（同一套规则，没有改阈值）：
+
+| | 基线（人工辅助） | L1 整板模板 |
+|---|---|---|
+| 板子 | 48.26 × 27.94 mm，没有安装孔 | 54 × 37 mm，4 个 M2.5 接地孔 |
+| lint 通过率（不计不适用和人工） | 10/31（32.3 %） | **32/34（94.1 %）** |
+| must 级不通过 / 无法判断 | 4 / 1 | **0 / 0** |
+| drc-lite 错误 | 0 | 0 |
+| 连通性 | GND 未连通（地铜在客户端铺，design.json 没有声明） | 全部连通（GND 按声明的铺铜计） |
+| 官方 DRC | 0 错误、6 个 D010 警告、得分 82 | 待任务 04 构建后运行 |
+
+模板的设计说明见 [boards/555-breathing-typec/README.md](boards/555-breathing-typec/README.md)，逐条对比见 [l1-vs-baseline.md](cases/01-555-breathing-typec/reports/l1-vs-baseline.md)。
 
 **4. 对基线板运行校验汇总**
 
@@ -153,7 +204,9 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 | [SKILL.md](SKILL.md) | 给模型的入口：铁律、步骤、档位、与官方 Skill 的关系 |
 | [docs/pipeline.md](docs/pipeline.md) | 十个步骤、state.json、断点续跑、能力档位 |
 | [docs/spec.md](docs/spec.md) | 规格格式、一致性规则、确认步骤，与官方 intake 的区别 |
-| [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查 |
+| [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查、派生参数和器件目录、PCB 模板、`wish block check` |
+| [docs/layout.md](docs/layout.md) | compose、floorplan、expand、route、L1 整板模板、`wish drc-lite` |
+| [blocks/README.md](blocks/README.md) | 功能块清单 |
 | [docs/metrics.md](docs/metrics.md) | `wish calc` 的公式与出处 |
 | [docs/verify.md](docs/verify.md) | `wish verify` 的关卡、基线对照，用例回放 |
 

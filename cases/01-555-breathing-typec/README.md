@@ -5,32 +5,43 @@
 | 文件 | 内容 |
 |---|---|
 | `wish.txt` | 用户原话：做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电 |
-| `golden/spec.json` | 第 1 步的规格（按 `schemas/spec.schema.json` 编写）。指标与基线一致：呼吸周期 3～6 s（基线 4.90 s），充电电流 0.25～0.4 A（基线 0.308 A） |
-| `expected.json` | 验收标准：回放应停在哪一步、哪些步骤通过、应出现的问题和假设；流水线完成后 verify 必须通过的关卡和指标范围 |
+| `golden/spec.json` | 第 1 步的规格（按 `schemas/spec.schema.json` 编写）。指标与基线一致：呼吸周期 3～6 s（基线 4.90 s），充电电流 0.25～0.4 A（基线 0.308 A）。尺寸默认上限 55 × 40 mm（见第 3 节） |
+| `golden/blocks.json` | 第 3 步：6 个功能块实例和端口连接，`"board": "555-breathing-typec"`（L1 用；L2、L3 忽略 board） |
+| `golden/floorplan.json` | 第 5 步的 L2 示例，与 L1 板模板的布局相同 |
+| `expected.json` | 验收标准，按档位分开（`replay_by_level`）：停在哪一步、哪些步骤通过、verify 各关卡结论、lint 通过率下限、指标范围、待布线的网络 |
+| `reports/l1-vs-baseline.md` | 基线与 L1 整板模板逐条规则对比 |
 
 ## 1. 回放
 
 不需要模型，也不需要嘉立创EDA客户端。在仓库根目录运行：
 
 ```bash
-node bin/wish.js case run 01 --replay
+node bin/wish.js case run 01 --replay --level L1     # 不写 --level 时用 expected.json 的 level（L1）
+node bin/wish.js case run 01 --replay --level L2
 ```
 
-预期（退出码 0）：
+**L1**（预期退出码 0）：
 
-```
-  ✓ 第 1 步 spec：通过（提醒 SPEC-C05）　[放入 golden/spec.json]
-  ✓ 第 2 步 confirm：通过　[--assume-defaults]
-  ■ 停在第 3 步 architecture：待实现（任务 03b：真正的功能块库与 golden/blocks.json）
-……
-结论：与预期一致
-```
+- 第 1～7 步通过（L1 跳过第 5 步 floorplan），停在第 8 步 build：待客户端（任务 04）。
+- 接着运行 verify 的离线部分，总结论是**不通过**。唯一原因是“第 8 步 build 待客户端（任务 04）”，`state.verified` 为 false。
+- 其余三关：
+  - 规格达标**通过**：周期 4.8995 s、充电电流 0.3077 A、LED 电流 0.0107 A；
+  - 布局质量**通过**：32/34（94.1 %），must 级没有不通过、没有无法判断；
+  - 官方检查记为跳过（没有工程）。
+
+**L2**（预期退出码 0）：
+
+- 第 5 步放入 `golden/floorplan.json`，通过 floorplan 检查；第 6 步展开。
+- 停在第 7 步 route：块间走线由客户端自动布线完成（任务 04）。
+- verify 把 TMR_OUT、VBAT、VBUS、VSYS 列为“待布线”（不算失败），布局关卡因此不比较。
+
+说明：
 
 - 第 1 步的提醒 SPEC-C05 是“没有成本目标”，工具自动加入问题 Q-COST。
 - 第 2 步没有人可以回答，按 `--assume-defaults` 用默认值，并在 `assumptions` 里记下 A-Q1…A-Q4、A-Q-COST。
-- **停在第 3 步是本阶段的正常结果**：真正的功能块库由任务 03b 编写，届时补上 `golden/blocks.json`。
+- `expected.json` 按关卡逐项比较，**不比较总结论**：总结论要等任务 04 才能通过，流水线关卡没有为此放宽。
 
-加 `--keep` 保留临时工作目录，可以用 `wish status --work <目录>` 查看状态；加 `--level L1` 用 L1 档回放。
+加 `--keep` 可以保留临时工作目录，再用 `wish status --work <目录>` 查看状态。
 
 ## 2. 对基线设计运行 verify
 
@@ -64,3 +75,15 @@ WishBoard 校验：不通过
   识别为已知误报（证据和行号见 `runs/2026-12-06_opus-5.5_555/review/verify-vs-run.md`）。
 - 布局质量：must 级 WL-MECH-001 无法判断（J2 插口朝向未知），修改建议是在 `meta.layout.connectors` 里补 J2 的 facing 声明。
 - 没有找到官方 Skill 时，官方检查记为“跳过”，结论只看其余关卡；加 `--require-official` 则算不通过。
+
+## 3. 规格的尺寸默认值（任务 03b 修改）
+
+默认尺寸上限取 55 × 40 mm，因为 L1 模板需要 54 × 37 mm，理由见 `boards/555-breathing-typec/README.md` 第 1 节。
+
+`golden/spec.json` 的问题 Q2、Q3 是板子长、宽的上限。用户没有说尺寸，默认值本来就是假设。默认值从 50、30 mm 改为 55、40 mm，原因如下：
+
+- 4 个 M2.5 接地孔的四角方形区加上 6 个块的外框，约 1384 mm²；
+- 50 × 30 mm 的板子是 1500 mm²，只剩 8 % 给块间距和走线，排不下。
+
+用户给出更小的上限时，L1 在第 3 步就报 L1-B04（板模板超过尺寸上限），提示回第 2 步问用户能否放宽；第 6 步的 FP-D02 作为兜底。
+

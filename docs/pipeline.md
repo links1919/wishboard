@@ -28,6 +28,8 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | `wish verify …` | 校验汇总（第 9 步），见 `docs/verify.md` | 0 通过；1 不通过；2 |
 | `wish case list` / `wish case run <id> --replay` | 列出用例；用 golden 文件回放并与 `expected.json` 比较，见 `docs/verify.md` 第 4 节 | 0 一致；1 不一致；2 |
 | `wish lint-pcb …`、`wish trace-width …` | 布局质量检查、IPC-2221 线宽（任务 02） | 见 `--help` |
+| `wish block check <块 id>`、`wish boards list\|show` | 功能块自检；L1 整板模板，见 `docs/blocks-format.md` 第 10 节、`docs/layout.md` 第 5 节 | 0；1；2 |
+| `wish compose …`、`wish expand …`、`wish drc-lite …` | 第 4、6 步的单独版和离线铜间距预检，见 `docs/layout.md` | 0；1；2 |
 
 ### 1.3 环境变量
 
@@ -43,19 +45,23 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 |---|---|---|---|---|
 | 1 | spec | 模型 | `spec.json` | 已实现（任务 03） |
 | 2 | confirm | 模型问用户 | `spec.json` 的 `answers` | 已实现（任务 03） |
-| 3 | architecture | 模型 | `blocks.json` | 检查已实现；真正的功能块库由任务 03b 编写 |
-| 4 | compose | 工具 | `design.json` | 未实现（任务 03b） |
-| 5 | floorplan | 模型 | `floorplan.json` | 未实现（任务 03b）；L1 跳过 |
-| 6 | expand | 工具 | `design.json` 的坐标 | 未实现（任务 03b） |
-| 7 | route | L1 工具（板模板）／L2 客户端自动布线／L3 模型写 `routes.json` | 随档位 | 未实现（L1、L3：任务 03b；L2：任务 04） |
+| 3 | architecture | 模型 | `blocks.json` | 已实现；功能块库 7 个块（任务 03b）；L1 写整板模板 `board` |
+| 4 | compose | 工具 | `design.json`、`geometry.json`、`bom.json` | 已实现（任务 03b） |
+| 5 | floorplan | 模型 | `floorplan.json` | 已实现（任务 03b）；L1 跳过，用板模板 |
+| 6 | expand | 工具 | `design.json` 的坐标 | 已实现（任务 03b） |
+| 7 | route | L1 工具（板模板）／L2 客户端自动布线／L3 模型写 `routes.json` | 随档位 | L1、L3 已实现（任务 03b）；L2 待客户端（任务 04），离线时停下 |
 | 8 | build | 工具（需要嘉立创EDA客户端） | `.eprj3` 工程 | 未实现（任务 04） |
 | 9 | verify | 工具 | `reports/verify.json`、`verify.md` | 已实现（任务 03） |
 | 10 | export | 工具（需要客户端） | Gerber、BOM | 未实现（任务 04） |
 
 “工具”步骤由 `wish check` 直接执行；未实现的步骤，`wish next` 会说明“尚未实现，现在停下”，`wish check` 返回 2。
+第 4～7 步的细节见 [layout.md](layout.md)。
 
 已实现的步骤也可能前提不满足。步骤实现（`src/pipeline/impl/<id>.js`）可以导出 `blocked(ctx)`：返回一句原因表示现在做不了，
-返回 `null` 表示可以做。例如第 3 步 architecture 在功能块库为空时返回“功能块库是空的”。这时 `wish next` 在步骤卡头部写
+返回 `null` 表示可以做。例如：
+
+- 第 3 步 architecture 在功能块库为空时返回“功能块库是空的”；
+- 第 7 步 route 在 L2 档位返回“块间走线由客户端自动布线完成（任务 04），离线工具做不了”。这时 `wish next` 在步骤卡头部写
 “现在停下：<原因>。向用户报告……”，让模型停下并向用户报告，而不是反复尝试。
 
 ## 3. 能力档位

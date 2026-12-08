@@ -1,5 +1,7 @@
 // 用例回放：把 cases/<id>/golden/ 里存好的“模型产出”依次放进临时工作目录，逐步运行 wish check，
 // 遇到工具步骤就由工具执行，遇到未实现的步骤或缺少 golden 文件就停下，最后与 expected.json 比较。
+// 停在需要客户端的步骤（第 8 步 build；L2 的第 7 步客户端自动布线）时，接着离线运行 wish verify 的各关卡，
+// 把关卡结论、布局通过率、指标和“待布线”的网络一起与 expected.json 比较（总结论必然是不通过，不比较）。
 // 评委不需要模型就能复现每一步的检查结果。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InputError } from '../lint/load.js';
 import { initWork, loadState } from '../pipeline/state.js';
-import { runCheck, isImplemented } from '../pipeline/runner.js';
+import { runCheck, isImplemented, loadImpl } from '../pipeline/runner.js';
+import { runVerify } from '../verify/index.js';
+import { collectProviders } from '../verify/derive.js';
 import { getStep, actorOf, filesOf, DEFAULT_LEVEL } from '../pipeline/steps.js';
 import { errorsOf, warningsOf } from '../pipeline/issues.js';
 import { readJsonFile } from '../pipeline/files.js';
@@ -85,9 +89,14 @@ export async function replayCase(id, o = {}) {
       if (!state.current) { stopped = { step: null, reason: 'all-done', text: '全部步骤完成' }; break; }
       const step = getStep(state.current);
       if (!isImplemented(step.id)) {
-        stopped = { step: step.id, n: step.n, reason: 'not-implemented', text: `尚未实现（${step.plannedIn || '未排期'}）` };
+        stopped = step.needsClient
+          ? { step: step.id, n: step.n, reason: 'needs-client', text: `待客户端（${step.plannedIn || '未排期'}）` }
+          : { step: step.id, n: step.n, reason: 'not-implemented', text: `尚未实现（${step.plannedIn || '未排期'}）` };
         break;
       }
+      const impl = await loadImpl(step.id);
+      const why = impl && impl.blocked ? impl.blocked({ work, state, level }) : null;
+      if (why) { stopped = { step: step.id, n: step.n, reason: 'blocked', text: why }; break; }
       let placed = [];
       if (actorOf(step, level) !== 'tool') {
         const g = placeGolden(c, step, level, work);
@@ -111,12 +120,18 @@ export async function replayCase(id, o = {}) {
       });
       if (!r.ok) stopped = { step: step.id, n: step.n, reason: 'check-failed', text: '检查不通过' };
     }
+    let verify = null;
+    if (stopped && ['needs-client', 'blocked'].includes(stopped.reason) && fs.existsSync(path.join(work, 'design.json'))) {
+      const design = JSON.parse(fs.readFileSync(path.join(work, 'design.json'), 'utf8'));
+      verify = summarizeVerify(runVerify({ work, now: o.now ? new Date(o.now) : undefined }), design);
+    }
     const finalState = loadState(work);
     const spec = readJsonFile(path.join(work, 'spec.json'));
-    const comparisons = compare(exp.replay || {}, { stopped, steps, lastIssues, spec: spec.ok ? spec.data : null, state: finalState });
+    const want = (exp.replay_by_level && exp.replay_by_level[level]) || exp.replay || {};
+    const comparisons = compare(want, { stopped, steps, lastIssues, spec: spec.ok ? spec.data : null, state: finalState, verify });
     return {
       case: c.id, title: exp.title || '', level, wish: wish.trim(), work: o.keep ? work : null,
-      steps, stopped, comparisons, ok: comparisons.every((x) => x.ok),
+      steps, stopped, verify, comparisons, ok: comparisons.every((x) => x.ok),
       questions: spec.ok ? (spec.data.questions || []) : []
     };
   } finally {
@@ -151,7 +166,60 @@ export function compare(want, got) {
     for (const q of want.assumptions_include) add(`spec.json 里记录了假设 ${q}`, '有', ids.includes(q) ? '有' : '没有', ids.includes(q));
   }
   if (want.done !== undefined) add('state.json 的 done', String(want.done), String(!!got.state.done), !!got.state.done === want.done);
+  if (want.verified !== undefined) add('state.json 的 verified', String(want.verified), String(!!got.state.verified), !!got.state.verified === want.verified);
+  const v = got.verify;
+  if (want.verify) {
+    const wv = want.verify;
+    if (!v) add('离线运行 verify', '运行', '没有运行（回放没有停在需要客户端的步骤）', false);
+    else {
+      for (const [g, verdict] of Object.entries(wv.gates || {})) add(`verify 关卡 ${g}`, verdict, v.gates[g] || '（无）', v.gates[g] === verdict);
+      if (wv.pipeline_reason) {
+        const items = v.pipelineItems;
+        const ok = items.length > 0 && items.every((t) => t.includes(wv.pipeline_reason));
+        add('流水线关卡不通过的原因', `只有“${wv.pipeline_reason}”`, items.join('；') || '（无）', ok);
+      }
+      if (wv.layout_pass_rate_min !== undefined) {
+        const r = v.layout.passRate;
+        add('布局通过率下限', `≥ ${(wv.layout_pass_rate_min * 100).toFixed(0)} %`, r.of ? `${r.pass}/${r.of}（${(r.ratio * 100).toFixed(1)} %）` : '（无）', r.ratio !== null && r.ratio >= wv.layout_pass_rate_min - 1e-9);
+      }
+      if (wv.layout_must_clean) add('布局 must 级', '没有不通过、没有无法判断', `不通过 ${v.layout.must.fail.join('、') || '0'}；无法判断 ${v.layout.must.unknown.join('、') || '0'}`, !v.layout.must.fail.length && !v.layout.must.unknown.length);
+      for (const m of wv.metrics || []) {
+        // 先取规格达标关卡里的值；spec 没有列出的指标（例如 LED 电流）取 design.json 的 meta.wishboard.metrics
+        const got1 = v.metrics.find((x) => x.key === m.key);
+        const val = got1 && typeof got1.value === 'number' ? got1.value : typeof v.designMetrics[m.key] === 'number' ? v.designMetrics[m.key] : null;
+        add(`指标 ${m.label || m.key}`, `${m.min}～${m.max} ${m.unit || ''}`.trim(), val === null ? '（没算出来）' : `${Math.round(val * 1e4) / 1e4} ${m.unit || ''}`.trim(), val !== null && val >= m.min - 1e-12 && val <= m.max + 1e-12);
+      }
+      if (wv.unrouted !== undefined) {
+        const nets = v.unrouted.map((n) => n.net).sort();
+        add('待布线的块间网络', wv.unrouted.length ? [...wv.unrouted].sort().join('、') : '（无）', nets.join('、') || '（无）', JSON.stringify(nets) === JSON.stringify([...wv.unrouted].sort()));
+      }
+    }
+  }
   return out;
+}
+
+/** verify 报告的摘要：各关卡结论、流水线不通过的原因、布局通过率、指标、待布线网络。 */
+export function summarizeVerify(rep, design = null) {
+  const designMetrics = {};
+  if (design) {
+    for (const [key, list] of collectProviders(design).providers) {
+      const p = list.find((x) => x.origin === 'meta') || list[0];
+      if (p && p.ok && typeof p.outputs[p.out] === 'number') designMetrics[key] = p.outputs[p.out];
+    }
+  }
+  const g = (id) => rep.gates.find((x) => x.id === id);
+  const layout = g('layout');
+  const spec = g('spec');
+  return {
+    verdict: rep.verdict,
+    gates: Object.fromEntries(rep.gates.map((x) => [x.id, x.verdict])),
+    summaries: Object.fromEntries(rep.gates.map((x) => [x.id, x.summary])),
+    pipelineItems: g('pipeline').items.filter((i) => i.level === 'error').map((i) => i.text),
+    layout: { passRate: layout.passRate, must: layout.must, should: layout.should },
+    metrics: (spec.metrics || []).map((m) => ({ key: m.key, value: m.value, status: m.status, text: m.text })),
+    unrouted: layout.unrouted || [],
+    designMetrics
+  };
 }
 
 export function formatReplay(r) {
@@ -170,6 +238,11 @@ export function formatReplay(r) {
       L.push(`  - ${q.id}：${q.q}${q.kind === 'conflict' ? '（矛盾，必须由用户决定）' : `（默认：${formatDefault(q.default)}）`}`);
       for (const op of q.options || []) L.push(`      ${op.id}. ${op.text}`);
     }
+  }
+  if (r.verify) {
+    L.push(`离线 verify（第 ${r.stopped.n} 步需要客户端，接着运行 wish verify 的离线部分）：总结论 ${r.verify.verdict === 'pass' ? '通过' : r.verify.verdict === 'fail' ? '不通过' : '跳过'}`);
+    for (const [id, verdict] of Object.entries(r.verify.gates)) L.push(`  ${verdict === 'pass' ? '✓' : verdict === 'fail' ? '✗' : '-'} ${id}：${r.verify.summaries[id]}`);
+    if (r.verify.unrouted.length) L.push(`  待布线（不算失败）：${r.verify.unrouted.map((n) => `${n.net}（${n.blocks.join(' ↔ ')}）`).join('、')}`);
   }
   L.push('与 expected.json 比较：');
   for (const c of r.comparisons) L.push(`  ${c.ok ? '✓' : '✗'} ${c.what}：预期 ${c.expected}，实际 ${c.actual}`);

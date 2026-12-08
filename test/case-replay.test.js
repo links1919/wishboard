@@ -1,9 +1,11 @@
-// 用例回放：用例 01 停在第 3 步之前；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
+// 用例回放：用例 01 的 L1 跑到第 8 步 build（待客户端）并离线 verify，L2 跑到 expand、块间待布线；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { REPO_ROOT } from './helpers.js';
 import { listCases, findCase, replayCase, compare, formatReplay, CASES_DIR } from '../src/cases/replay.js';
 import { runCheck } from '../src/pipeline/runner.js';
 import { workWith, readSpecFile } from './spec-helpers.js';
@@ -17,27 +19,50 @@ test('用例列表与按编号查找', () => {
   assert.throws(() => findCase('99'), /没有用例 99/);
 });
 
-test('用例 01：spec、confirm 通过，停在第 3 步 architecture（待任务 03b），与 expected.json 一致', async () => {
+test('用例 01（L1，默认档位）：一路跑到第 8 步 build 停下（待客户端），离线 verify 的各关卡与 expected.json 一致', async () => {
   const r = await replayCase('01');
   assert.equal(r.ok, true, formatReplay(r));
-  assert.deepEqual(r.steps.map((s) => [s.step, s.ok]), [['spec', true], ['confirm', true]]);
-  assert.deepEqual(r.stopped, { step: 'architecture', n: 3, reason: 'pending', text: '待实现（任务 03b：真正的功能块库与 golden/blocks.json）' });
+  assert.equal(r.level, 'L1');
+  assert.deepEqual(r.steps.map((s) => [s.step, s.ok]), [['spec', true], ['confirm', true], ['architecture', true], ['compose', true], ['expand', true], ['route', true]]);
+  assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '待客户端（任务 04）' });
   assert.equal(r.steps[1].assumeDefaults, true);
   assert.equal(r.work, null, '不加 --keep 时临时目录已删除');
+  // 总结论不通过，原因只有“第 8 步 build 待客户端”；规格达标、布局质量通过；官方检查跳过
+  assert.equal(r.verify.verdict, 'fail');
+  assert.deepEqual(r.verify.gates, { pipeline: 'fail', spec: 'pass', layout: 'pass', official: 'skip' });
+  assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 待客户端（任务 04）']);
+  assert.deepEqual(r.verify.layout.must, { fail: [], unknown: [] });
+  assert.ok(r.verify.layout.passRate.ratio >= 0.8, JSON.stringify(r.verify.layout.passRate));
+  assert.deepEqual(r.verify.unrouted, []);
+  assert.ok(Math.abs(r.verify.designMetrics.led_current - (3.6 - 2) / 150) < 1e-6);
   // 默认值的显示与 confirm 步骤卡一致（同一个格式化函数）：null 显示为“无（不设）”
   const text = formatReplay(r);
   assert.match(text, /Q-COST：.*（默认：无（不设））/);
   assert.doesNotMatch(text, /默认：null/);
+  assert.match(text, /离线 verify（第 8 步需要客户端/);
   assert.match(questionLine({ id: 'Q-COST', q: '目标成本？', default: null }), /（默认：无（不设））/);
 });
 
-test('用例 01：L1 档同样停在第 3 步；--keep 保留工作目录', async () => {
-  const r = await replayCase('01', { level: 'L1', keep: true });
-  assert.equal(r.ok, true);
-  assert.equal(r.level, 'L1');
-  assert.ok(fs.existsSync(path.join(r.work, 'state.json')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(r.work, 'state.json'), 'utf8')).current, 'architecture');
-  fs.rmSync(path.dirname(r.work), { recursive: true, force: true });
+test('用例 01（L2）：跑到第 6 步 expand，floorplan 检查通过；第 7 步等客户端自动布线，块间网络记为“待布线”；--keep 保留工作目录', async () => {
+  const r = await replayCase('01', { level: 'L2', keep: true });
+  try {
+    assert.equal(r.ok, true, formatReplay(r));
+    assert.equal(r.level, 'L2');
+    assert.deepEqual(r.steps.map((s) => s.step), ['spec', 'confirm', 'architecture', 'compose', 'floorplan', 'expand']);
+    assert.equal(r.stopped.reason, 'blocked');
+    assert.equal(r.stopped.step, 'route');
+    assert.deepEqual(r.verify.unrouted.map((n) => n.net), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
+    assert.ok(r.verify.pipelineItems.every((t) => t.includes('待客户端')), r.verify.pipelineItems.join('；'));
+    const state = JSON.parse(fs.readFileSync(path.join(r.work, 'state.json'), 'utf8'));
+    assert.equal(state.current, 'route');
+    assert.equal(state.verified, undefined);
+    const design = JSON.parse(fs.readFileSync(path.join(r.work, 'design.json'), 'utf8'));
+    assert.equal(Object.keys(design.pcb.place).length, design.parts.length, '每个器件都有位置（含 4 个安装孔）');
+    assert.equal(design.pcb.mode, 'placed-only');
+    assert.match(formatReplay(r), /待布线（不算失败）：TMR_OUT/);
+  } finally {
+    fs.rmSync(path.dirname(r.work), { recursive: true, force: true });
+  }
 });
 
 test('用例 04：第 1 步不通过，报 SPEC-C01，写入矛盾和必须由用户回答的选择题', async () => {
@@ -83,4 +108,12 @@ test('比较逻辑：不一致时逐项列出；缺少 golden 文件时停下并
   const r = await replayCase('09', { casesDir: dir });
   assert.equal(r.ok, true);
   assert.equal(r.stopped.text, 'golden 里没有 spec.json');
+});
+
+test('命令行：wish case run 01 --replay --json 停在第 8 步 build，与 expected.json 一致（退出码 0）', () => {
+  const r = spawnSync(process.execPath, [path.join('bin', 'wish.js'), 'case', 'run', '01', '--replay', '--json'], { encoding: 'utf8', cwd: REPO_ROOT });
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.stopped.step, 'build');
+  assert.equal(j.ok, true);
 });
