@@ -1,0 +1,26 @@
+{
+  "id": "test-led-indicator",
+  "title": "LED 指示灯（测试块）",
+  "version": "0.1.0",
+  "category": "indicator",
+  "description": "只用于测试的最小块：电阻串 LED 接地。不是真正的功能块，器件和数值未经核实。",
+  "test_only": true,
+  "params": {
+    "r_led": { "default": "1k", "unit": "Ω", "min": "100", "max": "10k", "series": "E24", "desc": "限流电阻" },
+    "vf": { "default": 2.0, "unit": "V", "min": 1.6, "max": 3.4, "desc": "LED 正向压降（取 LED 数据手册的典型值）" },
+    "color": { "default": "red", "unit": "", "choices": ["red", "green", "blue"], "desc": "颜色" }
+  },
+  "ports": {
+    "VIN": { "role": "power-in", "net": "VIN", "v_min": 2.7, "v_max": 5.5, "current_mA": 5, "desc": "供电" },
+    "GND": { "role": "gnd", "net": "GND" }
+  },
+  "powers": { "GND": "down" },
+  "parts": [
+    { "id": "R1", "value": "${r_led}", "pins": { "1": "VIN", "2": "LED_A" } },
+    { "id": "D1", "value": "${color}", "polarity": { "1": "+", "2": "-" }, "pins": { "1": "LED_A", "2": "GND" } }
+  ],
+  "metrics": {
+    "led_current": { "fn": "led.current", "args": { "vs": "${port:VIN}", "vf": "${vf}", "r": "${r_led}" }, "desc": "LED 电流" }
+  },
+  "sources": [ { "title": "测试块，无数据手册" } ]
+}

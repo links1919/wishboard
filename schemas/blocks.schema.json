@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/blocks.schema.json",
+  "title": "WishBoard 架构 blocks.json",
+  "description": "第 3 步由模型写：选用哪些功能块、参数多少、每个端口接到哪个网络。可用的块和端口用 wish blocks list / wish blocks show <块 id> 查看。",
+  "type": "object",
+  "required": ["version", "instances"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1, "description": "格式版本，固定为 1" },
+    "instances": {
+      "type": "array",
+      "minItems": 1,
+      "description": "功能块实例",
+      "items": {
+        "type": "object",
+        "required": ["id", "block", "ports"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "实例 id：小写字母开头，小写字母数字和下划线，例如 chg、osc1" },
+          "block": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "功能块 id（wish blocks list 里的）" },
+          "params": {
+            "type": "object",
+            "description": "只写要改的参数；不写就用默认值。值可以是数字（按参数的单位）或 \"47k\"、\"10uF\" 这样的字符串",
+            "additionalProperties": { "type": ["number", "string", "boolean"] }
+          },
+          "ports": {
+            "type": "object",
+            "description": "每个端口接到哪个网络；不接写 \"NC\"。块的每个端口都要写",
+            "additionalProperties": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_]*$", "description": "网络名，大写字母数字和下划线；不接写 NC" }
+          },
+          "metrics": {
+            "type": "object",
+            "description": "可选：把规格里的指标绑定到这个实例的指标上，{ \"规格指标 key\": \"块的指标 key\" }。多个块都能提供同一指标时才需要",
+            "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+          },
+          "note": { "type": "string", "description": "备注：为什么选这个块" }
+        }
+      }
+    }
+  }
+}

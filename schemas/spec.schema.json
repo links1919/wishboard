@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/spec.schema.json",
+  "title": "WishBoard 规格 spec.json",
+  "description": "第 1 步由模型写，第 2 步填入用户回答。数值一律写数字，单位由字段名（_mm、_mA、v_ 表示伏）或 unit 字段规定。与官方 intake 需求表的对照见 docs/spec.md。",
+  "type": "object",
+  "required": ["version", "wish", "product", "functions", "power", "interfaces", "mechanical", "constraints", "assumptions", "questions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1, "description": "格式版本，固定为 1" },
+    "wish": { "type": "string", "minLength": 1, "description": "用户原话，逐字复制 wish.txt（不一致时工具自动改回原话）" },
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$", "description": "工程名，字母数字和 - _（沿用官方 intake 的 name）" },
+    "product": {
+      "type": "object",
+      "description": "产品名称和一句话说明",
+      "required": ["name", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "产品名称" },
+        "summary": { "type": "string", "minLength": 1, "description": "一句话说明：给谁用、做什么" }
+      }
+    },
+    "function": { "type": "string", "description": "一句话功能：输入 → 输出（沿用官方 intake 的 function）" },
+    "functions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "功能清单，每项可以带量化指标",
+      "items": { "$ref": "#/$defs/function" }
+    },
+    "mcu": { "type": ["string", "null"], "description": "主控型号或系列；没有主控写 null（沿用官方 intake 的 mcu）" },
+    "power": {
+      "type": "object",
+      "description": "电源：输入、电池、电源轨。input 和 battery 至少有一个",
+      "required": ["rails"],
+      "additionalProperties": false,
+      "properties": {
+        "input": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/input" }], "description": "外部输入电源；纯电池供电写 null" },
+        "battery": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/battery" }], "description": "电池；没有电池写 null" },
+        "rails": { "type": "array", "description": "板上的电源轨，包括对外供电的电压", "items": { "$ref": "#/$defs/rail" } },
+        "current_mA": { "type": "number", "exclusiveMinimum": 0, "description": "整板最大电流，mA（沿用官方 intake 的 power.current_mA）" }
+      }
+    },
+    "interfaces": {
+      "type": "array",
+      "description": "对外接口和用途",
+      "items": { "$ref": "#/$defs/interface" }
+    },
+    "mechanical": {
+      "type": "object",
+      "description": "机械约束",
+      "additionalProperties": false,
+      "properties": {
+        "max_width_mm": { "type": "number", "exclusiveMinimum": 0, "description": "板子最大宽度，mm" },
+        "max_height_mm": { "type": "number", "exclusiveMinimum": 0, "description": "板子最大高度，mm" },
+        "layers": { "enum": [1, 2, 4], "description": "层数（沿用官方 intake 的 board.layers），默认 2" },
+        "thickness_mm": { "type": "number", "minimum": 0.4, "maximum": 3.2, "description": "板厚，mm，常用 1.6" },
+        "mounting": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/mounting" }],
+          "description": "安装方式；不知道就写成问题"
+        }
+      }
+    },
+    "package": { "enum": ["0402", "0603", "0805"], "description": "阻容封装偏好（沿用官方 intake 的 package），默认 0603" },
+    "cost": {
+      "type": "object",
+      "description": "成本（官方 intake 只记录美元，这里用人民币并参与比较）",
+      "additionalProperties": false,
+      "properties": {
+        "target_cny": { "type": ["number", "null"], "description": "单板 BOM 目标成本，元；null 表示用户不设目标" },
+        "quantity": { "type": "integer", "minimum": 1, "description": "数量（沿用官方 intake 的 cost.quantity）" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "使用环境（沿用官方 intake 的 environment）",
+      "properties": {
+        "temp_c": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "工作温度 [最低, 最高]，°C" }
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "description": "约束。用户原话里的要求加 locked: true，增量修订时不能改",
+      "items": { "$ref": "#/$defs/constraint" }
+    },
+    "assumptions": {
+      "type": "array",
+      "description": "模型自己做的假设，以及工具按默认值处理的问题",
+      "items": { "$ref": "#/$defs/assumption" }
+    },
+    "questions": {
+      "type": "array",
+      "description": "需要问用户的问题，每条带默认值",
+      "items": { "$ref": "#/$defs/question" }
+    },
+    "answers": {
+      "type": "object",
+      "description": "用户的回答：{ \"问题 id\": 回答 }。第 2 步才写",
+      "additionalProperties": true
+    },
+    "conflicts": {
+      "type": "array",
+      "description": "发现的矛盾。工具检测到的会自动写入（source 为 wish check）",
+      "items": { "$ref": "#/$defs/conflict" }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$", "description": "编号：字母开头，字母数字和 - _" },
+    "metric": {
+      "type": "object",
+      "description": "量化指标：min、max、target 至少写一个",
+      "required": ["key", "unit"],
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["min"], "description": "写了 min" },
+        { "required": ["max"], "description": "写了 max" },
+        { "required": ["target"], "description": "写了 target" }
+      ],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "指标名，先从标准名里选：period、frequency、duty、charge_current、led_current、battery_life、output_voltage、cutoff_freq、time_constant、ldo_dissipation、temp_rise" },
+        "label": { "type": "string", "description": "中文名，例如 呼吸周期" },
+        "min": { "type": "number", "description": "下限" },
+        "max": { "type": "number", "description": "上限" },
+        "target": { "type": "number", "description": "目标值；只写 target 时按 ±tolerance_pct 理解" },
+        "tolerance_pct": { "type": "number", "exclusiveMinimum": 0, "description": "只写 target 时的容差，%，默认 10" },
+        "unit": { "type": "string", "minLength": 1, "description": "单位，例如 s、Hz、%、A、mA、V、h、°C" },
+        "source": { "enum": ["user", "assumption"], "description": "user：用户说的；assumption：模型假设的" }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["id", "kind", "desc"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "enum": ["charger", "protection", "boost", "buck", "buck-boost", "ldo", "charge-pump", "power-switch", "load-switch", "oscillator", "led-driver", "indicator", "mcu", "sensor", "comm", "motor-driver", "audio", "user-input", "other"],
+          "description": "功能类别"
+        },
+        "desc": { "type": "string", "minLength": 1, "description": "这个功能做什么" },
+        "metrics": { "type": "array", "items": { "$ref": "#/$defs/metric" }, "description": "量化指标" }
+      }
+    },
+    "input": {
+      "type": "object",
+      "description": "外部输入电源",
+      "required": ["type", "v_min", "v_max"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["usb-c", "usb-micro", "dc-jack", "terminal", "header", "other"], "description": "输入类型" },
+        "v_min": { "type": "number", "exclusiveMinimum": 0, "description": "最低电压，V" },
+        "v_max": { "type": "number", "exclusiveMinimum": 0, "description": "最高电压，V" },
+        "current_mA": { "type": "number", "exclusiveMinimum": 0, "description": "输入能提供的电流，mA" }
+      }
+    },
+    "battery": {
+      "type": "object",
+      "description": "电池",
+      "required": ["chemistry", "cells"],
+      "additionalProperties": false,
+      "properties": {
+        "chemistry": { "enum": ["li-ion", "lipo", "lifepo4", "nimh", "alkaline", "coin-lithium"], "description": "化学体系" },
+        "cells": { "type": "integer", "minimum": 1, "description": "串联节数" },
+        "capacity_mAh": { "type": ["number", "null"], "description": "容量，mAh；不知道写 null 并提问" },
+        "v_min": { "type": "number", "exclusiveMinimum": 0, "description": "整组最低电压，V；可省略，工具按化学体系补典型值" },
+        "v_max": { "type": "number", "exclusiveMinimum": 0, "description": "整组最高电压，V；可省略" }
+      }
+    },
+    "rail": {
+      "type": "object",
+      "required": ["name", "v_min", "v_max", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_]*$", "description": "网络名，大写，例如 VBUS、VBAT、VSYS、3V3" },
+        "v_min": { "type": "number", "exclusiveMinimum": 0, "description": "最低电压，V" },
+        "v_max": { "type": "number", "exclusiveMinimum": 0, "description": "最高电压，V" },
+        "current_mA": { "type": "number", "minimum": 0, "description": "最大电流，mA" },
+        "source": { "type": "string", "minLength": 1, "description": "从哪来：input、battery，或另一条电源轨的 name" },
+        "via": { "enum": ["direct", "switch", "ldo", "buck", "boost", "buck-boost", "charge-pump", "charger"], "description": "怎么得到：直连、开关、稳压器类型、充电器" }
+      }
+    },
+    "interface": {
+      "type": "object",
+      "required": ["id", "type", "purpose", "user_facing"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["usb-c", "usb-micro", "dc-jack", "battery-connector", "terminal", "header", "switch", "button", "led", "antenna", "sensor", "display", "other"], "description": "接口类型" },
+        "purpose": { "type": "string", "minLength": 1, "description": "用途" },
+        "user_facing": { "type": "boolean", "description": "用户会直接插拔或操作的接口为 true（必须贴板边）" }
+      }
+    },
+    "mounting": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["grounded", "isolated", "none"], "description": "grounded 接地安装孔；isolated 绝缘安装孔；none 不打孔" },
+        "screw": { "enum": ["M2", "M2.5", "M3", null], "description": "螺钉规格" },
+        "count": { "type": "integer", "minimum": 0, "description": "孔数" }
+      }
+    },
+    "constraint": {
+      "type": "object",
+      "required": ["id", "kind", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["no-boost", "max-size", "fixed-outline", "max-cost", "part-lock", "single-side", "layers", "other"], "description": "约束类别" },
+        "text": { "type": "string", "minLength": 1, "description": "约束原文或说明" },
+        "locked": { "type": "boolean", "description": "true：用户明确要求，增量修订时保留" },
+        "value": { "description": "约束的取值（可选），例如尺寸、元数" }
+      }
+    },
+    "assumption": {
+      "type": "object",
+      "required": ["id", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "type": "string", "minLength": 1, "description": "假设了什么、为什么" },
+        "field": { "type": "string", "description": "影响的字段路径，例如 power.battery.capacity_mAh" },
+        "value": { "description": "假设的取值" },
+        "source": { "enum": ["model", "default", "tool"], "description": "model：模型假设；default：未询问用户按默认值；tool：工具补的" }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["id", "q", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "q": { "type": "string", "minLength": 1, "description": "问用户的话，一句" },
+        "field": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$", "description": "回答要填进的字段路径（点号分隔），例如 power.battery.capacity_mAh；工具自动填" },
+        "default": { "description": "默认值：用户不回答或无人可问时使用。矛盾问题写 null" },
+        "options": {
+          "type": "array",
+          "description": "选择题的选项",
+          "items": {
+            "type": "object", "required": ["id", "text"], "additionalProperties": false,
+            "properties": { "id": { "type": "string", "minLength": 1 }, "text": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "kind": { "enum": ["info", "conflict"], "description": "conflict：需求矛盾，必须由用户决定，不能用默认值" },
+        "about": { "type": "string", "description": "关联的矛盾编号（工具写）" },
+        "added_by": { "type": "string", "description": "由谁加的；工具加的写 wish check" }
+      }
+    },
+    "conflict": {
+      "type": "object",
+      "required": ["id", "text", "resolved"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "rule": { "type": "string", "description": "触发的一致性规则，例如 SPEC-C01" },
+        "text": { "type": "string", "minLength": 1, "description": "矛盾是什么" },
+        "resolved": { "type": "boolean", "description": "是否已解决" },
+        "resolution": { "type": "string", "description": "怎么解决的（按用户哪条回答）" },
+        "source": { "type": "string", "description": "model 或 wish check" }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "test-usb5v-in",
+  "title": "5 V Type-C 输入（测试块）",
+  "version": "0.1.0",
+  "category": "power-input",
+  "description": "只用于测试格式和架构检查的最小块：Type-C 只取电，CC1/CC2 各 5.1 kΩ 下拉。不是真正的功能块，器件和数值未经核实。",
+  "test_only": true,
+  "params": {
+    "bulk_cap": { "default": "10uF", "unit": "F", "min": "1uF", "max": "47uF", "series": "E6", "desc": "VBUS 输入电容（测试用的示意范围）" }
+  },
+  "ports": {
+    "VBUS": { "role": "power-out", "net": "VBUS", "v_min": 4.75, "v_max": 5.25, "current_mA": 500, "desc": "5 V 输出（USB 默认电流）" },
+    "GND": { "role": "gnd", "net": "GND" }
+  },
+  "powers": { "VBUS": "up", "GND": "down" },
+  "blocks": [ { "title": "USB-C INPUT", "parts": ["J1", "R1", "R2", "C1"] } ],
+  "parts": [
+    { "id": "J1", "ic": "TEST-USB-C-6P", "pins": { "A9": "VBUS", "B9": "VBUS", "A12": "GND", "B12": "GND", "A5": "CC1", "B5": "CC2" } },
+    { "id": "R1", "value": "5.1k", "pins": { "1": "CC1", "2": "GND" } },
+    { "id": "R2", "value": "5.1k", "pins": { "1": "CC2", "2": "GND" } },
+    { "id": "C1", "value": "${bulk_cap}", "pins": { "1": "VBUS", "2": "GND" } }
+  ],
+  "pcb": { "edge": { "required": true, "side": "left" } },
+  "sources": [ { "title": "测试块，无数据手册", "note": "只用于 WishBoard 自测" } ]
+}

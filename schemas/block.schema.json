@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/block.schema.json",
+  "title": "WishBoard 功能块 blocks/<块 id>/block.json",
+  "description": "以官方 eprj3 Skill 的 recipe 格式为基础扩展：parts、powers、blocks、expect、nets 与官方 design.json 相同，字符串里可以用 ${参数名} 占位。WishBoard 增加 id、title、version、category、params（带单位和范围）、ports、metrics、sch、pcb、geometry、bom、sources。说明见 docs/blocks-format.md。",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "version",
+    "category",
+    "params",
+    "ports",
+    "parts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "块 id，必须与目录名相同"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "中文名称"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "块的版本，例如 0.1.0"
+    },
+    "category": {
+      "enum": [
+        "power-input",
+        "charger",
+        "protection",
+        "power-switch",
+        "regulator",
+        "battery",
+        "oscillator",
+        "led-driver",
+        "indicator",
+        "mcu",
+        "sensor",
+        "comm",
+        "connector",
+        "mechanical",
+        "other"
+      ],
+      "description": "类别"
+    },
+    "description": {
+      "type": "string",
+      "description": "一句话说明"
+    },
+    "test_only": {
+      "type": "boolean",
+      "description": "true：只用于测试的最小块，不能用于真实设计"
+    },
+    "name": {
+      "type": "string",
+      "description": "（官方 recipe 字段）名字"
+    },
+    "type": {
+      "type": "string",
+      "description": "（官方 recipe 字段）类型，例如 switch.low_side"
+    },
+    "bind": {
+      "type": "object",
+      "description": "（官方 recipe 字段）器件角色绑定，原样保留，WishBoard 暂不使用"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "（官方 recipe 字段）设计说明"
+    },
+    "board": {
+      "type": "object",
+      "description": "（官方 recipe 字段）独立成板时的板框（mil），块级不使用，原样保留"
+    },
+    "sheet": {
+      "type": "object",
+      "description": "（官方 recipe 字段）原理图页，块级不使用，原样保留"
+    },
+    "params": {
+      "type": "object",
+      "description": "参数。官方 recipe 的 params 是“名字 → 默认值”，这里扩展为带单位、范围和说明的对象",
+      "additionalProperties": {
+        "$ref": "#/$defs/param"
+      }
+    },
+    "ports": {
+      "type": "object",
+      "description": "块对外的连接点：端口名 → 定义",
+      "additionalProperties": {
+        "$ref": "#/$defs/port"
+      }
+    },
+    "powers": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "up",
+          "down"
+        ]
+      },
+      "description": "（官方）电源网络方向"
+    },
+    "blocks": {
+      "type": "array",
+      "description": "（官方）原理图分块 [{ title, parts }]",
+      "items": {
+        "type": "object"
+      }
+    },
+    "parts": {
+      "type": "array",
+      "description": "（官方 design.json 的 parts 格式）器件；网络名用块内网络名，可用 ${参数名}",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "pins"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z]+[0-9]+$",
+            "description": "块内位号，例如 R1"
+          },
+          "pins": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "引脚 → 块内网络名"
+          }
+        }
+      }
+    },
+    "nets": {
+      "type": "object",
+      "description": "（官方）网络属性，例如线宽"
+    },
+    "expect": {
+      "type": "object",
+      "description": "（官方）设计意图检查的期望"
+    },
+    "metrics": {
+      "type": "object",
+      "description": "由参数算指标的方式：指标 key（与 spec 的标准指标名一致）→ 定义",
+      "additionalProperties": {
+        "$ref": "#/$defs/metric"
+      }
+    },
+    "sch": {
+      "type": "object",
+      "description": "原理图模板，坐标相对块原点；格式同官方 design.json 的 sch（place、wires、flags），由任务 03b 填写"
+    },
+    "pcb": {
+      "$ref": "#/$defs/pcb"
+    },
+    "geometry": {
+      "type": "object",
+      "description": "块内器件的焊盘和外框缓存，格式与官方 build.js --geometry 的输出相同（units、parts、footprints），由任务 03b 填写",
+      "properties": {
+        "units": {
+          "type": "object"
+        },
+        "parts": {
+          "type": "array"
+        },
+        "footprints": {
+          "type": "array"
+        }
+      }
+    },
+    "bom": {
+      "type": "array",
+      "description": "每个器件的采购信息",
+      "items": {
+        "type": "object",
+        "required": [
+          "ref",
+          "lcsc",
+          "mpn",
+          "price_cny",
+          "price_date",
+          "library"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "块内位号"
+          },
+          "lcsc": {
+            "type": "string",
+            "pattern": "^C\\d+$",
+            "description": "立创编号"
+          },
+          "mpn": {
+            "type": "string",
+            "description": "型号"
+          },
+          "price_cny": {
+            "type": "number",
+            "minimum": 0,
+            "description": "单价，元"
+          },
+          "price_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "价格日期 YYYY-MM-DD"
+          },
+          "library": {
+            "enum": [
+              "basic",
+              "extended"
+            ],
+            "description": "嘉立创基础库或扩展库"
+          },
+          "qty": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "数量，默认 1"
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "description": "参考的数据手册",
+      "items": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "section": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "value": {
+      "type": [
+        "number",
+        "string"
+      ],
+      "description": "数字（按 unit）或 \"47k\"、\"10uF\" 这样的字符串"
+    },
+    "param": {
+      "type": "object",
+      "required": [
+        "default",
+        "unit",
+        "desc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "默认值"
+        },
+        "unit": {
+          "type": "string",
+          "description": "单位：Ω、F、V、A、mA、s、Hz、W、%；无单位写空字符串"
+        },
+        "min": {
+          "$ref": "#/$defs/value"
+        },
+        "max": {
+          "$ref": "#/$defs/value"
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "description": "只能从这些值里选"
+        },
+        "series": {
+          "enum": [
+            "E6",
+            "E12",
+            "E24",
+            "E96"
+          ],
+          "description": "取值应属于的 E 系列（提醒用）"
+        },
+        "desc": {
+          "type": "string",
+          "minLength": 1,
+          "description": "说明"
+        }
+      }
+    },
+    "port": {
+      "type": "object",
+      "required": [
+        "role",
+        "net"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": [
+            "power-in",
+            "power-out",
+            "signal-in",
+            "signal-out",
+            "gnd"
+          ],
+          "description": "角色"
+        },
+        "net": {
+          "type": "string",
+          "minLength": 1,
+          "description": "对应的块内网络名"
+        },
+        "v_min": {
+          "$ref": "#/$defs/value",
+          "description": "电压下限，V；power-in 是允许输入的下限，power-out 是输出下限"
+        },
+        "v_max": {
+          "$ref": "#/$defs/value",
+          "description": "电压上限，V"
+        },
+        "current_mA": {
+          "$ref": "#/$defs/value",
+          "description": "power-out：最多能提供的电流；power-in：最多消耗的电流，mA"
+        },
+        "follows": {
+          "type": "string",
+          "description": "power-out 的电压跟随本块另一个端口（例如开关、保护块的输出跟随输入）"
+        },
+        "desc": {
+          "type": "string"
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": [
+        "fn",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fn": {
+          "type": "string",
+          "description": "src/metrics/registry.js 中的函数名，例如 ne555.astable"
+        },
+        "args": {
+          "type": "object",
+          "description": "函数参数：\"${参数名}\" 取参数值，\"${port:端口名}\" 取端口所接网络的标称电压，也可以直接写数值",
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        "out": {
+          "type": "string",
+          "description": "取函数的哪个输出；默认与指标 key 相同"
+        },
+        "desc": {
+          "type": "string"
+        }
+      }
+    },
+    "pcb": {
+      "type": "object",
+      "description": "PCB 模板，坐标相对块原点，单位 mil，由任务 03b 填写",
+      "additionalProperties": false,
+      "properties": {
+        "place": {
+          "type": "object",
+          "description": "位号 → [x, y, 角度]（官方 pcb.place 格式，相对块原点）"
+        },
+        "tracks": {
+          "type": "array",
+          "description": "块内走线（官方 pcb.tracks 格式）"
+        },
+        "vias": {
+          "type": "array",
+          "description": "块内过孔（官方 pcb.vias 格式）"
+        },
+        "bbox": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "块外框 [x1, y1, x2, y2]"
+        },
+        "anchors": {
+          "type": "object",
+          "description": "端口锚点：端口名 → [x, y]，块间布线从这里接出"
+        },
+        "edge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "required"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "是否必须贴板边"
+            },
+            "side": {
+              "enum": [
+                "left",
+                "right",
+                "top",
+                "bottom"
+              ],
+              "description": "块未旋转时朝外的一侧"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "test-555-astable",
+  "title": "555 无稳态振荡（测试块）",
+  "version": "0.1.0",
+  "category": "oscillator",
+  "description": "只用于测试的最小块：标准 555 无稳态接法。供电范围按双极型 NE555 写（4.5～16 V），未经核实，不能用于真实设计。",
+  "test_only": true,
+  "params": {
+    "ra": { "default": "47k", "unit": "Ω", "min": "1k", "max": "1M", "series": "E24", "desc": "RA：VCC 到 DIS" },
+    "rb": { "default": "330k", "unit": "Ω", "min": "1k", "max": "1M", "series": "E24", "desc": "RB：DIS 到 THR/TRIG" },
+    "ct": { "default": "10uF", "unit": "F", "min": "1nF", "max": "100uF", "series": "E6", "desc": "定时电容" }
+  },
+  "ports": {
+    "VCC": { "role": "power-in", "net": "VCC", "v_min": 4.5, "v_max": 16, "current_mA": 10 },
+    "OUT": { "role": "signal-out", "net": "OUT", "v_min": 0, "v_max": 16 },
+    "GND": { "role": "gnd", "net": "GND" }
+  },
+  "powers": { "VCC": "up", "GND": "down" },
+  "parts": [
+    { "id": "U1", "ic": "TEST-555", "pins": { "1": "GND", "2": "THR", "3": "OUT", "4": "VCC", "5": "CV", "6": "THR", "7": "DIS", "8": "VCC" } },
+    { "id": "R1", "value": "${ra}", "pins": { "1": "VCC", "2": "DIS" } },
+    { "id": "R2", "value": "${rb}", "pins": { "1": "DIS", "2": "THR" } },
+    { "id": "C1", "value": "${ct}", "pins": { "1": "THR", "2": "GND" } },
+    { "id": "C2", "value": "10nF", "pins": { "1": "CV", "2": "GND" } }
+  ],
+  "metrics": {
+    "period": { "fn": "ne555.astable", "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" } },
+    "duty": { "fn": "ne555.astable", "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" } },
+    "frequency": { "fn": "ne555.astable", "args": { "ra": "${ra}", "rb": "${rb}", "c": "${ct}" } }
+  },
+  "sources": [ { "title": "测试块，公式见 src/metrics/circuits.js 的 SOURCES.ne555" } ]
+}
