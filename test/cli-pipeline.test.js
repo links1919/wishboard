@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO_ROOT } from './helpers.js';
+import { baseSpec, workWith, BLOCKS_FIXTURE } from './spec-helpers.js';
 import { STEPS } from '../src/pipeline/steps.js';
 import { isImplemented } from '../src/pipeline/runner.js';
 import { cardPath, MAX_LINES } from '../src/pipeline/cards.js';
@@ -56,7 +57,8 @@ test('status：文本和 --json 退出码 0；不是工作目录时为 2', () =>
   const t = run(['status', '--work', work]);
   assert.equal(t.status, 0, t.stderr);
   assert.match(t.stdout, /当前：第 1 步 spec/);
-  assert.match(t.stdout, /compose .*未实现（任务 03b）/);
+  assert.match(t.stdout, /compose .*已实现/);
+  assert.match(t.stdout, /build .*未实现（任务 04）/);
   const j = JSON.parse(run(['status', '--work', work, '--json']).stdout);
   assert.equal(j.current, 'spec');
   assert.equal(j.steps.length, 10);
@@ -127,13 +129,34 @@ test('level：退出码 0 并跳过 floorplan，--reason 记进历史；非法�
   assert.equal(run(['level', '--work', work]).status, 2);
 });
 
-test('schema：floorplan、routes 草案退出码 0；未知格式或缺参数为 2', () => {
+test('schema：floorplan、routes 定稿格式退出码 0；未知格式或缺参数为 2', () => {
   const r = run(['schema', 'floorplan']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /\* blocks\[\]\.instance/);
-  assert.match(r.stdout, /草案/);
+  assert.match(r.stdout, /\* blocks\.<名字>\.x/);
+  assert.match(r.stdout, /mounting\.screw/);
+  assert.doesNotMatch(r.stdout, /草案/);
   const j = JSON.parse(run(['schema', 'routes', '--json']).stdout);
   assert.equal(j.properties.version.const, 1);
   assert.equal(run(['schema', 'nope']).status, 2);
   assert.equal(run(['schema']).status, 2);
+});
+
+test('compose（第 4 步）：已实现，步骤卡不再说“尚未实现”；测试块没有原理图和 PCB 模板，compose 不通过（1）并说明原因（COMP-B01）', async () => {
+  const withBlocks = { WISH_BLOCKS_PATH: BLOCKS_FIXTURE };
+  const work = await workWith(baseSpec());
+  run(['check', '--work', work]);
+  run(['check', '--work', work]);
+  fs.writeFileSync(path.join(work, 'blocks.json'), JSON.stringify({ version: 1, instances: [
+    { id: 'usb', block: 'test-usb5v-in', ports: { VBUS: 'VBUS', GND: 'GND' } },
+    { id: 'osc', block: 'test-555-astable', params: { rb: '330k' }, ports: { VCC: 'VBUS', OUT: 'NC', GND: 'GND' } }
+  ] }));
+  const a = run(['check', '--work', work], withBlocks);
+  assert.equal(a.status, 0, a.stdout);
+  const nx = run(['next', '--work', work]);
+  assert.match(nx.stdout, /第 4\/10 步：compose/);
+  assert.doesNotMatch(nx.stdout, /尚未实现/);
+  const c = run(['check', '--work', work], withBlocks);
+  assert.equal(c.status, 1, c.stdout + c.stderr);
+  assert.match(c.stdout, /COMP-B01/);
+  assert.match(c.stdout, /仅测试用的块/);
 });

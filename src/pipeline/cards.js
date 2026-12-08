@@ -66,10 +66,17 @@ export function renderNext(work, state, { notes = [], implemented, blocked = nul
     head.push(`上次检查：不通过（${rec.last.errors} 个错误：${rec.last.codes.join('、') || '—'}）。完整错误再运行一次 check 查看`);
   }
   if (rec.failures >= FAIL_LIMIT) {
+    // 只列当前档位真正可行的选项：L1 已是最低档，不能再降
     const lower = lowerLevel(state.level);
-    head.push(`这一步已连续 ${rec.failures} 次不通过。不要再猜，二选一：`);
-    if (lower) head.push(`  ① 从 ${state.level} 降一级：${cmd} level --work ${workShown} ${lower} --reason "第 ${step.n} 步连续 ${rec.failures} 次不通过"　${LEVEL_CN[lower]}`);
-    head.push(`  ${lower ? '②' : '①'} 把 check 的错误原文发给用户，问用户怎么办`);
+    const options = [];
+    if (lower) options.push(`从 ${state.level} 降一级：${cmd} level --work ${workShown} ${lower} --reason "第 ${step.n} 步连续 ${rec.failures} 次不通过"　${LEVEL_CN[lower]}`);
+    options.push('把 check 的错误原文发给用户，问用户怎么办');
+    if (options.length === 1) {
+      head.push(`这一步已连续 ${rec.failures} 次不通过。不要再猜，下一步：${options[0]}${lower ? '' : `（${state.level} 已是最低档，不能再降）`}`);
+    } else {
+      head.push(`这一步已连续 ${rec.failures} 次不通过。不要再猜，${['', '', '二', '三'][options.length]}选一：`);
+      options.forEach((o, i) => head.push(`  ${'①②③'[i]} ${o}`));
+    }
   }
   const impl = implemented(step.id);
   if (!impl) {

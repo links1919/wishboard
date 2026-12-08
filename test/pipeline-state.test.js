@@ -69,7 +69,7 @@ test('校验失败：尝试次数和连续失败次数各加 1，当前步骤不
   assert.deepEqual([s.steps.spec.attempts, s.steps.spec.failures, s.current], [3, 0, 'confirm']);
 });
 
-test('连续 3 次失败：wish next 建议降一级或询问用户；L1 时只建议询问用户', async () => {
+test('连续 3 次失败：L2 二选一（降一级或询问用户）；L1 已是最低档，只有“下一步：询问用户”，标题与选项数一致', async () => {
   const work = tmpWork();
   initWork(work, { wish: 'x' });
   for (let i = 0; i < 2; i += 1) await runCheck(work, { impls: all(fail) });
@@ -79,15 +79,17 @@ test('连续 3 次失败：wish next 建议降一级或询问用户；L1 时只�
   await runCheck(work, { impls: all(fail) });
   card = renderNext(work, loadState(work), { implemented: () => true });
   assert.match(card, /已连续 3 次不通过/);
-  assert.match(card, /从 L2 降一级：node .*level --work .* L1 --reason "第 1 步连续 3 次不通过"/);
+  assert.match(card, /不要再猜，二选一：/);
+  assert.match(card, /① 从 L2 降一级：node .*level --work .* L1 --reason "第 1 步连续 3 次不通过"/);
   assert.match(card, /② 把 check 的错误原文发给用户/);
+  assert.doesNotMatch(card, /③/);
 
   const w1 = tmpWork();
   initWork(w1, { wish: 'x', level: 'L1' });
   for (let i = 0; i < 3; i += 1) await runCheck(w1, { impls: all(fail) });
   const c1 = renderNext(w1, loadState(w1), { implemented: () => true });
-  assert.doesNotMatch(c1, /降一级/);
-  assert.match(c1, /① 把 check 的错误原文发给用户/);
+  assert.doesNotMatch(c1, /降一级|二选一|①/);
+  assert.match(c1, /已连续 3 次不通过。不要再猜，下一步：把 check 的错误原文发给用户，问用户怎么办（L1 已是最低档，不能再降）/);
 });
 
 test('断点续跑：进度只在磁盘上，重新读取 state.json 后从同一步继续', async () => {

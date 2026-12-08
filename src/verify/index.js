@@ -30,7 +30,7 @@ export function resolveInputs({ work = null, spec, design, geometry, project }) 
   };
   if (!r.design) {
     throw new InputError(work
-      ? `工作目录里还没有 design.json（第 4 步 compose 尚未实现，任务 03b）；可以用 --design 指定`
+      ? `工作目录里还没有 design.json（先完成第 4 步 compose）；可以用 --design 指定`
       : 'verify 需要 --design <design.json>，或 --work <工作目录>');
   }
   for (const k of ['spec', 'design', 'geometry']) if (r[k] && !fs.existsSync(r[k])) throw new InputError(`找不到 --${k} 文件：${r[k]}`);
@@ -45,9 +45,12 @@ function pipelineGate(work) {
   const state = loadState(work);
   const before = STEPS.filter((s) => s.id !== 'verify' && s.id !== 'export' && applicable(s, state.level));
   const pending = before.filter((s) => !['passed', 'skipped'].includes(state.steps[s.id].status));
+  // 需要客户端的步骤（第 8 步 build；L2 的第 7 步客户端自动布线）离线做不了，原因写成“待客户端”
+  const clientWait = (s) => (s.needsClient && !isImplemented(s.id) ? `第 ${s.n} 步 ${s.id} 待客户端（${s.plannedIn || '未排期'}）`
+    : s.id === 'route' && state.level === 'L2' ? `第 ${s.n} 步 ${s.id} 待客户端自动布线（任务 04）` : null);
   const items = pending.map((s) => ({
-    level: 'error', text: `第 ${s.n} 步 ${s.id} 还没有通过（${state.steps[s.id].status}）`,
-    fix: isImplemented(s.id) ? '运行 wish next 看当前步骤' : `这一步尚未实现（${s.plannedIn || '未排期'}）`
+    level: 'error', text: clientWait(s) || `第 ${s.n} 步 ${s.id} 还没有通过（${state.steps[s.id].status}）`,
+    fix: clientWait(s) ? '离线工具做不了这一步，等任务 04 接入客户端' : isImplemented(s.id) ? '运行 wish next 看当前步骤' : `这一步尚未实现（${s.plannedIn || '未排期'}）`
   }));
   return {
     id: 'pipeline', verdict: pending.length ? 'fail' : 'pass', level: state.level,
@@ -105,16 +108,21 @@ function layoutGate(design, geometryFile) {
   }
   for (const r of shouldFail) items.push({ level: 'warning', code: r.id, text: line(r, '不通过', r.evidence || []), fix: r.fix || null });
   for (const r of shouldUnknown) items.push({ level: 'warning', code: r.id, unknown: true, text: line(r, '无法判断', r.evidence || []), fix: r.fix || null });
+  // L2：块间网络留给客户端自动布线（任务 04），expand 记在 meta.wishboard.unrouted 里——列为“待布线”，不算失败
+  const unrouted = (design.meta && design.meta.wishboard && Array.isArray(design.meta.wishboard.unrouted)) ? design.meta.wishboard.unrouted : [];
+  for (const n of unrouted) items.push({ level: 'info', code: 'UNROUTED', text: `待布线：${n.net}（${(n.blocks || []).join(' ↔ ')}），块间走线由客户端自动布线完成（任务 04），不算失败`, fix: null });
   const blocking = !placed || !geometry || mustFail.length || mustUnknown.length;
   const rate = `质量分（通过率）${pr.pass}/${pr.of}${pr.of ? `（${(pr.ratio * 100).toFixed(1)} %）` : ''}`;
   const head = [!placed ? '没有 PCB 布局' : null, !geometry ? '缺少 geometry.json' : null].filter(Boolean);
   return {
     id: 'layout', verdict: blocking ? 'fail' : 'pass',
     summary: `${head.length ? `${head.join('；')}；` : ''}${rate}；must 级不通过 ${mustFail.length} 条、无法判断 ${mustUnknown.length} 条（都算不通过）；`
-      + `should 级不通过 ${shouldFail.length} 条、无法判断 ${shouldUnknown.length} 条（不卡关，只计入通过率）`,
+      + `should 级不通过 ${shouldFail.length} 条、无法判断 ${shouldUnknown.length} 条（不卡关，只计入通过率）`
+      + `${unrouted.length ? `；块间待布线 ${unrouted.length} 个网络（不算失败）` : ''}`,
     counts: c, passRate: pr,
     must: { fail: mustFail.map((r) => r.id), unknown: mustUnknown.map((r) => r.id) },
     should: { fail: shouldFail.map((r) => r.id), unknown: shouldUnknown.map((r) => r.id) },
+    unrouted,
     items,
     notes: geometry ? [] : [`没有提供 geometry（--geometry 或工作目录里的 geometry.json）。${NO_GEOMETRY_FIX}`]
   };

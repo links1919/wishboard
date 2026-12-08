@@ -1,48 +1,125 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "wishboard/routes.schema.json",
-  "title": "WishBoard 手写走线 routes.json（草案）",
-  "description": "草案，由任务 03b 定义。只有 L3 档位在第 7 步写这个文件；字段与官方 design.json 的 pcb.tracks、pcb.vias 相同。坐标单位 mil，Y 轴向上。",
+  "title": "WishBoard 块间走线 routes.json",
+  "description": "块与块之间的走线。L3 档位由模型在第 7 步写；L1 板模板自带一份（boards/<板 id>/routes.json）。端点写“实例.端口”（例如 chg.BAT），由工具换算成该端口锚点的板坐标；中间点用板坐标。坐标单位 mil，Y 轴向上。块内走线来自功能块模板，不要写在这里。",
   "type": "object",
-  "required": ["version", "tracks"],
+  "required": [
+    "version",
+    "tracks"
+  ],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1, "description": "格式版本，固定为 1" },
-    "units": { "const": "mil", "description": "坐标单位，固定为 mil（可省略）" },
+    "version": {
+      "const": 1,
+      "description": "格式版本，固定为 1"
+    },
     "tracks": {
       "type": "array",
-      "description": "走线，每条是一串折线点",
+      "description": "走线",
       "items": {
         "type": "object",
-        "required": ["net", "layer", "width", "points"],
+        "required": [
+          "net",
+          "layer",
+          "width",
+          "from",
+          "to"
+        ],
         "additionalProperties": false,
         "properties": {
-          "net": { "type": "string", "minLength": 1, "description": "网络名" },
-          "layer": { "enum": [1, 2], "description": "1 顶层，2 底层" },
-          "width": { "type": "number", "exclusiveMinimum": 0, "description": "线宽，mil；电源线宽用 wish calc trace-width 算" },
-          "points": {
+          "net": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_]*$",
+            "description": "网络名（blocks.json 里端口所接的系统网络）"
+          },
+          "layer": {
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 顶层，2 底层"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "线宽，mil；电源线宽用 wish calc trace-width 算"
+          },
+          "from": {
+            "$ref": "#/$defs/end"
+          },
+          "to": {
+            "$ref": "#/$defs/end"
+          },
+          "via": {
             "type": "array",
-            "minItems": 2,
-            "description": "折线点 [[x, y], ...]，mil",
-            "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+            "description": "中间点 [[x, y], ...]，板坐标，mil。拐角用 45°：相邻两点要么水平、要么竖直、要么 45° 斜线",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "note": {
+            "type": "string"
           }
         }
       }
     },
     "vias": {
       "type": "array",
-      "description": "过孔",
+      "description": "换层过孔（块间走线需要换层时）",
       "items": {
         "type": "object",
-        "required": ["net", "at"],
+        "required": [
+          "net",
+          "at"
+        ],
         "additionalProperties": false,
         "properties": {
-          "net": { "type": "string", "minLength": 1 },
-          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y]，mil" },
-          "diameter": { "type": "number", "exclusiveMinimum": 0, "description": "外径，mil" },
-          "drill": { "type": "number", "exclusiveMinimum": 0, "description": "孔径，mil" }
+          "net": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_]*$"
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y]，mil"
+          },
+          "diameter": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "外径，mil，默认 24"
+          },
+          "drill": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "孔径，mil，默认 12"
+          }
         }
       }
+    }
+  },
+  "$defs": {
+    "end": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "pattern": "^[a-z][a-z0-9_]*\\.[A-Z0-9_]+$",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "端点：\"实例.端口\"（例如 chg.BAT），或板坐标 [x, y]（例如接到换层过孔）"
     }
   }
 }

@@ -1,68 +1,154 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "wishboard/floorplan.schema.json",
-  "title": "WishBoard 平面布局 floorplan.json（草案）",
-  "description": "草案，任务 03b 实现第 5、6 步时可能调整。第 5 步：L2、L3 由模型写，L1 取自板模板。坐标单位 mil，原点在板框左下角，Y 轴向上，与官方 design.json 的 pcb.place 一致。",
+  "title": "WishBoard 平面布局 floorplan.json",
+  "description": "第 5 步：L2、L3 由模型写，L1 取自板模板（boards/<板 id>/floorplan.json）。板子尺寸用毫米并取整到 0.5 mm；块坐标是块原点在板上的位置，单位 mil，原点在板框左下角，Y 轴向上，旋转为逆时针，与官方 design.json 的 pcb.place 一致。安装孔由 wish expand 按 mounting 自动放在四角。",
   "type": "object",
-  "required": ["version", "board", "blocks"],
+  "required": [
+    "version",
+    "board",
+    "blocks"
+  ],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1, "description": "格式版本，固定为 1" },
-    "units": { "const": "mil", "description": "坐标单位，固定为 mil（可省略）" },
+    "version": {
+      "const": 1,
+      "description": "格式版本，固定为 1"
+    },
     "board": {
       "type": "object",
-      "description": "板框（矩形）",
-      "required": ["width", "height"],
+      "description": "板框（矩形），单位 mm，取 0.5 mm 的整数倍（WL-OUT-002）",
+      "required": [
+        "width_mm",
+        "height_mm"
+      ],
       "additionalProperties": false,
       "properties": {
-        "width": { "type": "number", "exclusiveMinimum": 0, "description": "板宽，mil" },
-        "height": { "type": "number", "exclusiveMinimum": 0, "description": "板高，mil" },
-        "corner_radius": { "type": "number", "minimum": 0, "description": "圆角半径，mil；0 表示直角" }
-      }
-    },
-    "blocks": {
-      "type": "array",
-      "description": "每个功能块实例放在哪里。实例 id 来自 blocks.json",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "required": ["instance", "at"],
-        "additionalProperties": false,
-        "properties": {
-          "instance": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "blocks.json 中的实例 id" },
-          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "块原点在板上的坐标 [x, y]，mil" },
-          "rotation": { "enum": [0, 90, 180, 270], "description": "旋转角度（逆时针），默认 0" },
-          "side": { "const": "top", "description": "放在哪一面；目前只支持顶层" },
-          "edge": { "enum": ["left", "right", "top", "bottom", null], "description": "必须贴板边的块（功能块 pcb.edge.required 为 true）写贴哪条边" },
-          "locked": { "type": "boolean", "description": "true 表示位置已锁定，增量修订时不能动" }
+        "width_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "板宽，mm，例如 50"
+        },
+        "height_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "板高，mm，例如 30"
         }
       }
     },
     "mounting": {
-      "type": "array",
-      "description": "安装孔",
-      "items": {
+      "type": "object",
+      "description": "安装孔：wish expand 在四角放安装孔块（mounting-holes），孔心离两条板边都是 max(3 mm, 禁布半径, 过孔环外缘 + 12 mil)，向上取到 5 mil 网格（src/blocks/mounting.js）；M2.5 接地孔是 165 mil",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "grounded",
+            "isolated",
+            "none"
+          ],
+          "description": "grounded 接地孔（带过孔环），isolated 绝缘孔，none 不打孔"
+        },
+        "screw": {
+          "enum": [
+            "M2",
+            "M2.5",
+            "M3"
+          ],
+          "description": "螺钉规格；不写时短边 < 30 mm 取 M2.5，否则 M3"
+        },
+        "count": {
+          "enum": [
+            4
+          ],
+          "description": "孔数，目前固定 4（四角）"
+        }
+      }
+    },
+    "blocks": {
+      "type": "object",
+      "description": "每个功能块实例放在哪里：实例 id（blocks.json 里的）→ 位置。块外框、是否必须贴边用 wish blocks show <块 id> 查看",
+      "additionalProperties": {
         "type": "object",
-        "required": ["at", "screw"],
+        "required": [
+          "x",
+          "y"
+        ],
         "additionalProperties": false,
         "properties": {
-          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "孔中心 [x, y]，mil" },
-          "screw": { "enum": ["M2", "M2.5", "M3"], "description": "螺钉规格" },
-          "grounded": { "type": "boolean", "description": "true 接地（带过孔环），false 绝缘；默认取 spec 的 mechanical.mounting.type" }
+          "x": {
+            "type": "number",
+            "description": "块原点 x，mil，取 5 的整数倍"
+          },
+          "y": {
+            "type": "number",
+            "description": "块原点 y，mil，取 5 的整数倍"
+          },
+          "rot": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "description": "旋转角度（逆时针），默认 0"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "true 表示位置已锁定，增量修订时不能动"
+          }
+        }
+      }
+    },
+    "silk": {
+      "type": "object",
+      "description": "板级丝印：板名、版本（日期由工具写入）",
+      "additionalProperties": false,
+      "properties": {
+        "boardName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "板名，例如 WishBoard-555"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^V\\d+(\\.\\d+)*$",
+          "description": "版本，例如 V1.0"
         }
       }
     },
     "keepouts": {
       "type": "array",
-      "description": "禁布区",
+      "description": "板级禁布区（例如天线净空、外壳卡扣）",
       "items": {
         "type": "object",
-        "required": ["rect", "reason"],
+        "required": [
+          "rect",
+          "reason"
+        ],
         "additionalProperties": false,
         "properties": {
-          "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x1, y1, x2, y2]，mil" },
-          "layers": { "enum": ["all", "top", "bottom"], "description": "作用的层，默认 all" },
-          "reason": { "type": "string", "minLength": 1, "description": "为什么禁布" }
+          "rect": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "[x1, y1, x2, y2]，mil"
+          },
+          "kind": {
+            "type": "string",
+            "description": "类别，例如 antenna、mechanical"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "为什么禁布"
+          }
         }
       }
     }

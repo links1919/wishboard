@@ -17,7 +17,7 @@ export function localTime(iso) {
 const mark = (v) => ({ pass: '✓ 通过', fail: '✗ 不通过', skip: '— 跳过' }[v] || v);
 
 function itemLines(items, n = MAX_LIST) {
-  const out = items.slice(0, n).map((it) => `- ${it.level === 'error' ? '✗' : '!'} ${it.text}${it.fix ? `\n  - 修改：${it.fix}` : ''}`);
+  const out = items.slice(0, n).map((it) => `- ${it.level === 'error' ? '✗' : it.level === 'info' ? '·' : '!'} ${it.text}${it.fix ? `\n  - 修改：${it.fix}` : ''}`);
   if (items.length > n) out.push(`- ……另有 ${items.length - n} 条，见 verify.json`);
   return out;
 }

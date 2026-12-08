@@ -1,30 +1,32 @@
 ## 目标
-把每个功能块实例放到板上，写 floorplan.json。L1 档位跳过这一步（用板模板）。
-
-## 状态
-格式是草案，检查尚未实现（任务 03b）。现在停下并报告，不要先写这个文件。
+把每个功能块实例放到板上，写 floorplan.json（L2、L3）。L1 档位跳过这一步：用板模板的布局。
 
 ## 输入
 - {{work}}/spec.json 的 mechanical（尺寸上限、安装方式）
 - {{work}}/blocks.json 的实例
-- 每个块的外框、是否必须贴边：{{wish}} blocks show <块 id>
+- 每个块的外框、锚点、是否必须贴边：{{wish}} blocks show <块 id>
+- 参考答案：{{wish}} boards show 555-breathing-typec（L1 板模板的布局）
 
-## 输出（草案）
+## 输出
 - 文件 {{work}}/floorplan.json，格式见 {{wish}} schema floorplan
-- 坐标单位 mil，原点在板框左下角，Y 轴向上。
+- 板子尺寸用 mm（取 0.5 mm 的整数倍）；块坐标是块外框左下角在板上的位置，单位 mil，原点在板框左下角，Y 轴向上。
 
 ## 最小示例
-{ "version": 1, "board": { "width": 1900, "height": 1100 },
-  "blocks": [ { "instance": "usb", "at": [0, 550], "rotation": 0, "edge": "left" } ],
-  "mounting": [ { "at": [120, 120], "screw": "M2" } ] }
+{ "version": 1, "board": { "width_mm": 54, "height_mm": 37 },
+  "mounting": { "type": "grounded", "screw": "M2.5", "count": 4 },
+  "blocks": { "usb": { "x": 0, "y": 650, "rot": 0 }, "chg": { "x": 630, "y": 630, "rot": 0 } },
+  "silk": { "boardName": "WishBoard-555", "version": "V1.0" } }
 
 ## 规则
-- 面向用户的接口块必须贴板边，插口朝外。
-- 块与块的外框不能重叠。
-- 摆放顺序：接口 → 电源 → 主功能 → 指示灯。
+- rot 一律写 0：块内芯片 1 脚、二极管阴极的方向是全板统一的，旋转会破坏它（WL-DFM-003）。
+- 必须贴边的块（blocks show 里写了 edge）：外框那一侧离板边 ≤ 20 mil。
+- 块外框之间至少留 50 mil；四角留给安装孔（工具自动放）。
+- 按信号流向摆：接口 → 充电 → 电池 → 开关 → 主功能 → 指示；端口锚点相对的块放在一起。
+- 坐标取 5 的整数倍。
+
+## 验收
+- {{wish}} check 会逐条给出修改建议，例如“把 usb 块向左移 120 mil”：照做即可。
 
 ## 常见错误
-- 用 mm 写坐标。这里一律用 mil（1 mm ≈ 39.37 mil）。
-
-## 需要数值时
-用 {{wish}} calc，不要自己算。
+- 用 mm 写块坐标。块坐标一律用 mil（1 mm ≈ 39.37 mil）。
+- 板子比 spec 的尺寸上限大（FP-D02）：先压缩块间距，还放不下就问用户。

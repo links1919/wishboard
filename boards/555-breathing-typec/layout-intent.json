@@ -1,0 +1,8 @@
+{
+  "$comment": "需要额外补充的 meta.layout：wish expand 合并到功能块和平面布局生成的 meta.layout 上（数组追加，对象浅合并）。",
+  "sensitiveNets": ["OSC_THR", "OSC_DIS", "OSC_CV", "LED_BREATH"],
+  "notes": [
+    "sensitiveNets：555 的定时网络（THR、DIS、CV）和 LED 块 RC 积分节点 LED_BREATH 都是高阻抗节点（47k～330k），显式声明给 WL-SIG-001，不靠网络名推断",
+    "GND 不走线：两面地铜（pours）在任务 04 由客户端生成，连通性检查按声明的铺铜近似"
+  ]
+}

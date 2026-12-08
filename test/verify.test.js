@@ -221,7 +221,8 @@ test('流水线关卡：前面的步骤没通过时不通过；verify 只出报�
   const r = runVerify({ work, design: MINI });
   assert.equal(gate(r, 'pipeline').verdict, 'fail');
   assert.match(gate(r, 'pipeline').items[0].text, /第 1 步 spec 还没有通过（pending）/);
-  assert.match(gate(r, 'pipeline').items.find((i) => i.text.includes('compose')).fix, /尚未实现（任务 03b）/);
+  assert.match(gate(r, 'pipeline').items.find((i) => i.text.includes('compose')).fix, /运行 wish next/);
+  assert.match(gate(r, 'pipeline').items.find((i) => i.text.includes('build')).text, /第 8 步 build 待客户端（任务 04）/);
   assert.equal(r.top[0].gate, 'pipeline');
   assert.equal(loadState(work).done, false);
 });

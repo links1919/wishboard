@@ -52,7 +52,7 @@ test('verify --work：工作目录还没有 design.json 时为 2；流水线没�
   run(['init', '--work', work, '--wish', '做一块呼吸灯']);
   const r = run(['verify', '--work', work]);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /第 4 步 compose 尚未实现/);
+  assert.match(r.stderr, /还没有 design\.json（先完成第 4 步 compose）/);
   fs.copyFileSync(path.join(REPO_ROOT, MINI), path.join(work, 'design.json'));
   const r2 = run(['verify', '--work', work]);
   assert.equal(r2.status, 1);
@@ -69,7 +69,6 @@ test('case：list、回放与预期一致为 0；与预期不一致为 1；未�
   const r = run(['case', 'run', '04', '--replay']);
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /结论：与预期一致/);
-  assert.equal(JSON.parse(run(['case', 'run', '01', '--replay', '--json']).stdout).stopped.step, 'architecture');
 
   const dir = tmp();
   fs.cpSync(path.join(REPO_ROOT, 'cases', '04-conflict-boost'), path.join(dir, '04-conflict-boost'), { recursive: true });

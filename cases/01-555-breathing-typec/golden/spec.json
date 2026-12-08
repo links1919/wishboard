@@ -62,8 +62,8 @@
   ],
   "questions": [
     { "id": "Q1", "q": "电池容量大约多少 mAh？", "field": "power.battery.capacity_mAh", "default": 500 },
-    { "id": "Q2", "q": "板子最大宽度多少 mm？", "field": "mechanical.max_width_mm", "default": 50 },
-    { "id": "Q3", "q": "板子最大高度多少 mm？", "field": "mechanical.max_height_mm", "default": 30 },
+    { "id": "Q2", "q": "板子最大宽度多少 mm？", "field": "mechanical.max_width_mm", "default": 55 },
+    { "id": "Q3", "q": "板子最大高度多少 mm？", "field": "mechanical.max_height_mm", "default": 40 },
     {
       "id": "Q4",
       "q": "板子怎么固定？",

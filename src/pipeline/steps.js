@@ -19,13 +19,13 @@ export const STEPS = [
   { id: 'spec', n: 1, title: '写规格', actor: 'model', files: ['spec.json'], schema: 'spec', plannedIn: '任务 03' },
   { id: 'confirm', n: 2, title: '一次性向用户确认问题', actor: 'model', files: ['spec.json'], plannedIn: '任务 03' },
   { id: 'architecture', n: 3, title: '选功能块（架构）', actor: 'model', files: ['blocks.json'], schema: 'blocks', plannedIn: '任务 03' },
-  { id: 'compose', n: 4, title: '由功能块生成 design.json（无布局）和 bom.json', actor: 'tool', files: ['design.json', 'bom.json'], plannedIn: '任务 03b' },
+  { id: 'compose', n: 4, title: '由功能块生成 design.json（无布局）、geometry.json 和 bom.json', actor: 'tool', files: ['design.json', 'geometry.json', 'bom.json'], plannedIn: '任务 03b' },
   { id: 'floorplan', n: 5, title: '摆放功能块（平面布局）', actor: 'model', files: ['floorplan.json'], schema: 'floorplan', skipAt: ['L1'], plannedIn: '任务 03b' },
-  { id: 'expand', n: 6, title: '展开布局，写回 design.json', actor: 'tool', files: ['design.json'], plannedIn: '任务 03b' },
+  { id: 'expand', n: 6, title: '展开布局，写回 design.json', actor: 'tool', files: ['design.json', 'geometry.json'], plannedIn: '任务 03b' },
   {
     id: 'route', n: 7, title: '布线',
     actor: { L1: 'tool', L2: 'tool', L3: 'model' },
-    files: { L1: [], L2: [], L3: ['routes.json'] },
+    files: { L1: [], L2: [], L3: ['routes.json', 'design.json', 'geometry.json'] },
     schema: 'routes',
     plannedIn: 'L1 板模板与 L3 routes.json：任务 03b；L2 客户端自动布线：任务 04'
   },
