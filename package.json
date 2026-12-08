@@ -1,0 +1,16 @@
+{
+  "name": "wishboard",
+  "version": "0.2.0",
+  "private": true,
+  "description": "WishBoard 许愿板：许愿式硬件开发 Agent 的离线工具（wish lint-pcb 布局检查、wish trace-width 线宽计算）",
+  "type": "module",
+  "bin": {
+    "wish": "bin/wish.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,47 @@
+// 板框类规则：WL-OUT-002、WL-OUT-003（WL-OUT-001 圆角只能人工检查）。
+import * as G from '../geom/index.js';
+import { pass, fail, na, needGeometry, listText, f1, nearestEdge, EDGE_CN, unknown } from './common.js';
+
+/** WL-OUT-002 板子尺寸取整 */
+function out002(ctx) {
+  if (!ctx.board.valid) return unknown(['design.json 没有有效的 board.width、board.height']);
+  const ev = [];
+  let bad = false;
+  for (const [name, mil] of [['宽', ctx.board.width], ['高', ctx.board.height]]) {
+    const mm = G.mil2mm(mil);
+    const near = Math.round(mm * 2) / 2;
+    const diff = Math.abs(mm - near);
+    const ok = diff <= 0.01 + 1e-9;
+    if (!ok) bad = true;
+    ev.push(`${name} ${f1(mil)} mil = ${mm.toFixed(3)} mm，最近的 0.5 mm 整数倍是 ${near} mm，相差 ${diff.toFixed(3)} mm${ok ? ' ≤ 0.01 mm' : ' > 0.01 mm'}`);
+  }
+  if (bad) return fail(ev, '把 board.width、board.height 先按毫米取整（步长 0.5 mm）再换算成 mil，例如 48 mm = 1889.76 mil，28 mm = 1102.36 mil');
+  return pass(ev);
+}
+
+/** WL-OUT-003 器件离板边至少 1 mm */
+function out003(ctx) {
+  const g = needGeometry(ctx);
+  if (g) return g;
+  const LIMIT = 40;
+  const declared = new Set(ctx.layout.connectors.map((c) => String(c.ref)));
+  const exempt = (p) => declared.has(p.id) || p.kind === 'connector' || p.kind === 'switch' || p.kind === 'mountingHole';
+  const list = ctx.partList.filter((p) => p.bbox && !exempt(p));
+  if (!list.length) return na(['没有需要检查的非边缘器件']);
+  const bad = [];
+  let minAll = null;
+  for (const p of list) {
+    const ne = nearestEdge(ctx, p.bbox);
+    if (minAll === null || ne.dist < minAll.dist) minAll = { id: p.id, ...ne };
+    if (ne.dist < LIMIT) bad.push({ id: p.id, ...ne });
+  }
+  const exemptIds = ctx.partList.filter((p) => p.bbox && exempt(p)).map((p) => p.id);
+  const head = `检查 ${list.length} 个器件；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔）`;
+  if (bad.length) {
+    bad.sort((a, b) => a.dist - b.dist);
+    return fail([head, listText(bad.map((b) => `${b.id} 外框距${EDGE_CN[b.edge]}板边 ${f1(b.dist)} mil < ${LIMIT} mil`))], `把这些器件向板内移动，外框到板边 ≥ ${LIMIT} mil`);
+  }
+  return pass([head, `最小的是 ${minAll.id} 距${EDGE_CN[minAll.edge]}板边 ${f1(minAll.dist)} mil ≥ ${LIMIT} mil`]);
+}
+
+export const rules = { 'WL-OUT-002': out002, 'WL-OUT-003': out003 };

@@ -1,0 +1,108 @@
+// 规则实现共用的小工具。
+import * as G from '../geom/index.js';
+
+export const PASS = 'pass';
+export const FAIL = 'fail';
+export const UNKNOWN = 'unknown';
+export const NA = 'na';
+export const MANUAL = 'manual';
+
+export const f1 = (v) => (Number.isFinite(v) ? Number(v).toFixed(1) : String(v));
+export const f2 = (v) => (Number.isFinite(v) ? Number(v).toFixed(2) : String(v));
+export const pt = (p) => `(${f1(p[0])}, ${f1(p[1])})`;
+export const rectText = (r) => `X ${f1(r.x1)}–${f1(r.x2)}、Y ${f1(r.y1)}–${f1(r.y2)}`;
+
+export function result(status, evidence = [], fix = null, extra = {}) {
+  return { status, evidence: (Array.isArray(evidence) ? evidence : [evidence]).filter(Boolean), fix: fix || null, ...extra };
+}
+
+export const pass = (ev, extra) => result(PASS, ev, null, extra);
+export const fail = (ev, fix, extra) => result(FAIL, ev, fix, extra);
+export const unknown = (ev, fix, extra) => result(UNKNOWN, ev, fix, extra);
+export const na = (ev, extra) => result(NA, ev, null, extra);
+
+export const NO_GEOMETRY = '缺少 --geometry 输出，无法获得焊盘位置和器件外框';
+
+export function needGeometry(ctx) {
+  return ctx.hasGeometry ? null : unknown([NO_GEOMETRY], '用官方 build.js --design design.json --dir <project> --geometry 导出几何数据后重新运行');
+}
+
+/** 多个子项的结论合成整条规则的结论：有不通过就不通过；否则有无法判断就无法判断；否则通过。 */
+export function combine(statuses) {
+  if (statuses.includes(FAIL)) return FAIL;
+  if (statuses.includes(UNKNOWN)) return UNKNOWN;
+  if (statuses.includes(PASS)) return PASS;
+  return NA;
+}
+
+/** 列表太长时只显示前 n 项。 */
+export function listText(items, n = 8, sep = '；') {
+  if (items.length <= n) return items.join(sep);
+  return `${items.slice(0, n).join(sep)}${sep}……共 ${items.length} 项`;
+}
+
+/** 走线编号：pcb.tracks 的下标，与人工评审中的 #N 一致。 */
+export const trackName = (t) => `#${t.index}（${t.net}，层 ${t.layer}，${f1(t.width)} mil）`;
+
+/** 板上器件（有坐标、有几何数据）。 */
+export const placedParts = (ctx) => ctx.partList.filter((p) => p.place && p.bbox);
+
+/** 器件外框到四条板边的最小距离与对应的边。 */
+export function nearestEdge(ctx, r) {
+  const d = G.edgeDistances(r, ctx.board.width, ctx.board.height);
+  let best = null;
+  for (const [edge, v] of Object.entries(d)) if (best === null || v < best[1]) best = [edge, v];
+  return { edge: best[0], dist: best[1], all: d };
+}
+
+export const EDGE_CN = { left: '左', right: '右', bottom: '下', top: '上' };
+
+/** 安装孔规格（ISO 273 精密级间隙孔、ISO 7089 平垫圈、ISO 7045 盘头螺钉），单位 mm。 */
+export const SCREWS = {
+  M2: { clearance: 2.2, washer: 5.0, head: 4.0 },
+  'M2.5': { clearance: 2.7, washer: 6.0, head: 5.0 },
+  M3: { clearance: 3.2, washer: 7.0, head: 5.6 }
+};
+
+export function screwSpec(ctx) {
+  const shortMm = G.mil2mm(Math.min(ctx.board.width, ctx.board.height));
+  const declared = ctx.layout.mounting.screw;
+  const name = declared && SCREWS[declared] ? declared : (shortMm >= 30 ? 'M3' : 'M2.5');
+  const s = SCREWS[name];
+  const washer = ctx.layout.mounting.washer;
+  const odMm = washer ? s.washer : s.head;
+  const radius = G.mm2mil(odMm / 2 + 0.3);
+  return {
+    name, declared: !!(declared && SCREWS[declared]), washer, odMm, od: G.mm2mil(odMm),
+    clearanceMm: s.clearance, radius, minEdge: Math.max(G.mm2mil(3), radius),
+    how: declared && SCREWS[declared] ? 'meta.layout.mounting.screw' : `默认（板子短边 ${shortMm.toFixed(2)} mm ${shortMm >= 30 ? '≥' : '<'} 30 mm）`
+  };
+}
+
+/** 安装孔：位号 H、MH 开头，或只有一个带钻孔焊盘的器件。 */
+export function mountingHoles(ctx) {
+  return ctx.partList.filter((p) => p.kind === 'mountingHole' || (p.pads.length === 1 && p.pads[0].hole > 0));
+}
+
+export function holeCenter(part) {
+  if (part.pads.length) {
+    const big = [...part.pads].sort((a, b) => (b.w * b.h) - (a.w * a.h))[0];
+    return big.at;
+  }
+  return part.place ? [part.place[0], part.place[1]] : null;
+}
+
+/** 走线段铜边到点的距离。 */
+export const segCopperDistToPoint = (s, p) => G.pointSegDist(p, s.a, s.b) - s.width / 2;
+/** 走线段铜边到矩形的距离（相交时为负数或 0）。 */
+export const segCopperDistToRect = (s, r) => G.segRectDist(s.a, s.b, r) - s.width / 2;
+
+/** 电源网络（powers 中的 up）与电池网络（按网络名推断）。 */
+export function powerLikeNets(ctx) {
+  const nets = new Set(ctx.powerUp);
+  const inferred = new Set();
+  for (const p of ctx.partList) {
+    for (const n of ctx.pinNets(p)) if (/BAT/i.test(n) && !ctx.isGround(n) && !nets.has(n)) inferred.add(n);
+  }
+  return { declared: [...nets], inferred: [...inferred] };
+}
