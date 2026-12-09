@@ -1,0 +1,464 @@
+// 布线空间：网格、按线宽预计算的“能走”表、过孔表、按规则算的代价场，以及工具已布的铜（auto）。
+//   - 固定障碍来自 drc-lite 的 buildObstacles：别的网络的焊盘、走线、过孔，禁布区；板边用 pcb.rules.edgeClearance；
+//   - 每种线宽两张表：fixed（只有固定障碍）和 live（再加上工具已布的走线和过孔）。拆线时 live 从 fixed 重建；
+//   - 代价场：连接器固定脚附近和本体下方（WL-MECH-004）、功能块外框（块间走线不穿别的块）；板边和底层在搜索时按坐标算。
+import * as G from '../geom/index.js';
+import { buildObstacles, querySegment, shapeBBox } from '../drc-lite/geometry.js';
+import { buildContext } from '../lint/context.js';
+import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, markEdges, mark, passable, pointInPoly, pointShapeDist } from './grid.js';
+
+const COPPER = new Set(['pad', 'track', 'via']);
+const TRACK_BAN = ['COPPER', 'TRACK', 'FILL', 'PLANE'];
+const VIA_BAN = ['COPPER', 'VIA'];
+export const DX = [1, 1, 0, -1, -1, -1, 0, 1];
+export const DY = [0, 1, 1, 1, 0, -1, -1, -1];
+const COS135 = -Math.SQRT1_2;
+
+/** 某个方向（8 个之一）的单位向量。 */
+export const unitDir = (d) => { const l = d & 1 ? Math.SQRT2 : 1; return [DX[d] / l, DY[d] / l]; };
+
+/** 向量对应的八方向编号；不是水平、竖直或 45° 时返回 -1。 */
+export function dirOf(dx, dy) {
+  const ax = Math.abs(dx); const ay = Math.abs(dy);
+  if (ax < 1e-9 && ay < 1e-9) return -1;
+  const sx = ax < 1e-6 ? 0 : Math.sign(dx); const sy = ay < 1e-6 ? 0 : Math.sign(dy);
+  if (sx && sy && Math.abs(ax - ay) > 1e-6) return -1;
+  for (let d = 0; d < 8; d += 1) if (DX[d] === sx && DY[d] === sy) return d;
+  return -1;
+}
+
+export class Space {
+  /**
+   * @param {object} design 已复制、已去掉要重布的走线
+   * @param {object|null} geometry
+   * @param {object} params resolveParams() 的结果
+   */
+  constructor(design, geometry, params) {
+    this.design = design;
+    this.geometry = geometry;
+    this.p = params;
+    const { obstacles, board, rules } = buildObstacles(design, geometry);
+    this.fixedObs = obstacles;
+    this.board = board;
+    this.rules = rules;
+    this.clearance = Number(rules.clearance);
+    this.edgeClearance = Number(rules.edgeClearance);
+    this.grid = new Grid({ W: board.W, H: board.H, step: params.grid });
+    this.ctx = buildContext({ design, geometry });
+    this.isGround = (n) => this.ctx.isGround(n);
+    // 网络编号：1 起
+    this.code = new Map();
+    const add = (n) => { if (n && !this.code.has(n)) this.code.set(n, this.code.size + 1); };
+    for (const n of [...this.netsOnPads(), ...obstacles.map((o) => o.net).filter(Boolean)].sort()) add(n);
+    this.gndCode = [...this.code.keys()].filter((n) => this.isGround(n)).map((n) => this.code.get(n))[0] || 0;
+    this.widths = new Map();
+    this.auto = new Map(); // net → { tracks: [{layer,width,points,kind}], vias: [{at,kind}] }
+    this.gen = 0;
+    this._obsCache = null;
+    this.buildVia();
+    this.buildCostFields();
+  }
+
+  netsOnPads() {
+    const s = new Set();
+    for (const p of this.ctx.pads) if (p.net) s.add(p.net);
+    return [...s];
+  }
+
+  codeOf(net) {
+    if (!this.code.has(net)) this.code.set(net, this.code.size + 1);
+    return this.code.get(net);
+  }
+
+  // ---------------------------------------------------------------- 表
+  obsCode(o) {
+    if (o.kind === 'keepout') return o.keepGround ? HARD_GND : HARD;
+    return o.net ? this.codeOf(o.net) : MULTI;
+  }
+
+  /** 线宽 w 的表（没有就建）。 */
+  width(w) {
+    const key = Math.round(w * 1000) / 1000;
+    if (this.widths.has(key)) return this.widths.get(key);
+    const g = this.grid;
+    const fixed = new Int16Array(2 * g.N);
+    const slack = Number(this.p.rasterSlack) || 0;
+    markEdges(g, fixed, this.edgeClearance + key / 2 - slack);
+    for (const o of this.fixedObs) {
+      if (o.kind === 'keepout') {
+        if (!o.prohibit.some((x) => TRACK_BAN.includes(x))) continue;
+        rasterize(g, fixed, o, this.obsCode(o), key / 2 - slack, this.gndCode);
+      } else if (COPPER.has(o.kind)) rasterize(g, fixed, o, this.obsCode(o), this.clearance + key / 2 - slack, this.gndCode);
+    }
+    const entry = { w: key, fixed, live: fixed.slice() };
+    this.widths.set(key, entry);
+    for (const [net, cu] of this.auto) for (const o of this.copperObs(net, cu)) rasterize(g, entry.live, o, this.codeOf(net), this.clearance + key / 2 - slack, this.gndCode);
+    return entry;
+  }
+
+  /** 过孔表（一层，N 格）：两层都要放得下，不压焊盘，离同网络焊盘边缘 ≥ sameNetViaToPad，不在禁布区。 */
+  buildVia() {
+    const g = this.grid;
+    const D = this.p.via.diameter;
+    const fixed = new Int16Array(g.N);
+    // 过孔只放在格点上（一个点），不需要斜向余量
+    const flat = (o, code, R) => g.forEachNear(o.shape, R + 0.01, (c) => mark(fixed, c, code, this.gndCode));
+    for (let c = 0; c < g.N; c += 1) {
+      const [x, y] = g.xy(c);
+      if (Math.min(x, y, g.W - x, g.H - y) < this.edgeClearance + D / 2 - 1e-9) fixed[c] = HARD;
+    }
+    for (const o of this.fixedObs) {
+      if (o.kind === 'keepout') {
+        if (o.prohibit.some((x) => VIA_BAN.includes(x))) flat(o, this.obsCode(o), D / 2);
+        continue;
+      }
+      if (!COPPER.has(o.kind)) continue;
+      flat(o, this.obsCode(o), this.clearance + D / 2);
+      if (o.kind === 'pad') flat(o, MULTI, D / 2 + this.p.sameNetViaToPad);
+    }
+    this.via = { fixed, live: fixed.slice(), D, drill: this.p.via.drill };
+  }
+
+  /** 连接器固定脚距离场、连接器本体、功能块外框。 */
+  buildCostFields() {
+    const g = this.grid;
+    this.fixDist = new Float32Array(g.N).fill(Infinity);
+    this.bodyZone = new Int16Array(g.N);
+    this.blockZone = new Int16Array(g.N);
+    this.connectors = [];
+    const reach = this.p.connectorZone + 40;
+    for (const part of this.ctx.partList) {
+      if (part.kind !== 'connector' && part.kind !== 'switch') continue;
+      const fix = part.pads.filter((p) => !p.net);
+      if (!fix.length) continue;
+      this.connectors.push(part);
+      const id = this.connectors.length;
+      for (const fp of fix) {
+        const r = fp.rect;
+        const shape = { type: 'poly', points: [[r.x1, r.y1], [r.x2, r.y1], [r.x2, r.y2], [r.x1, r.y2]] };
+        g.forEachNear(shape, reach, (c, d) => { if (d < this.fixDist[c]) this.fixDist[c] = d; });
+      }
+      if (part.padEnv) {
+        const { i1, i2, j1, j2 } = g.range(part.padEnv.x1, part.padEnv.y1, part.padEnv.x2, part.padEnv.y2);
+        for (let j = j1; j <= j2; j += 1) for (let i = i1; i <= i2; i += 1) if (!this.bodyZone[g.cell(i, j)]) this.bodyZone[g.cell(i, j)] = id;
+      }
+    }
+    const wb = (this.design.meta && this.design.meta.wishboard) || {};
+    const fpb = (wb.floorplan && wb.floorplan.blocks) || {};
+    this.blocks = Object.entries(fpb).filter(([, b]) => Array.isArray(b.bbox)).map(([id, b]) => ({ id, bbox: G.rect(...b.bbox.map(Number)) }));
+    this.blocks.forEach((b, k) => {
+      const { i1, i2, j1, j2 } = g.range(b.bbox.x1, b.bbox.y1, b.bbox.x2, b.bbox.y2);
+      for (let j = j1; j <= j2; j += 1) for (let i = i1; i <= i2; i += 1) this.blockZone[g.cell(i, j)] = k + 1;
+    });
+  }
+
+  /** 网络 net 的焊盘落在哪些块里（块编号 1 起）。 */
+  ownBlocks(net) {
+    const own = new Uint8Array(this.blocks.length + 1);
+    for (const p of this.ctx.pads) {
+      if (p.net !== net) continue;
+      this.blocks.forEach((b, k) => { if (G.pointInRect(p.at, b.bbox)) own[k + 1] = 1; });
+    }
+    return own;
+  }
+
+  // ---------------------------------------------------------------- 工具布的铜
+  /** 工具铜 → drc-lite 障碍物格式。 */
+  copperObs(net, cu) {
+    const out = [];
+    cu.tracks.forEach((t, ti) => {
+      for (let i = 1; i < t.points.length; i += 1) {
+        if (G.dist(t.points[i - 1], t.points[i]) < 1e-9) continue;
+        out.push({ id: `auto ${net} track ${ti}.${i - 1}`, kind: 'track', net, auto: true, layers: [t.layer], width: t.width, shape: { type: 'seg', a: t.points[i - 1], b: t.points[i], w: t.width } });
+      }
+    });
+    cu.vias.forEach((v, vi) => out.push({ id: `auto ${net} via ${vi}`, kind: 'via', net, auto: true, layers: [1, 2], diameter: this.via.D, drill: this.via.drill, shape: { type: 'circle', c: v.at, r: this.via.D / 2 } }));
+    return out;
+  }
+
+  /** 固定障碍 + 全部工具铜（querySegment 用）。 */
+  allObs() {
+    if (!this._obsCache) {
+      const list = [...this.fixedObs];
+      for (const [net, cu] of this.auto) list.push(...this.copperObs(net, cu));
+      this._obsCache = list;
+    }
+    return this._obsCache;
+  }
+
+  /** 把一个网络的工具铜画进全部 live 表。 */
+  paint(net, cu) {
+    const code = this.codeOf(net);
+    const obs = this.copperObs(net, cu);
+    const slack = Number(this.p.rasterSlack) || 0;
+    for (const e of this.widths.values()) for (const o of obs) rasterize(this.grid, e.live, o, code, this.clearance + e.w / 2 - slack, this.gndCode);
+    for (const o of obs) this.paintVia(o, code);
+  }
+
+  paintVia(o, code) {
+    const g = this.grid;
+    const R = this.clearance + this.via.D / 2;
+    g.forEachNear(o.shape, R + 0.01, (c) => mark(this.via.live, c, code, this.gndCode));
+  }
+
+  commit(net, cu) {
+    const cur = this.auto.get(net) || { tracks: [], vias: [] };
+    cur.tracks.push(...cu.tracks);
+    cur.vias.push(...cu.vias);
+    this.auto.set(net, cur);
+    this._obsCache = null;
+    this.paint(net, cu);
+  }
+
+  /** 拆掉一个网络的工具铜，live 表从 fixed 重建。 */
+  uncommit(net) {
+    if (!this.auto.has(net)) return null;
+    const cu = this.auto.get(net);
+    this.auto.delete(net);
+    this._obsCache = null;
+    this.rebuildLive();
+    return cu;
+  }
+
+  rebuildLive() {
+    for (const e of this.widths.values()) e.live = e.fixed.slice();
+    this.via.live = this.via.fixed.slice();
+    for (const [net, cu] of this.auto) this.paint(net, cu);
+  }
+
+  // ---------------------------------------------------------------- 查询
+  /** 线段按真实几何是否合规（间距、板边、禁布区）。返回违规列表。 */
+  check(net, layer, a, b, width, extra = null) {
+    const obs = extra ? [...this.allObs(), ...extra] : this.allObs();
+    return querySegment(obs, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround });
+  }
+
+  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */
+  checkVia(net, at, extra = null) {
+    const D = this.via.D;
+    const bad = [];
+    for (const L of [1, 2]) bad.push(...this.check(net, L, at, at, D, extra));
+    for (const p of this.ctx.pads) {
+      const gap = G.pointRectDist(at, p.rect) - D / 2;
+      if (gap < -1e-6 || (p.net === net && gap < this.p.sameNetViaToPad - 1e-6)) bad.push({ obstacle: { id: `pad ${p.ref}.${p.num}`, kind: 'pad', net: p.net, ref: p.ref }, distance: gap });
+    }
+    return bad;
+  }
+
+  /** 一个网络的全部铜（固定 + 工具 + 额外），drc-lite 障碍物格式。 */
+  netCopper(net, extra = []) {
+    const fixed = this.fixedObs.filter((o) => o.net === net && COPPER.has(o.kind));
+    const auto = this.auto.has(net) ? this.copperObs(net, this.auto.get(net)) : [];
+    return [...fixed, ...auto, ...extra];
+  }
+
+  /**
+   * 拐角约束用的“臂”：同网络、同层的线段端点 → 从端点指向线段另一端的单位向量列表。
+   * @returns {Map<string, number[][]>}
+   */
+  arms(copper) {
+    const m = new Map();
+    for (const o of copper) {
+      if (o.kind !== 'track') continue;
+      const { a, b } = o.shape;
+      const len = G.dist(a, b);
+      if (len < 1e-9) continue;
+      for (const [p, q] of [[a, b], [b, a]]) {
+        const k = `${o.layers[0]}|${p[0].toFixed(3)},${p[1].toFixed(3)}`;
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push([(q[0] - p[0]) / len, (q[1] - p[1]) / len]);
+      }
+    }
+    return m;
+  }
+
+  /**
+   * 端点的方向约束（八位掩码，第 d 位为 1 表示允许）：
+   *   source：从这一点出发的第一步方向；target：到达这一点时的移动方向。
+   * 只有一条臂（恰好是一条线段的端点）时才有约束：新走线与它的夹角 ≥ 135°（WL-RTE-010）；落在同网络焊盘里的点豁免。
+   */
+  maskAt(arms, padsOnLayer, layer, p, role) {
+    const list = arms.get(`${layer}|${p[0].toFixed(3)},${p[1].toFixed(3)}`);
+    if (!list || list.length !== 1) return 0xff;
+    if (padsOnLayer.some((pd) => G.pointInRect(p, pd.rect, 0.01))) return 0xff;
+    const a = list[0];
+    let mask = 0;
+    for (let d = 0; d < 8; d += 1) {
+      const u = unitDir(d);
+      const dot = u[0] * a[0] + u[1] * a[1];
+      if (role === 'source' ? dot <= COS135 + 1e-6 : dot >= -COS135 - 1e-6) mask |= 1 << d;
+    }
+    return mask;
+  }
+
+  /**
+   * 一组铜（一个或多个岛）上可以作为起点 / 终点的格子。
+   * @param {object[]} copper 同网络的铜（障碍物格式）
+   * @param {{net, w, wn, layers: number[], role, neckAll: boolean, arms, cost}} o
+   * @returns {Array<{L, c, mask, cost, stub: null|{T, P, d, len, width, pad}, pad?, at}>}
+   */
+  terminals(copper, o) {
+    // 已经接了同网络走线或过孔的焊盘，焊盘内部不作端点：lint 的连接图（netgraph.js）不允许路径穿过别的焊盘中心，
+    // 新走线落在这种焊盘里，lint 就认为两边不连通。先不用这些焊盘；整组一个端点都没有时才用上
+    const busy = this.attachedPads(copper);
+    const first = this.terminalsOf(copper, o, busy);
+    return first.length || !busy.size ? first : this.terminalsOf(copper, o, new Set());
+  }
+
+  /** copper 中已有同网络走线端点或过孔落在里面的焊盘（"位号.焊盘号"）。 */
+  attachedPads(copper) {
+    const out = new Set();
+    const pts = [];
+    for (const x of copper) {
+      if (x.kind === 'track') pts.push({ p: x.shape.a, layers: x.layers }, { p: x.shape.b, layers: x.layers });
+      else if (x.kind === 'via') pts.push({ p: x.shape.c, layers: [1, 2] });
+    }
+    for (const x of copper) {
+      if (x.kind !== 'pad') continue;
+      if (pts.some((q) => q.layers.some((L) => x.layers.includes(L)) && pointInPoly(q.p, x.shape.points))) out.add(`${x.ref}.${x.num}`);
+    }
+    return out;
+  }
+
+  terminalsOf(copper, o, busy) {
+    const g = this.grid;
+    const code = this.codeOf(o.net);
+    const ground = this.isGround(o.net);
+    const tab = this.width(o.w).live;
+    const out = [];
+    const seen = new Set();
+    const pads = copper.filter((x) => x.kind === 'pad');
+    const padRefs = pads.map((x) => this.ctx.parts.get(x.ref)?.pads.find((p) => p.num === x.num)).filter(Boolean);
+    // 落在比线窄的同网络焊盘里的点（收窄段在焊盘里的那一头、焊盘里的导热过孔）不作端点：
+    // 从这里以全宽出线，走线端点就落在窄焊盘里（WL-RTE-009）。窄焊盘只能经收窄引出段进出
+    const narrowPads = this.ctx.pads.filter((q) => q.net === o.net && Math.min(q.w, q.h) < o.w - 1e-9);
+    const inNarrow = (L, p) => narrowPads.some((q) => q.layers.includes(L) && G.pointInRect(p, q.rect, 0.01));
+    const push = (t) => {
+      const k = `${t.L}:${t.c}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(t);
+    };
+    for (const x of copper) {
+      for (const L of x.layers) {
+        if (!o.layers.includes(L)) continue;
+        const off = (L - 1) * g.N;
+        const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
+        if (x.kind === 'pad') {
+          const narrow = Math.min(x.w, x.h);
+          if (o.w <= narrow + 1e-9 && !busy.has(`${x.ref}.${x.num}`)) {
+            const b = shapeBBox(x.shape);
+            const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
+            for (let j = j1; j <= j2; j += 1) {
+              for (let i = i1; i <= i2; i += 1) {
+                const c = g.cell(i, j);
+                const p = [i * g.step, j * g.step];
+                if (!insidePad(p, x.shape, 0.5)) continue;
+                if (!passable(tab[off + c], code, ground)) continue;
+                // 偏离焊盘中心每 mil 加 0.2：同样长的路，优先从焊盘中心线进出（好看，也和 lint 的路径一致）
+                const ctr = x.center || shapeCenterOf(x.shape);
+                push({ L, c, mask: 0xff, cost: 0.2 * G.dist(p, ctr), stub: null, at: p, pad: `${x.ref}.${x.num}` });
+              }
+            }
+          }
+        } else if (x.kind === 'track') {
+          const { a, b } = x.shape;
+          const bb = G.rectOfPoints([a, b]);
+          const { i1, i2, j1, j2 } = g.range(bb.x1 - 0.3, bb.y1 - 0.3, bb.x2 + 0.3, bb.y2 + 0.3);
+          for (let j = j1; j <= j2; j += 1) {
+            for (let i = i1; i <= i2; i += 1) {
+              const p = [i * g.step, j * g.step];
+              if (G.pointSegDist(p, a, b) > 0.25) continue;
+              if (inNarrow(L, p)) continue;
+              const c = g.cell(i, j);
+              if (!passable(tab[off + c], code, ground)) continue;
+              push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, p, o.role), cost: 0, stub: null, at: p });
+            }
+          }
+        } else if (x.kind === 'via') {
+          const c = g.cellAt(x.shape.c, 0.25);
+          if (c < 0 || !passable(tab[off + c], code, ground) || inNarrow(L, x.shape.c)) continue;
+          push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, x.shape.c, o.role), cost: 0, stub: null, at: x.shape.c });
+        }
+      }
+    }
+    // 收窄引出段：焊盘比线窄（WL-RTE-009），或焊盘里没有能以全宽走的格子，或调用方要求全部焊盘都试
+    if (o.wn && o.wn < o.w) {
+      const direct = new Set(out.filter((t) => t.pad).map((t) => t.pad));
+      for (const x of pads) {
+        const narrow = Math.min(x.w, x.h);
+        if (busy.has(`${x.ref}.${x.num}`)) continue;
+        if (!o.neckAll && o.w <= narrow + 1e-9 && direct.has(`${x.ref}.${x.num}`)) continue;
+        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: s.len * (1 + this.p.cost.neck), stub: s, at: s.P });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 收窄引出段：从焊盘里的格点 T 沿 8 个方向直线出去，长度 ≤ min(neckLength, 焊盘长边)，
+   * 线宽 wn 能走、到达第一个全宽能走的格点 P 为止；T→P 要按真实几何复核通过。
+   */
+  stubs(x, o) {
+    const g = this.grid;
+    const code = this.codeOf(o.net);
+    const ground = this.isGround(o.net);
+    const narrowTab = this.width(o.wn).live;
+    const fullTab = this.width(o.w).live;
+    const Lmax = Math.min(this.p.neckLength, Math.max(x.w, x.h));
+    const res = new Map();
+    const b = shapeBBox(x.shape);
+    const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
+    for (const L of x.layers) {
+      if (!o.layers.includes(L)) continue;
+      const off = (L - 1) * g.N;
+      for (let j = j1; j <= j2; j += 1) {
+        for (let i = i1; i <= i2; i += 1) {
+          const T = [i * g.step, j * g.step];
+          if (!insidePad(T, x.shape, 0.5)) continue;
+          if (!passable(narrowTab[off + g.cell(i, j)], code, ground)) continue;
+          for (let d = 0; d < 8; d += 1) {
+            const stepLen = d & 1 ? g.step * Math.SQRT2 : g.step;
+            for (let k = 1; k * stepLen <= Lmax + 1e-9; k += 1) {
+              const ii = i + DX[d] * k; const jj = j + DY[d] * k;
+              if (!g.inBounds(ii, jj)) break;
+              const c = g.cell(ii, jj);
+              if (!passable(narrowTab[off + c], code, ground)) break;
+              const P = [ii * g.step, jj * g.step];
+              if (insidePad(P, x.shape, 0)) continue;
+              if (!passable(fullTab[off + c], code, ground)) continue;
+              const len = k * stepLen;
+              const key = `${L}:${c}`;
+              const prev = res.get(key);
+              if (prev && prev.len <= len) break;
+              const A = o.role === 'source' ? T : P; const B = o.role === 'source' ? P : T;
+              if (this.check(o.net, L, A, B, o.wn).length) break;
+              // 起点：沿 d 继续，转弯不超过 45°；终点：到达 P 时的方向与 P→T（d 的反向）相差不超过 45°
+              const dd = o.role === 'source' ? d : (d + 4) % 8;
+              const mask = (1 << dd) | (1 << ((dd + 1) % 8)) | (1 << ((dd + 7) % 8));
+              res.set(key, { L, c, T, P, d: dd, len, width: o.wn, pad: `${x.ref}.${x.num}`, mask });
+              break;
+            }
+          }
+        }
+      }
+    }
+    return [...res.values()];
+  }
+}
+
+function shapeCenterOf(shape) {
+  const pts = shape.points;
+  return [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+}
+
+/** 点在焊盘（旋转矩形）内，并离边至少 inset。 */
+export function insidePad(p, shape, inset) {
+  if (!pointInPoly(p, shape.points)) return false;
+  if (inset <= 0) return true;
+  const pts = shape.points;
+  for (let i = 0; i < pts.length; i += 1) if (G.pointSegDist(p, pts[i], pts[(i + 1) % pts.length]) < inset) return false;
+  return true;
+}
+
+export { FREE, MULTI, HARD, HARD_GND, passable, pointShapeDist };

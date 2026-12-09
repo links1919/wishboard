@@ -23,15 +23,17 @@ function parallelOverlap(s, t) {
   return { overlap: hi - lo, gap: G.pointSegDist(m, t.a, t.b) };
 }
 
+/** WL-SIG-001 检查哪些网络：meta.layout.sensitiveNets，没有声明时按网络名推断。wish route 用同一份名单决定优先布哪些网络。 */
+export function sensitiveNetsOf(ctx) {
+  if (ctx.layout.sensitiveNets) return { nets: ctx.layout.sensitiveNets, how: 'meta.layout.sensitiveNets' };
+  const all = new Set();
+  for (const p of ctx.partList) for (const n of ctx.pinNets(p)) if (SENSITIVE_NET.test(n) && !/_OUT\d*$/i.test(n) && !ctx.isGround(n)) all.add(n);
+  return { nets: [...all].sort(), how: '按网络名推断（FB、TMR、ADC、VREF 等，不含以 _OUT 结尾的输出网络）' };
+}
+
 /** WL-SIG-001 高阻抗、定时和反馈节点要短 */
 function sig001(ctx) {
-  let nets; let how;
-  if (ctx.layout.sensitiveNets) { nets = ctx.layout.sensitiveNets; how = 'meta.layout.sensitiveNets'; } else {
-    const all = new Set();
-    for (const p of ctx.partList) for (const n of ctx.pinNets(p)) if (SENSITIVE_NET.test(n) && !/_OUT\d*$/i.test(n) && !ctx.isGround(n)) all.add(n);
-    nets = [...all].sort();
-    how = '按网络名推断（FB、TMR、ADC、VREF 等，不含以 _OUT 结尾的输出网络）';
-  }
+  const { nets, how } = sensitiveNetsOf(ctx);
   if (!nets.length) return na([`${how}：没有高阻抗、定时或反馈网络`]);
   const noisy = new Set();
   for (const s of ctx.segments) if (s.net && NOISY_NET.test(s.net)) noisy.add(s.net);

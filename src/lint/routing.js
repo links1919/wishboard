@@ -226,8 +226,8 @@ function rte005(ctx) {
   return pass(ev.concat(sig.length ? '底层非地走线都 ≤ 300 mil' : '底层全部是地走线').concat('地铜是否连续要在客户端铺铜后确认（WL-RTE-006）'));
 }
 
-/** 二分图最大匹配：每个焊盘分到自己的过孔。 */
-function matchPadsToVias(cands) {
+/** 二分图最大匹配：每个焊盘分到自己的过孔。wish route 的 GND 扇出复用它，保证和 lint 的判定一致。 */
+export function matchPadsToVias(cands) {
   const owner = new Map();
   const tryAssign = (i, seen) => {
     for (const v of cands[i]) {
@@ -248,8 +248,9 @@ function matchPadsToVias(cands) {
  * 相邻：中心距不超过该器件最小引脚间距的 1.5 倍，两中心的连线不穿过该器件的其他焊盘。
  * 直接相连：在两者共有的一层上，沿同网络走线从一个焊盘到另一个，不经过过孔和其他焊盘，
  * 路径长度不超过 2 × near（两个脚到汇合处都在“就近”范围内；按第 8.5 节各自引出再汇合也算，绕到远处的不算）。
+ * wish route 的 GND 扇出复用它（与 lint 判定一致）。
  */
-function groundPadGroups(ctx, gPads, near) {
+export function groundPadGroups(ctx, gPads, near) {
   const parent = gPads.map((_, i) => i);
   const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const byPart = new Map();
