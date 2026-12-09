@@ -5,7 +5,7 @@
 - 第 4 步 compose：合成；
 - 第 5 步 floorplan：平面布局；
 - 第 6 步 expand：展开；
-- 第 7 步 route：块间走线。
+- 第 7 步 route：块间走线（L2、L3 由离线布线器 `wish route` 完成，算法见 [route.md](route.md)）。
 
 另外还说明离线预检 `wish drc-lite`、L1 整板模板，以及什么时候需要客户端。功能块本身的格式见 [blocks-format.md](blocks-format.md)。
 
@@ -83,10 +83,11 @@ node bin/wish.js expand --spec <spec.json> --blocks <blocks.json> (--floorplan <
    - `pours`：两面 GND 铺铜，实际由客户端在任务 04 生成；
    - 板模板的 `layout-intent.json` 浅合并进来。
 4. 有 routes.json 时（L3，或 L1 板模板自带的）合并块间走线。
-5. 在空白的 200 mil 网格中心补 GND 缝合过孔（与 WL-RTE-012 用同一套网格）。
+5. 在空白的 200 mil 网格中心补 GND 缝合过孔（与 WL-RTE-012 用同一套网格）。**只有 L1 在这一步补**（板模板的走线已经合并）；
+   L2、L3 留到第 7 步布线、GND 扇出之后再补，算法不变——先补的话缝合过孔会占掉块间通道。
 6. 整板连通性检查：
    - 块内网络断开：EXP-C01，错误；
-   - 块间网络还没有走线：EXP-C02，记为“待布线”，写进 `meta.wishboard.unrouted`。L2 是预期结果（说明），L1 是错误。
+   - 块间网络还没有走线：EXP-C02，记为“待布线”，写进 `meta.wishboard.unrouted`。L2、L3 是预期结果（说明：第 7 步由 wish route 布线），L1 是错误。
 
 expand 每次都从 compose 的结果重新展开，反复运行结果相同。
 
@@ -95,8 +96,11 @@ expand 每次都从 compose 的结果重新展开，反复运行结果相同。
 | 档位 | 谁来做 | 工具做什么 |
 |---|---|---|
 | L1 | 板模板自带 `routes.json`，第 6 步已经合并 | 检查所有网络连通（RTE-C01） |
-| L2 | 嘉立创EDA客户端自动布线（**任务 04**） | 离线做不了：`wish next` 说“现在停下”，verify 把块间网络列为“待布线”（不算失败） |
-| L3 | 模型写 `routes.json`（`wish schema routes`） | 重新展开、合并走线，再检查连通（RTE-S01 格式、RTE-F02 读不到设计） |
+| L2 | 工具：离线布线器 `wish route`（任务 03c） | 布块间网络 → GND 扇出过孔 → 逐段复核 → 写 `routes.json`（`"auto": true`）→ 重新展开 → 补缝合过孔 → drc-lite、连通性（RTE-D01、RTE-C01）。布不通报 RTE-R01 和 2～4 个选项 |
+| L3 | 模型写 `routes.json`（`wish schema routes`）里要亲自定的走线，工具补齐其余 | 先校验、合并模型走线（RTE-S01 格式、RTE-F01 读不到），模型走线不拆；其余同 L2 |
+
+流程细节、失败时的选择题和状态机回退见 [pipeline.md](pipeline.md) 第 2.1 节；算法、参数和基准见 [route.md](route.md)、[route-bench.md](route-bench.md)。
+`floorplan.json` 可以用 `routing.layers` 限定某个网络只走哪几层（例如 `{"routing": {"layers": {"VBUS": [1]}}}`），不写时两层都可以走。
 
 `routes.json` 的端点写“实例.端口”（如 `chg.BAT`），由工具换算成锚点的板坐标；中间点写板坐标，拐角用 45°。端点不是锚点时报 EXP-R01；网络写错时报 EXP-R02。
 
@@ -154,7 +158,7 @@ node bin/wish.js drc-lite --design design.json --geometry geometry.json [--json]
 
 | 步骤 | 需要什么 | 什么时候做 |
 |---|---|---|
-| 第 7 步 route（仅 L2） | 客户端自动布线 | 任务 04 |
+| 第 7 步 route | 不需要：L2、L3 由离线布线器 `wish route` 布线（任务 03c）；客户端自动布线作备用方案：未实现，任务 04 验证之后再决定 | — |
 | 第 8 步 build | 客户端（官方 build.js） | 任务 04 |
 | 第 10 步 export | 客户端 | 任务 04 |
 

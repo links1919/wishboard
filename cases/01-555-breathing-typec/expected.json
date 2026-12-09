@@ -26,22 +26,24 @@
       }
     },
     "L2": {
-      "stop_at": "route",
-      "reason": "blocked",
-      "passed": ["spec", "confirm", "architecture", "compose", "floorplan", "expand"],
+      "stop_at": "build",
+      "reason": "needs-client",
+      "passed": ["spec", "confirm", "architecture", "compose", "floorplan", "expand", "route"],
       "done": false,
       "verified": false,
       "verify": {
-        "gates": { "pipeline": "fail", "spec": "pass", "official": "skip" },
-        "pipeline_reason": "待客户端",
+        "gates": { "pipeline": "fail", "spec": "pass", "layout": "pass", "official": "skip" },
+        "pipeline_reason": "第 8 步 build 待客户端（任务 04）",
+        "layout_pass_rate_min": 0.8,
+        "layout_must_clean": true,
         "metrics": [
           { "key": "period", "label": "呼吸周期", "min": 3, "max": 6, "unit": "s" },
           { "key": "charge_current", "label": "充电电流", "min": 0.25, "max": 0.4, "unit": "A" },
           { "key": "led_current", "label": "LED 电流", "min": 0.005, "max": 0.02, "unit": "A" }
         ],
-        "unrouted": ["TMR_OUT", "VBAT", "VBUS", "VSYS"]
+        "unrouted": []
       }
     }
   },
-  "note": "按关卡逐项比较，不比较 verify 的总结论：第 8 步 build（以及 L2 的客户端自动布线）要等任务 04 接入客户端，离线回放的总结论必然是“不通过”，原因只能是“待客户端”。L1 用整板模板 boards/555-breathing-typec；L2 用 golden/floorplan.json，块间网络待布线属于预期结果。官方检查需要工程（任务 04 构建后），离线回放记为跳过。"
+  "note": "按关卡逐项比较，不比较 verify 的总结论：第 8 步 build 要等任务 04 接入客户端，离线回放的总结论必然是“不通过”，原因只能是“待客户端”。L1 用整板模板 boards/555-breathing-typec；L2 用 golden/floorplan.json，第 7 步由离线布线器 wish route 布 4 个块间网络（任务 03c），之后与 L1 一样停在 build。官方检查需要工程（任务 04 构建后），离线回放记为跳过。"
 }

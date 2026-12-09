@@ -4,7 +4,7 @@
 ## 怎么做
 - 运行 {{wish}} check --work {{work}}。
 - L1：布局、块间走线和补充的 meta.layout 都来自 blocks.json 的 board 指定的板模板，展开后整板应完全连通。
-- L2：布局来自你写的 floorplan.json；块间网络还没有走线，记为“待布线”（第 7 步由客户端自动布线，任务 04）。
+- L2：布局来自你写的 floorplan.json；块间网络还没有走线，记为“待布线”（第 7 步由离线布线器 wish route 布线）。
 - L3：同 L2；块间走线在第 7 步由你写 routes.json。
 
 ## 规则

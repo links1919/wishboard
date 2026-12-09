@@ -18,6 +18,9 @@
   - L1 整板模板 `boards/555-breathing-typec/`：lint 32/34，基线 10/31。
 
   流水线第 1～7、9 步离线可用。需要嘉立创EDA客户端的第 8 步 build、第 10 步 export 和 L2 自动布线尚未实现（任务 04）。
+- 2026-12-08（任务 03c）：离线布线器 `wish route`（网格 A*、45° 拐角、换层、拆线重布、GND 扇出、输出前逐段复核、布不通时给 2～4 个试过的选项）。
+  L2 的第 7 步不再等客户端，用例 01 的 L2 回放跑到第 8 步 build，与 L1 一致；GND 缝合过孔在 L2、L3 下挪到布线之后。
+  算法见 [docs/route.md](docs/route.md)，基准见 [docs/route-bench.md](docs/route-bench.md)。
 - “设计目标”中的其余功能仍是计划，尚未实现。
 
 ## 快速开始
@@ -113,7 +116,42 @@ node bin/wish.js case run 01 --replay --level L1
 
 verify 的总结论是“不通过”，这是本阶段的预期结果：唯一原因是第 8 步 build 要等客户端（任务 04）。规格和布局两关都通过，官方检查没有工程可查，记为跳过。
 
-加 `--level L2` 时，模型写的 `golden/floorplan.json` 会经过 floorplan 检查并展开，然后停在第 7 步 route（自动布线要等客户端）。verify 把 4 个块间网络列为“待布线”，不算失败。
+**3b. 用例 01 的 L2 回放：模型写平面布局，离线布线器布块间走线**
+
+```bash
+node bin/wish.js case run 01 --replay --level L2
+```
+
+模型写的 `golden/floorplan.json`（55 × 40 mm，和 L1 模板的布局明显不同：充电、USB 挪到下半部，振荡和 LED 驱动挪到上排并左右对调）经过 floorplan 检查并展开，
+第 7 步由 `wish route` 布 4 个块间网络（VBAT、VSYS、TMR_OUT、VBUS），然后和 L1 一样停在第 8 步 build。预期（退出码 0），节选：
+
+```
+  ✓ 第 5 步 floorplan：通过　[放入 golden/floorplan.json]
+  ✓ 第 6 步 expand：通过
+  ✓ 第 7 步 route：通过
+  ■ 停在第 8 步 build：待客户端（任务 04）
+……
+  ✓ layout：质量分（通过率）32/34（94.1 %）；must 级不通过 0 条、无法判断 0 条（都算不通过）；should 级不通过 2 条、无法判断 0 条（不卡关，只计入通过率）
+……
+  ✓ 布局通过率下限：预期 ≥ 80 %，实际 32/34（94.1 %）
+  ✓ 布局 must 级：预期 没有不通过、没有无法判断，实际 不通过 0；无法判断 0
+  ✓ 待布线的块间网络：预期 （无），实际 （无）
+结论：与预期一致
+```
+
+加 `--keep` 保留工作目录，可以看 `routes.json`（工具走线带 `"auto": true`）和 `reports/route.json`（每个网络的结果、耗时）。
+
+**3c. 布线基准（`npm run bench:route`）**
+
+同一套 lint 规则、没有改阈值。总线长两边都不含地网络。详细结果、逐条规则差异、斜走加价的前后对比和预览图见 [docs/route-bench.md](docs/route-bench.md)。
+
+| 基准 | 布通 | 总线长 mil | 过孔（换层 + 扇出 + 缝合） | 90° 拐角 | drc-lite 错误 | lint 通过率 | 布线耗时 |
+|---|---|---|---|---|---|---|---|
+| B1 用例 01 L2（新平面布局） | 4/4 | 2890.8（L1 模板的人工走线 2651.6，布局不同） | 2 + 0 + 5 | 0 | 0 | 32/34（人工 32/34） | 0.25 s |
+| B2 L1 模板布局，去掉人工走线重布 | 4/4 | 2286.4（人工 2651.6） | 0 + 0 + 6 | 0 | 0 | 32/34（与人工逐条相同） | 0.19 s |
+| B3 基线从头重布 | 24/24 | 6558.8（基线同一组网络 8985，全部 14912.7） | 8 + 22 + 6（基线 15） | 0（基线 31） | 0 | 18/32（基线 12/32） | 0.34 s |
+
+B3 两边都保留 U1 散热焊盘里的 4 个导热过孔（不计入过孔数）。B3 两边的 must 级都是同样的 3 条不通过、1 条无法判断，都与走线无关（没有安装孔 WL-MECH-002/003、去耦电容离 IC 太远 WL-PWR-001、连接器朝向没有声明 WL-MECH-001），布线器改不了。
 
 L1 整板模板与基线对比（同一套规则，没有改阈值）：
 
@@ -218,6 +256,8 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 | [docs/spec.md](docs/spec.md) | 规格格式、一致性规则、确认步骤，与官方 intake 的区别 |
 | [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查、派生参数和器件目录、PCB 模板、`wish block check` |
 | [docs/layout.md](docs/layout.md) | compose、floorplan、expand、route、L1 整板模板、`wish drc-lite` |
+| [docs/route.md](docs/route.md) | 离线布线器 `wish route`：算法、参数默认值、失败报告、不支持的功能、思路来源 |
+| [docs/route-bench.md](docs/route-bench.md) | 布线基准 B1～B3 的结果、逐条规则差异和预览图 |
 | [blocks/README.md](blocks/README.md) | 功能块清单 |
 | [docs/vision.md](docs/vision.md) | 长期方向：局部最优解库的设想、优缺点、困难和最小验证计划 |
 | [docs/metrics.md](docs/metrics.md) | `wish calc` 的公式与出处 |

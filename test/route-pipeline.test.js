@@ -1,0 +1,197 @@
+// wish route 接入流水线的测试（任务 03c 第 10 节 9～11）：
+//   9. 缝合过孔在 L2 下挪到布线之后（第 6 步没有，第 7 步布线、扇出之后才补）；扇出本身见 route-cli.test.js；
+//  10. L2 回放跑到第 8 步（见 case-replay.test.js）；L3 的模型走线被保留；布不通 → 改 floorplan.json → 回到第 5 步；
+//  11. 基准 B1、B2 的阈值断言；B3 的基本断言（审核意见 2.4、3.1）。
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { replayCase } from '../src/cases/replay.js';
+import { runCheck } from '../src/pipeline/runner.js';
+import { loadState } from '../src/pipeline/state.js';
+import { expandWork } from '../src/pipeline/impl/expand.js';
+import { run as routeStep } from '../src/pipeline/impl/route.js';
+import { stitchVias } from '../src/floorplan/expand.js';
+import { setPath } from '../src/route/router.js';
+import { runDrcLite } from '../src/drc-lite/check.js';
+import { benchB1, benchB2, benchB3 } from '../tools/bench-route.js';
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const cleanup = [];
+after(() => { for (const d of cleanup) fs.rmSync(d, { recursive: true, force: true }); });
+
+/** 用例 01 的 L2 回放（--keep），整个文件共用一次；需要改动的测试先复制一份。 */
+let l2 = null;
+async function l2Work() {
+  if (!l2) {
+    l2 = replayCase('01', { level: 'L2', keep: true }).then((r) => {
+      cleanup.push(path.dirname(r.work));
+      assert.equal(r.stopped.step, 'build', '回放应跑到第 8 步 build');
+      return r.work;
+    });
+  }
+  return l2;
+}
+async function copyOfL2() {
+  const src = await l2Work();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-route-pipe-'));
+  cleanup.push(dir);
+  const work = path.join(dir, 'work');
+  fs.cpSync(src, work, { recursive: true });
+  return work;
+}
+
+// ---------------------------------------------------------------- 9. 缝合过孔在布线之后
+test('L2：第 6 步的展开结果没有缝合过孔；第 7 步之后有，并且排在工具过孔（布线 + GND 扇出）之后', async () => {
+  const work = await l2Work();
+  const ctx = { work, level: 'L2', state: loadState(work) };
+  // 第 6 步（L2 默认不补缝合过孔）
+  const ex6 = expandWork(ctx, { write: false });
+  assert.equal(ex6.ok, true);
+  assert.ok(ex6.notes.includes('缝合过孔留到布线之后再补（第 7 步）'), ex6.notes.join('\n'));
+  const d6 = ex6.expanded.design;
+  assert.ok(stitchVias(clone(d6), ex6.expanded.geometry) > 0, '第 6 步的结果里有空白格（补缝合过孔会加上），说明确实没补');
+  // 第 7 步之后
+  const d7 = readJson(path.join(work, 'design.json'));
+  const g7 = readJson(path.join(work, 'geometry.json'));
+  const a = d7.meta.wishboard.routing.auto;
+  assert.equal(a.vias.from, d6.pcb.vias.length, '工具过孔紧接在第 6 步已有的过孔后面');
+  assert.deepEqual(d7.pcb.vias.slice(0, a.vias.from), d6.pcb.vias, '工具过孔之前就是第 6 步的过孔：布线时没有缝合过孔');
+  const stitched = d7.pcb.vias.slice(a.vias.from + a.vias.count);
+  assert.ok(stitched.length > 0, '第 7 步之后补了缝合过孔');
+  assert.ok(stitched.every((v) => v.net === 'GND' && v.diameter === 24 && v.drill === 12));
+  assert.equal(stitchVias(clone(d7), g7), 0, '缝合过孔已经补齐');
+  assert.equal(runDrcLite(d7, g7).errors.length, 0);
+});
+
+// ---------------------------------------------------------------- 10. L3 保留模型走线；布不通 → 回到第 5 步
+test('L3：routes.json 里模型写的走线原样保留（没有 auto），其余网络由 wish route 补齐；再跑一次只替换工具走线、结果逐字节相同', async () => {
+  const work = await copyOfL2();
+  const model = { net: 'VBUS', layer: 1, width: 20, from: 'usb.VBUS', to: 'chg.VIN', note: '模型写的' };
+  fs.writeFileSync(path.join(work, 'routes.json'), `${JSON.stringify({ version: 1, tracks: [model] }, null, 2)}\n`);
+  const ctx = { work, level: 'L3', state: loadState(work) };
+  const r1 = routeStep(ctx);
+  assert.equal(r1.ok, true, r1.issues.map((i) => `${i.code} ${i.msg}`).join('\n'));
+  assert.ok(r1.notes.some((n) => n.includes('保留 routes.json 里模型写的 1 条走线')));
+  const routes = readJson(path.join(work, 'routes.json'));
+  assert.deepEqual(routes.tracks[0], model, '模型走线原样保留，排在最前');
+  assert.ok(routes.tracks.length > 1 && routes.tracks.slice(1).every((t) => t.auto === true));
+  const d = readJson(path.join(work, 'design.json'));
+  const anchors = d.meta.wishboard.anchors;
+  assert.ok(d.pcb.tracks.some((t) => t.net === 'VBUS' && JSON.stringify(t.points) === JSON.stringify([anchors['usb.VBUS'], anchors['chg.VIN']])), 'design.json 里有模型那条走线');
+  const routing = d.meta.wishboard.routing;
+  assert.equal(routing.nets.find((n) => n.net === 'VBUS').status, 'already', 'VBUS 由模型连通，工具不布');
+  assert.deepEqual(routing.nets.filter((n) => n.status === 'routed').map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VSYS']);
+  const bytes = ['routes.json', 'design.json', 'geometry.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8'));
+  const r2 = routeStep({ work, level: 'L3', state: loadState(work) });
+  assert.equal(r2.ok, true);
+  assert.deepEqual(['routes.json', 'design.json', 'geometry.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8')), bytes);
+  // L3 没有 routes.json → RTE-F01
+  fs.rmSync(path.join(work, 'routes.json'));
+  const r3 = routeStep({ work, level: 'L3', state: loadState(work) });
+  assert.equal(r3.ok, false);
+  assert.deepEqual(r3.issues.map((i) => i.code), ['RTE-F01']);
+});
+
+const RIB = [850, 830, 905, 1575];
+
+test('布不通（第 7 步）：报 RTE-R01 和 2～4 个试过的选项，不动 design.json；照选项改 floorplan.json 后 check 回到第 5 步，重新走到第 7 步布通', async () => {
+  const work = await copyOfL2();
+  const fpFile = path.join(work, 'floorplan.json');
+  const fp = readJson(fpFile);
+  // 加强筋从 chg 块上方一直到上板边，夹在 led 与 osc 两块之间；块间网络都只许走顶层，TMR_OUT 两端被筋和别的网络的走线隔开
+  fp.keepouts = [{ rect: RIB, kind: 'mechanical', reason: '外壳加强筋' }];
+  fp.routing = { layers: { TMR_OUT: [1], VBUS: [1], VSYS: [1], VBAT: [1] } };
+  fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
+  const c5 = await runCheck(work);
+  assert.ok(c5.notes.some((n) => n.includes('回到第 5 步')), c5.notes.join('\n'));
+  assert.equal(c5.step.id, 'floorplan');
+  assert.equal(c5.ok, true);
+  const c6 = await runCheck(work);
+  assert.equal(c6.step.id, 'expand');
+  assert.equal(c6.ok, true);
+  const before = ['design.json', 'geometry.json', 'routes.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8'));
+  const c7 = await runCheck(work);
+  assert.equal(c7.step.id, 'route');
+  assert.equal(c7.ok, false);
+  const errs = c7.result.issues.filter((i) => i.level === 'error');
+  assert.deepEqual(errs.map((i) => [i.code, i.where]), [['RTE-R01', '网络 TMR_OUT']]);
+  const options = errs[0].fix.match(/[A-D]\. /g) || [];
+  assert.ok(options.length >= 2 && options.length <= 4, errs[0].fix);
+  assert.match(errs[0].fix, /A\. 允许网络 TMR_OUT 走底层（floorplan\.json → routing\.layers\.TMR_OUT 改为 \[1, 2\]）——已试过：这样改能布通/);
+  assert.match(errs[0].fix, /把错误原文发给用户/);
+  assert.deepEqual(['design.json', 'geometry.json', 'routes.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8')), before, '布不通时三个文件都不动');
+  const rep = readJson(path.join(work, 'reports', 'route.json'));
+  assert.deepEqual(rep.failures.map((f) => f.net), ['TMR_OUT']);
+  // 照选项 A 改
+  setPath(fp, 'routing.layers.TMR_OUT', [1, 2]);
+  fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
+  const b5 = await runCheck(work);
+  assert.ok(b5.notes.some((n) => n.includes('回到第 5 步')), b5.notes.join('\n'));
+  assert.equal(b5.step.id, 'floorplan');
+  assert.equal((await runCheck(work)).ok, true);
+  const b7 = await runCheck(work);
+  assert.equal(b7.step.id, 'route');
+  assert.equal(b7.ok, true, b7.result.issues.map((i) => `${i.code} ${i.msg}`).join('\n'));
+  assert.equal(loadState(work).current, 'build');
+  const d = readJson(path.join(work, 'design.json'));
+  assert.deepEqual(d.meta.wishboard.routing.failed, []);
+});
+
+test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照样通过，check 输出里单独列一条 RTE-W01 警告（不设硬上限）', async () => {
+  const work = await copyOfL2();
+  const fpFile = path.join(work, 'floorplan.json');
+  const fp = readJson(fpFile);
+  fp.keepouts = [{ rect: RIB, kind: 'mechanical', reason: '外壳加强筋' }];
+  fp.routing = { layers: { TMR_OUT: [1] } };
+  fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
+  assert.equal((await runCheck(work)).step.id, 'floorplan');
+  assert.equal((await runCheck(work)).ok, true);
+  const c7 = await runCheck(work);
+  const all = c7.result.issues.map((i) => `${i.code} ${i.msg}`).join('\n');
+  assert.equal(c7.step.id, 'route');
+  assert.equal(c7.ok, true, all);
+  const warns = c7.result.issues.filter((i) => i.code === 'RTE-W01');
+  assert.equal(warns.length, 1, all);
+  assert.equal(warns[0].level, 'warning');
+  assert.equal(warns[0].where, '网络 TMR_OUT');
+  const ratio = Number(/的 ([\d.]+) 倍（> 3）/.exec(warns[0].msg)[1]);
+  assert.ok(ratio > 3, warns[0].msg);
+  assert.match(warns[0].fix, /不算失败/);
+  const rep = readJson(path.join(work, 'reports', 'route.json'));
+  assert.deepEqual(rep.detours.filter((d) => d.warn).map((d) => d.net), ['TMR_OUT']);
+  assert.equal(loadState(work).current, 'build');
+});
+
+// ---------------------------------------------------------------- 11. 基准 B1、B2
+for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
+  test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s`, async () => {
+    const b = await fn();
+    assert.deepEqual(b.nets.failed, []);
+    assert.equal(b.nets.routed, b.nets.need);
+    assert.deepEqual(b.nets.unconnected, []);
+    assert.equal(b.drc_errors, 0);
+    assert.deepEqual(b.lint.mustFail, []);
+    assert.deepEqual(b.lint.mustUnknown, []);
+    assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);
+    assert.equal(b.corners_90, 0);
+  });
+}
+
+// 基准 B3（基线从头重布）没有阈值要求，只查工具自己的结果：全部布通、drc-lite 0、没有 90° 拐角；
+// 导热过孔两边都保留、声明了地铜就补缝合过孔；工具的走线没有以全宽进窄焊盘（WL-RTE-009，曾经从收窄段在焊盘里的一头出线）
+test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角；导热过孔保留、补了缝合过孔；WL-RTE-009、WL-THM-001 与基线结论相同或更好', async () => {
+  const b = benchB3();
+  assert.deepEqual(b.nets.failed, []);
+  assert.equal(b.nets.routed, b.nets.need);
+  assert.deepEqual(b.nets.unconnected, []);
+  assert.equal(b.drc_errors, 0);
+  assert.equal(b.corners_90, 0);
+  assert.ok(b.vias.stitch > 0, '声明了地铜，应补缝合过孔');
+  assert.match(b.note, /导热过孔两边都保留（工具 4 个、基线 4 个）/);
+  for (const id of ['WL-RTE-009', 'WL-THM-001']) assert.ok(!b.diff.some((d) => d.id === id && d.auto !== 'pass'), `${id}：${JSON.stringify(b.diff)}`);
+  assert.ok(b.cmp.length_all_mil > b.cmp.length_mil, '对比一栏的线长不含地网络，全部线长写在脚注里');
+});

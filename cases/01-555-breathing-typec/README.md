@@ -7,7 +7,7 @@
 | `wish.txt` | 用户原话：做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电 |
 | `golden/spec.json` | 第 1 步的规格（按 `schemas/spec.schema.json` 编写）。指标与基线一致：呼吸周期 3～6 s（基线 4.90 s），充电电流 0.25～0.4 A（基线 0.308 A）。尺寸默认上限 55 × 40 mm（见第 3 节） |
 | `golden/blocks.json` | 第 3 步：6 个功能块实例和端口连接，`"board": "555-breathing-typec"`（L1 用；L2、L3 忽略 board） |
-| `golden/floorplan.json` | 第 5 步的 L2 示例，与 L1 板模板的布局相同 |
+| `golden/floorplan.json` | 第 5 步的 L2 示例：55 × 40 mm，与 L1 板模板的布局明显不同（见下文） |
 | `expected.json` | 验收标准，按档位分开（`replay_by_level`）：停在哪一步、哪些步骤通过、verify 各关卡结论、lint 通过率下限、指标范围、待布线的网络 |
 | `reports/l1-vs-baseline.md` | 基线与 L1 整板模板逐条规则对比 |
 
@@ -32,8 +32,14 @@ node bin/wish.js case run 01 --replay --level L2
 **L2**（预期退出码 0）：
 
 - 第 5 步放入 `golden/floorplan.json`，通过 floorplan 检查；第 6 步展开。
-- 停在第 7 步 route：块间走线由客户端自动布线完成（任务 04）。
-- verify 把 TMR_OUT、VBAT、VBUS、VSYS 列为“待布线”（不算失败），布局关卡因此不比较。
+- 第 7 步 route：离线布线器 `wish route` 布通 4 个块间网络（TMR_OUT、VBAT、VBUS、VSYS），GND 缝合过孔在布线之后补；
+  工具走线写进 `routes.json`（带 `"auto": true`），完整报告在 `reports/route.json`。
+- 和 L1 一样停在第 8 步 build：待客户端（任务 04）。verify 的总结论同样只因为第 8 步而不通过。
+- 布局质量**通过**：32/34（94.1 %），must 级没有不通过、没有无法判断；没有“待布线”的网络。
+- 第 5 步的 `golden/floorplan.json` 与 L1 板模板的布局**明显不同**：板子 55 × 40 mm（模板 54 × 37 mm）；usb、chg 下移到下半部，
+  osc、led 从下排挪到上排并左右对调，prot、sw 仍在右侧贴上、下边。所以 L1 和 L2 两次回放是两块不同的板：L1 用模板的布局和人工走线，
+  L2 用这份布局，块间走线由工具布。选法和结果见 `docs/route-bench.md` 第 2 节。
+  两者的逐条比较见 [docs/route-bench.md](../../docs/route-bench.md) 的 B1、B2。
 
 说明：
 

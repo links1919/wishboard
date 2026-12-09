@@ -6,8 +6,8 @@ export const LEVELS = ['L1', 'L2', 'L3'];
 export const DEFAULT_LEVEL = 'L2';
 export const LEVEL_CN = {
   L1: 'L1（整板预设模板，模型只写规格和参数）',
-  L2: 'L2（模型摆放功能块，块内用模板，块间交给官方自动布线）',
-  L3: 'L3（在 L2 基础上，模型还要手写电源主干等走线）'
+  L2: 'L2（模型摆放功能块，块内用模板，块间由离线布线器 wish route 自动布线）',
+  L3: 'L3（在 L2 基础上，模型还要手写电源主干等走线，其余由 wish route 补齐）'
 };
 
 /**
@@ -25,9 +25,10 @@ export const STEPS = [
   {
     id: 'route', n: 7, title: '布线',
     actor: { L1: 'tool', L2: 'tool', L3: 'model' },
-    files: { L1: [], L2: [], L3: ['routes.json', 'design.json', 'geometry.json'] },
+    actorNote: { L2: '工具（wish route）', L3: '模型 + 工具补齐' },
+    files: { L1: [], L2: ['routes.json', 'design.json', 'geometry.json'], L3: ['routes.json', 'design.json', 'geometry.json'] },
     schema: 'routes',
-    plannedIn: 'L1 板模板与 L3 routes.json：任务 03b；L2 客户端自动布线：任务 04'
+    plannedIn: 'L1 板模板与 L3 routes.json：任务 03b；L2 离线布线器 wish route：任务 03c'
   },
   { id: 'build', n: 8, title: '用官方 build.js 生成 .eprj3 工程（需要客户端）', actor: 'tool', files: [], needsClient: true, plannedIn: '任务 04' },
   { id: 'verify', n: 9, title: '校验汇总（唯一能宣布完成的一步）', actor: 'tool', files: [], plannedIn: '任务 03' },
@@ -46,6 +47,13 @@ const byLevel = (v, level) => (v && typeof v === 'object' && !Array.isArray(v) ?
 
 export function actorOf(step, level) {
   return byLevel(step.actor, level);
+}
+
+/** status 的“谁来做”一栏：有 actorNote 就用它（例如 L2 第 7 步显示“工具（wish route）”）。 */
+export function actorText(step, level) {
+  const note = byLevel(step.actorNote, level);
+  if (note) return note;
+  return actorOf(step, level) === 'model' ? '模型' : '工具';
 }
 
 export function filesOf(step, level) {

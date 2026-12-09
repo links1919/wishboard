@@ -30,6 +30,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | `wish lint-pcb …`、`wish trace-width …` | 布局质量检查、IPC-2221 线宽（任务 02） | 见 `--help` |
 | `wish block check <块 id>`、`wish boards list\|show` | 功能块自检；L1 整板模板，见 `docs/blocks-format.md` 第 10 节、`docs/layout.md` 第 5 节 | 0；1；2 |
 | `wish compose …`、`wish expand …`、`wish drc-lite …` | 第 4、6 步的单独版和离线铜间距预检，见 `docs/layout.md` | 0；1；2 |
+| `wish route --design <d> --geometry <g> [--out <o>] …` | 离线布线器（第 7 步 L2、L3 用的就是它），单独运行时输出新文件、不改输入，见 `docs/route.md` | 0 全部布通；1 有网络布不通（附失败报告）；2 输入错误 |
 
 ### 1.3 环境变量
 
@@ -49,7 +50,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | 4 | compose | 工具 | `design.json`、`geometry.json`、`bom.json` | 已实现（任务 03b） |
 | 5 | floorplan | 模型 | `floorplan.json` | 已实现（任务 03b）；L1 跳过，用板模板 |
 | 6 | expand | 工具 | `design.json` 的坐标 | 已实现（任务 03b） |
-| 7 | route | L1 工具（板模板）／L2 客户端自动布线／L3 模型写 `routes.json` | 随档位 | L1、L3 已实现（任务 03b）；L2 待客户端（任务 04），离线时停下 |
+| 7 | route | L1 工具（板模板）／L2 工具（wish route）／L3 模型写 `routes.json` + 工具补齐 | `routes.json`、`design.json`、`geometry.json` | 已实现：L1（任务 03b）；L2、L3 由离线布线器 `wish route` 布线（任务 03c） |
 | 8 | build | 工具（需要嘉立创EDA客户端） | `.eprj3` 工程 | 未实现（任务 04） |
 | 9 | verify | 工具 | `reports/verify.json`、`verify.md` | 已实现（任务 03） |
 | 10 | export | 工具（需要客户端） | Gerber、BOM | 未实现（任务 04） |
@@ -60,17 +61,41 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 已实现的步骤也可能前提不满足。步骤实现（`src/pipeline/impl/<id>.js`）可以导出 `blocked(ctx)`：返回一句原因表示现在做不了，
 返回 `null` 表示可以做。例如：
 
-- 第 3 步 architecture 在功能块库为空时返回“功能块库是空的”；
-- 第 7 步 route 在 L2 档位返回“块间走线由客户端自动布线完成（任务 04），离线工具做不了”。这时 `wish next` 在步骤卡头部写
+- 第 3 步 architecture 在功能块库为空时返回“功能块库是空的”。这时 `wish next` 在步骤卡头部写
 “现在停下：<原因>。向用户报告……”，让模型停下并向用户报告，而不是反复尝试。
+
+（第 7 步 route 在 L2 档位以前也是这样停下、等客户端自动布线；任务 03c 起由离线布线器完成，不再停下。）
+
+### 2.1 第 7 步 route（任务 03c）
+
+| 档位 | `wish check` 做什么 | 模型做什么 |
+|---|---|---|
+| L1 | 板模板的块间走线在第 6 步已经合并，这里确认整板完全连通 | 什么都不用写 |
+| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），然后打 GND 扇出过孔、补缝合过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
+| L3 | 先校验 `routes.json` 里模型写的走线（没有 `"auto": true` 的条目），合并；再由 `wish route` 补齐其余网络 | 只写要亲自定的走线，其余交给工具 |
+
+- 布通：`routes.json` = 模型写的条目 + 工具条目（带 `"auto": true`）；按它重新展开，再补 GND 缝合过孔（L2、L3 的缝合过孔从第 6 步挪到这里，
+  免得先占掉块间通道），写 `design.json`、`geometry.json`；然后 drc-lite 没有错误、整板完全连通才算通过。
+  `meta.wishboard.routing` 记布线器版本、网格、输入哈希、每个网络的结果、收窄位置和工具走线的下标范围；耗时只写在 `reports/route.json`
+  （写进 design.json 会让同样的输入得到不同的文件）。
+- 重新运行时只替换 `auto` 条目，模型写的走线不动。
+- 布不通：每个布不通的网络一条 `RTE-R01`，写明要连的两个岛、卡在哪里（坐标、层、挡路的实例或器件、通道需要多宽实际多宽），
+  以及 2～4 个选项。改 `floorplan.json` 的选项都在一份副本上真的试过（平面布局检查 → 展开 → 布线），只留能布通的，标“已试过”；
+  最后一个选项总是“把错误原文发给用户”。这时 `design.json`、`routes.json` 不动，完整报告写在 `reports/route.json`。
+  被禁布区完全隔开时只报告：禁布区是机械约束或用户约束，不能改，也不作为选项；最后一项写明被哪块禁布区隔开、它来自哪里。
+- 绕远：不设硬上限。走线长度超过曼哈顿距离 3 倍的连接，`check` 输出里单独列一条提醒 `RTE-W01`（警告，不算失败）；
+  1.3～3 倍的写进 `reports/route.json`，由 lint 的 WL-RTE-004 判定。
+- 模型照选项改了 `floorplan.json` 再 check：状态机发现第 5 步负责的文件变了，回到第 5 步重新检查（作废第 5～7 步），
+  再依次走到第 7 步。这条路径有测试（`test/route-pipeline.test.js`）。
+- `wish next` 的步骤卡用 `{{route_options}}` 把上一次的失败报告和选项原样列成选择题。
 
 ## 3. 能力档位
 
 | 档位 | 适用 | 区别 |
 |---|---|---|
 | L1 | 弱模型、上下文短的平台 | 不做 floorplan，用固定板模板；模型只做选择题和填空 |
-| L2（默认） | 一般模型 | 模型写布局 `floorplan.json`，布线交给客户端自动布线 |
-| L3 | 强模型 | 模型自己写 `routes.json` |
+| L2（默认） | 一般模型 | 模型写布局 `floorplan.json`；块间走线由离线布线器 `wish route` 自动完成（客户端自动布线作备用方案：未实现，任务 04 验证之后再决定） |
+| L3 | 强模型 | 模型自己写 `routes.json` 里要亲自定的走线，其余由 `wish route` 补齐 |
 
 切换档位时，新档位不适用的步骤记为跳过，第 5 步及以后已通过的步骤重新检查。
 
@@ -119,9 +144,10 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 （取自用例 04 的实际输出。）
 
-`E` 是错误（不通过），`W` 是提醒，`I` 是说明。代码前缀：`SPEC-` 规格，`CONF-` 确认，`ARCH-` 架构，`VER-` 校验。
+`E` 是错误（不通过），`W` 是提醒，`I` 是说明。代码前缀：`SPEC-` 规格，`CONF-` 确认，`ARCH-` 架构，`FP-` 平面布局，`EXP-` 展开，`RTE-` 布线，`VER-` 校验。
 
 ## 6. 步骤卡
 
 步骤卡在 `skills/wishboard/steps/<id>.md`，每张 ≤ 60 行（测试会断言）。卡里可以用这些占位符：
-`{{wish}}`（命令前缀）、`{{work}}`、`{{level}}`、`{{wish_text}}`（用户原话）、`{{questions}}`（待问的问题，由工具列出）。
+`{{wish}}`（命令前缀）、`{{work}}`、`{{level}}`、`{{wish_text}}`（用户原话）、`{{questions}}`（待问的问题，由工具列出）、
+`{{route_options}}`（第 7 步上一次布不通时的失败报告和选项；没有失败时这一行连同后面的空行一起删掉）。

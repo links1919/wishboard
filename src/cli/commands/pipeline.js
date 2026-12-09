@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { parseArgs } from '../args.js';
 import { InputError, displayPath } from '../../lint/load.js';
 import { requireWork, wishCmd, quotePath } from '../common.js';
-import { STEPS, getStep, actorOf, applicable, LEVEL_CN, DEFAULT_LEVEL } from '../../pipeline/steps.js';
+import { STEPS, getStep, actorOf, actorText, applicable, LEVEL_CN, DEFAULT_LEVEL } from '../../pipeline/steps.js';
 import { initWork, loadState, saveState, reconcile, setLevel, readWish, VERIFY_STALE_TEXT } from '../../pipeline/state.js';
 import { runCheck, isImplemented, loadImpl } from '../../pipeline/runner.js';
 import { renderNext } from '../../pipeline/cards.js';
@@ -11,6 +11,9 @@ import { formatIssues, summaryLine } from '../../pipeline/issues.js';
 import { readText } from '../../pipeline/files.js';
 
 const STATUS_CN = { pending: '待做', passed: '通过', failed: '不通过', skipped: '跳过' };
+// 终端里中文占两格：按显示宽度补空格，表格才对得齐
+const wideLen = (t) => [...String(t)].reduce((a, ch) => a + (/[⺀-￯]/.test(ch) ? 2 : 1), 0);
+const padWide = (t, w) => `${t}${' '.repeat(Math.max(0, w - wideLen(t)))}`;
 
 function init(argv, io) {
   const a = parseArgs(argv, { values: ['work', 'wish', 'wish-file', 'level'] });
@@ -41,7 +44,7 @@ function statusView(work, state) {
     verify_stale: state.verify_stale || null,
     done: state.done,
     steps: STEPS.map((s) => ({
-      n: s.n, id: s.id, title: s.title, actor: actorOf(s, state.level), applicable: applicable(s, state.level),
+      n: s.n, id: s.id, title: s.title, actor: actorOf(s, state.level), actorText: actorText(s, state.level), applicable: applicable(s, state.level),
       implemented: isImplemented(s.id), plannedIn: isImplemented(s.id) ? null : s.plannedIn || null, ...state.steps[s.id]
     }))
   };
@@ -65,6 +68,7 @@ function status(argv, io) {
   let wish = '';
   try { wish = readWish(work); } catch { wish = '（缺少 wish.txt）'; }
   const cur = state.current ? getStep(state.current) : null;
+  const whoW = Math.max(6, ...v.steps.map((s) => wideLen(s.actorText)));
   const lines = [
     `工作目录：${v.work}`,
     `愿望：${wish}`,
@@ -73,12 +77,11 @@ function status(argv, io) {
     `完成：${state.done ? '是（export 已通过，文件与校验时一致）' : '否（要 verify 通过、再 export 通过，且文件没有再改）'}`,
     ...notes.map((n) => `注意：${n}`),
     '',
-    ' #  步骤          谁来做  状态    检查次数  连续失败  实现'
+    ` #  步骤          ${padWide('谁来做', whoW)}  状态    检查次数  连续失败  实现`
   ];
   for (const s of v.steps) {
-    const who = s.actor === 'model' ? '模型' : '工具';
     const impl = s.implemented ? '已实现' : `未实现（${s.plannedIn}）`;
-    lines.push(`${String(s.n).padStart(2)}  ${s.id.padEnd(13)} ${who}    ${(STATUS_CN[s.status] || s.status).padEnd(6)}  ${String(s.attempts).padStart(4)}      ${String(s.failures).padStart(4)}     ${impl}`);
+    lines.push(`${String(s.n).padStart(2)}  ${s.id.padEnd(13)} ${padWide(s.actorText, whoW)}  ${(STATUS_CN[s.status] || s.status).padEnd(6)}  ${String(s.attempts).padStart(4)}      ${String(s.failures).padStart(4)}     ${impl}`);
   }
   io.stdout(lines.join('\n'));
   return 0;

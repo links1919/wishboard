@@ -59,8 +59,9 @@ export function placedBBox(x, at) {
  * @param {object} o.library 功能块库（取安装孔块）
  * @param {object|null} [o.spec]
  * @param {Date} [o.now] 写进丝印的日期
+ * @param {boolean} [o.stitch] 补 GND 缝合过孔（默认 true）。L2、L3 的第 6 步传 false：先布线、打扇出过孔，第 7 步再补，免得过孔占掉块间通道
  */
-export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date() }) {
+export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date(), stitch = true }) {
   const issues = [];
   const notes = [];
   const design = clone(composed.design);
@@ -206,7 +207,8 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   design.pcb = { mode: 'routed', rules: design.pcb.rules, place, tracks, vias };
 
   // ---------------------------------------------------------------- 缝合过孔
-  const added = stitchVias(design, geometry);
+  const added = stitch ? stitchVias(design, geometry) : 0;
+  if (!stitch) notes.push('缝合过孔留到布线之后再补（第 7 步）');
   if (added) notes.push(`在空白的 200 mil 网格中心补了 ${added} 个 GND 缝合过孔（WL-RTE-012）`);
 
   // ---------------------------------------------------------------- 连通性

@@ -1,4 +1,4 @@
-// 用例回放：用例 01 的 L1 跑到第 8 步 build（待客户端）并离线 verify，L2 跑到 expand、块间待布线；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
+// 用例回放：用例 01 的 L1、L2 都跑到第 8 步 build（待客户端）并离线 verify（L2 的第 7 步由 wish route 离线布线）；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -43,23 +43,32 @@ test('用例 01（L1，默认档位）：一路跑到第 8 步 build 停下（�
   assert.match(questionLine({ id: 'Q-COST', q: '目标成本？', default: null }), /（默认：无（不设））/);
 });
 
-test('用例 01（L2）：跑到第 6 步 expand，floorplan 检查通过；第 7 步等客户端自动布线，块间网络记为“待布线”；--keep 保留工作目录', async () => {
+test('用例 01（L2）：第 7 步由 wish route 离线布线，跑到第 8 步 build 停下（与 L1 一致）；块间网络全部布通，routes.json 里是带 auto 的工具走线；--keep 保留工作目录', async () => {
   const r = await replayCase('01', { level: 'L2', keep: true });
   try {
     assert.equal(r.ok, true, formatReplay(r));
     assert.equal(r.level, 'L2');
-    assert.deepEqual(r.steps.map((s) => s.step), ['spec', 'confirm', 'architecture', 'compose', 'floorplan', 'expand']);
-    assert.equal(r.stopped.reason, 'blocked');
-    assert.equal(r.stopped.step, 'route');
-    assert.deepEqual(r.verify.unrouted.map((n) => n.net), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
-    assert.ok(r.verify.pipelineItems.every((t) => t.includes('待客户端')), r.verify.pipelineItems.join('；'));
+    assert.deepEqual(r.steps.map((s) => [s.step, s.ok]), [['spec', true], ['confirm', true], ['architecture', true], ['compose', true], ['floorplan', true], ['expand', true], ['route', true]]);
+    assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '待客户端（任务 04）' });
+    assert.deepEqual(r.verify.gates, { pipeline: 'fail', spec: 'pass', layout: 'pass', official: 'skip' });
+    assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 待客户端（任务 04）']);
+    assert.deepEqual(r.verify.layout.must, { fail: [], unknown: [] });
+    assert.ok(r.verify.layout.passRate.ratio >= 0.8, JSON.stringify(r.verify.layout.passRate));
+    assert.deepEqual(r.verify.unrouted, []);
     const state = JSON.parse(fs.readFileSync(path.join(r.work, 'state.json'), 'utf8'));
-    assert.equal(state.current, 'route');
+    assert.equal(state.current, 'build');
     assert.equal(state.verified, undefined);
     const design = JSON.parse(fs.readFileSync(path.join(r.work, 'design.json'), 'utf8'));
     assert.equal(Object.keys(design.pcb.place).length, design.parts.length, '每个器件都有位置（含 4 个安装孔）');
-    assert.equal(design.pcb.mode, 'placed-only');
-    assert.match(formatReplay(r), /待布线（不算失败）：TMR_OUT/);
+    assert.equal(design.pcb.mode, 'routed');
+    const routing = design.meta.wishboard.routing;
+    assert.equal(routing.tool, 'wish route');
+    assert.deepEqual(routing.failed, []);
+    assert.deepEqual(routing.nets.filter((n) => n.status === 'routed').map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
+    const routes = JSON.parse(fs.readFileSync(path.join(r.work, 'routes.json'), 'utf8'));
+    assert.ok(routes.tracks.length >= 4 && routes.tracks.every((t) => t.auto === true));
+    assert.ok(fs.existsSync(path.join(r.work, 'reports', 'route.json')));
+    assert.doesNotMatch(formatReplay(r), /待布线（不算失败）/);
   } finally {
     fs.rmSync(path.dirname(r.work), { recursive: true, force: true });
   }

@@ -103,7 +103,7 @@ node bin/wish.js case run <id 或编号> --replay [--level L1|L2|L3] [--keep] [-
   - `check-failed`：检查不通过；
   - `not-implemented`：步骤尚未实现；
   - `needs-client`：步骤需要嘉立创EDA客户端，例如第 8 步 build；
-  - `blocked`：步骤的前提不满足，例如 L2 的第 7 步 route 要等客户端自动布线；
+  - `blocked`：步骤的前提不满足（任务 03c 以前，L2 的第 7 步 route 要等客户端自动布线，就是这样停下的；现在由离线布线器完成）；
   - `pending`：golden 文件留给后续任务，原因写在 `expected.json` 的 `pending`；
   - `no-golden`：缺少 golden 文件。
 - 停在 `needs-client` 或 `blocked`、并且已经有 design.json 时，接着运行 verify 的离线部分，结果写进回放报告。

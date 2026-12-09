@@ -151,6 +151,29 @@
           }
         }
       }
+    },
+    "routing": {
+      "type": "object",
+      "description": "可选：给第 7 步布线器（wish route）的约束。不写就是全部网络都可以走两层（底层加罚）",
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "type": "object",
+          "description": "每个网络允许走的层，例如 {\"VBAT\": [1]} 只走顶层；没写的网络默认 [1, 2]。布不通时失败报告会给出“允许走底层”的选项，就是改这里",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "enum": [
+                1,
+                2
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true
+          }
+        }
+      }
     }
   }
 }

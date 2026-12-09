@@ -1,7 +1,8 @@
 // wish next 的输出：动态头部（第几步、档位、上次结果、降级建议）+ 步骤卡正文 + 结尾命令。总长 ≤ 60 行。
 // 步骤卡正文在 skills/wishboard/steps/<步骤 id>.md，可用的占位符：
 //   {{wish}} 命令前缀；{{work}} 工作目录；{{level}} 档位；{{wish_text}} 用户原话；
-//   {{questions}} spec.json 里还没处理的问题（只在 confirm 卡里用，整行替换）。
+//   {{questions}} spec.json 里还没处理的问题（只在 confirm 卡里用，整行替换）；
+//   {{route_options}} 第 7 步上次布不通时，reports/route.json 里的失败报告和选项（只在 route 卡里用，整行替换；没有失败时去掉这一行）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE_ROOT, displayPath } from '../lint/load.js';
@@ -10,6 +11,7 @@ import { FAIL_LIMIT, readWish, VERIFY_STALE_TEXT } from './state.js';
 import { readJsonFile } from './files.js';
 import { pendingQuestions, questionLine } from './questions.js';
 import { wishCmd, quotePath } from '../cli/common.js';
+import { formatFailure } from '../route/report.js';
 
 export const CARDS_DIR = path.join(PACKAGE_ROOT, 'skills', 'wishboard', 'steps');
 export const MAX_LINES = 60;
@@ -36,6 +38,25 @@ function questionLines(work, budget) {
   const shown = pend.length > room ? pend.slice(0, room - 1) : pend;
   for (const q of shown) lines.push(`- ${questionLine(q)}`);
   if (shown.length < pend.length) lines.push(`- ……还有 ${pend.length - shown.length} 条，见 spec.json 的 questions`);
+  return lines;
+}
+
+/** 第 7 步上次布不通：把失败报告和选项原样列成选择题。 */
+function routeOptionLines(work, rec, budget) {
+  if (!rec.last || rec.last.ok || !(rec.last.codes || []).includes('RTE-R01')) return [];
+  const r = readJsonFile(path.join(work, 'reports', 'route.json'));
+  if (!r.ok || !Array.isArray(r.data.failures) || !r.data.failures.length) return [];
+  const fails = r.data.failures;
+  const lines = [`## 上次布线没有布通（${fails.length} 个网络）：每个网络照下面的选项选一个`];
+  for (const f of fails) {
+    const block = formatFailure(f);
+    if (lines.length + block.length > budget - 1) {
+      lines.push(`……另有 ${fails.length - fails.indexOf(f)} 个网络，见 reports/route.json 的 failures`);
+      break;
+    }
+    lines.push(...block);
+  }
+  lines.push('选了改 floorplan.json 的选项：改完运行 check，流水线回到第 5 步重新检查；没有合适的选项就把错误原文发给用户。');
   return lines;
 }
 
@@ -99,11 +120,17 @@ export function renderNext(work, state, { notes = [], implemented, blocked = nul
     ? `做完后运行：${cmd} check --work ${workShown}`
     : `这一步尚未实现。状态随时可看：${cmd} status --work ${workShown}`];
 
-  const fixed = head.length + body.filter((l) => l.trim() !== '{{questions}}').length + foot.length;
+  const holes = ['{{questions}}', '{{route_options}}'];
+  const fixed = head.length + body.filter((l) => !holes.includes(l.trim())).length + foot.length;
   const out = [...head];
-  for (const l of body) {
+  for (let i = 0; i < body.length; i += 1) {
+    const l = body[i];
     if (l.trim() === '{{questions}}') out.push(...questionLines(work, MAX_LINES - fixed));
-    else out.push(l);
+    else if (l.trim() === '{{route_options}}') {
+      const opts = routeOptionLines(work, rec, MAX_LINES - fixed);
+      out.push(...opts);
+      if (!opts.length && i + 1 < body.length && body[i + 1].trim() === '') i += 1; // 没有失败报告：连同后面的空行一起去掉
+    } else out.push(l);
   }
   out.push(...foot);
   return out.join('\n');

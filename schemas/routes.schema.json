@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "wishboard/routes.schema.json",
   "title": "WishBoard 块间走线 routes.json",
-  "description": "块与块之间的走线。L3 档位由模型在第 7 步写；L1 板模板自带一份（boards/<板 id>/routes.json）。端点写“实例.端口”（例如 chg.BAT），由工具换算成该端口锚点的板坐标；中间点用板坐标。坐标单位 mil，Y 轴向上。块内走线来自功能块模板，不要写在这里。",
+  "description": "块与块之间的走线。L3 档位由模型在第 7 步写；L1 板模板自带一份（boards/<板 id>/routes.json）。端点写“实例.端口”（例如 chg.BAT），由工具换算成该端口锚点的板坐标；中间点用板坐标。坐标单位 mil，Y 轴向上。块内走线来自功能块模板，不要写在这里。L2、L3 的第 7 步由 wish route 补齐其余网络，工具写的走线和过孔带 \"auto\": true；重新检查时只替换带 auto 的条目，不动模型写的。",
   "type": "object",
   "required": [
     "version",
@@ -65,6 +65,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "true 表示由 wish route 生成（模型不要写这个字段）；重新布线时会被替换"
           }
         }
       }
@@ -102,6 +106,10 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "description": "孔径，mil，默认 12"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "true 表示由 wish route 生成（换层过孔或 GND 扇出过孔）；重新布线时会被替换"
           }
         }
       }
