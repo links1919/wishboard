@@ -106,3 +106,4 @@ LED 的 Vs ≤ Vf、LDO 结温超过上限（默认 125 °C，或 `--tj-max` 给
 | L16 | `rules.json` 中注明“easyeda-agent 经验值”的阈值：WL-PART-004（模拟与数字器件间隔 100 mil、开关节点和晶振距模拟器件 250 mil）、WL-THM-002（发热器件距怕热器件 200 mil）、WL-MECH-005（插口前 5 mm 走廊） | 原文就是经验值 | 实板校准；或找芯片厂布局指南里的对应建议 |
 | L17 | `rules.json` WL-RTE-014、`src/lint/context.js`、`src/route/params.js`、`references/routing.md` | 45° 斜线段长度上限 `diagMax` 默认 50 mil、焊盘引出豁免 30 mil（WishBoard 默认值，待校准） | 实板与多用例校准，按作者布线经验（E9）调整 |
 | L18 | `rules.json` WL-PART-005～007、`src/lint/context.js`、`src/lint/partition.js`、`references/placement.md` | 无源件成排对齐与紧凑度阈值：`pairMaxDist_mil` 150、`alignTol_mil` 0.5、`nearAlignMax_mil` 15、`pitchTol_mil` 2、`minBodyGap_mil` 20、`minFillRatio` 0.25、`stragglerDist_mil` 150（WishBoard 默认值，待校准） | 实板与多用例校准，按作者布线经验（E10）调整 |
+| L19 | `rules.json` WL-RTE-015、`src/lint/context.js`、`src/lint/routing.js`、`references/routing.md` | 短跳线换层长度上限 `jumpMax` 默认 300 mil（WishBoard 默认值，待校准；支持 `meta.layout.jumpMax` / `jumpMax_mil` 覆盖） | 实板与多用例校准，按作者布线经验（E11）调整 |

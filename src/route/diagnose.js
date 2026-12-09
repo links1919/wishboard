@@ -160,7 +160,7 @@ export function diagnose(S, info, o = {}) {
     out.options = finalize(out, [], o, info, S);
     return out;
   }
-  const P = { net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1, viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, sources, targets, boxes: [box], mode: 'diag' };
+  const P = { net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1, viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn, sources, targets, boxes: [box], mode: 'diag' };
   const res = search(S, P);
   if (!res.ok) {
     const cut = keepoutBarriers(S, info, net);
@@ -275,7 +275,7 @@ function keepoutBarriers(S, info, net) {
     box = box ? { i1: Math.min(box.i1, i), i2: Math.max(box.i2, i), j1: Math.min(box.j1, j), j2: Math.max(box.j2, j) } : { i1: i, i2: i, j1: j, j2: j };
   }
   if (!sources.length || !targets.size) return out;
-  const res = search(S2, { net, code: S2.codeOf(net), ground: S2.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1, viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, sources, targets, boxes: [box], mode: 'diag' });
+  const res = search(S2, { net, code: S2.codeOf(net), ground: S2.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1, viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: S2.ownConnectors(net), sources, targets, boxes: [box], mode: 'diag' });
   if (!res.ok) return out;
   const g = S2.grid;
   const asks = [];

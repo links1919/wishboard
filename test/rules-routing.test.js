@@ -1,7 +1,8 @@
-// 布线类规则（WL-RTE-001～005、007～010、012～014）：每条至少一个通过、一个不通过的用例。
+// 布线类规则（WL-RTE-001～005、007～010、012～015）：每条至少一个通过、一个不通过的用例。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBoard, expectStatus, lintRule, track, via } from './helpers.js';
+import { makeBoard, holeFootprint, expectStatus, lintRule, track, via } from './helpers.js';
+import { mm2mil } from '../src/geom/index.js';
 
 const R = (id, x, y, pins = { 1: 'VCC', 2: 'GND' }, rot = 0) => ({ id, fp: 'R0603', at: [x, y, rot], pins });
 const paths = (current_mA, extra = {}) => ({ layout: { powerPaths: [{ net: 'VCC', from: 'R1.2', to: 'R2.1', current_mA }], ...extra } });
@@ -273,4 +274,129 @@ test('WL-RTE-014 diagMax 覆盖：meta.layout.diagMax 和 diagMax_mil 可以覆�
   expectStatus(makeBoard({ tracks: seg35 }), 'WL-RTE-014', 'pass');
   const r30 = expectStatus(makeBoard({ tracks: seg35, meta: { layout: { diagMax: 30 } } }), 'WL-RTE-014', 'fail');
   assert.equal(r30.fix, '改成横平竖直，只在拐角处保留 ≤ 30 mil 的 45° 倒角');
+});
+
+// ---------------------------------------------------------------- WL-RTE-015
+test('WL-RTE-015 触发：同一网络两个过孔之间底层跳线 ≤ 300 mil 判不通过，证据含网络、过孔坐标和长度', () => {
+  const b = makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }), R('R2', 900, 500, { 1: 'SIG', 2: 'GND' })],
+    tracks: [
+      track('SIG', [[170, 500], [400, 500]], 10, 1),
+      track('SIG', [[400, 500], [520, 500]], 10, 2),
+      track('SIG', [[520, 500], [870, 500]], 10, 1)
+    ],
+    vias: [via('SIG', 400, 500), via('SIG', 520, 500)]
+  });
+  const r = expectStatus(b, 'WL-RTE-015', 'fail');
+  assert.equal(r.priority, 'P3');
+  assert.equal(r.severity, 'should');
+  const txt = r.evidence.join('\n');
+  assert.match(txt, /SIG：过孔 \(400\.0, 500\.0\) ↔ \(520\.0, 500\.0\)，层 2 跳线长度 120\.0 mil/);
+  assert.match(txt, /jumpMax = 300 mil（WishBoard 默认值，待校准）/);
+  assert.equal(r.fix, '检查能否在同一层绕过去；可用 wish route --explain 对比');
+});
+
+test('WL-RTE-015 通过：无换层过孔、或底层跨层段 > 300 mil、或大电流换层点并联过孔不误判', () => {
+  // 同层无过孔
+  const single = makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }), R('R2', 900, 500, { 1: 'SIG', 2: 'GND' })],
+    tracks: [track('SIG', [[170, 500], [870, 500]], 10, 1)]
+  });
+  expectStatus(single, 'WL-RTE-015', 'pass');
+
+  // 底层跨层走线 380 mil > 300 mil
+  const longRun = makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }), R('R2', 1100, 500, { 1: 'SIG', 2: 'GND' })],
+    tracks: [
+      track('SIG', [[170, 500], [350, 500]], 10, 1),
+      track('SIG', [[350, 500], [730, 500]], 10, 2),
+      track('SIG', [[730, 500], [1070, 500]], 10, 1)
+    ],
+    vias: [via('SIG', 350, 500), via('SIG', 730, 500)]
+  });
+  expectStatus(longRun, 'WL-RTE-015', 'pass');
+
+  // 大电流换层点每端 2 个并联过孔（相距 35 mil，主层直连）+ 底层 380 mil：并联过孔归为一簇，不误判为 35 mil 短跳线
+  const parallel = makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'PWR', 2: 'GND' }), R('R2', 1100, 500, { 1: 'PWR', 2: 'GND' })],
+    tracks: [
+      track('PWR', [[170, 500], [350, 500], [350, 535]], 20, 1),
+      track('PWR', [[350, 535], [350, 500], [730, 500], [730, 535]], 20, 2),
+      track('PWR', [[730, 535], [730, 500], [1070, 500]], 20, 1)
+    ],
+    vias: [via('PWR', 350, 500), via('PWR', 350, 535), via('PWR', 730, 500), via('PWR', 730, 535)]
+  });
+  expectStatus(parallel, 'WL-RTE-015', 'pass');
+});
+
+test('WL-RTE-015 豁免：GND 扇出/缝合过孔、导热过孔、穿越禁布区与安装孔禁布圆', () => {
+  // 1. GND 扇出与缝合过孔（即使底层连着 80 mil 也不算信号短跳线）
+  const gndBoard = makeBoard({
+    parts: [R('R1', 300, 500), R('R2', 500, 500)],
+    tracks: [track('GND', [[330, 500], [330, 560]], 12, 1), track('GND', [[330, 560], [410, 560]], 12, 2)],
+    vias: [via('GND', 330, 560), via('GND', 410, 560), via('GND', 800, 800)]
+  });
+  const rGnd = expectStatus(gndBoard, 'WL-RTE-015', 'pass');
+  assert.match(rGnd.evidence.join('\n'), /GND 扇出\/缝合过孔 3 个/);
+
+  // 2. 外露焊盘内导热过孔（非 GND 网络的散热焊盘导热过孔同样豁免）
+  const thermal = makeBoard({
+    parts: [{ id: 'U1', fp: 'SOIC8_EP', at: [500, 500, 0], pins: { 1: 'VCC', 9: 'VIN_EP' } }],
+    tracks: [track('VIN_EP', [[480, 500], [520, 500]], 12, 1), track('VIN_EP', [[480, 500], [520, 500]], 12, 2)],
+    vias: [via('VIN_EP', 480, 500), via('VIN_EP', 520, 500)]
+  });
+  const rThm = expectStatus(thermal, 'WL-RTE-015', 'pass');
+  assert.match(rThm.evidence.join('\n'), /导热过孔 2 个/);
+
+  // 3. 穿越顶层禁布区的必要换层
+  const koCross = makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }), R('R2', 900, 500, { 1: 'SIG', 2: 'GND' })],
+    tracks: [
+      track('SIG', [[170, 500], [400, 500]], 10, 1),
+      track('SIG', [[400, 500], [540, 500]], 10, 2),
+      track('SIG', [[540, 500], [870, 500]], 10, 1)
+    ],
+    vias: [via('SIG', 400, 500), via('SIG', 540, 500)],
+    meta: { layout: { keepouts: [{ id: 'K_TOP', kind: 'mechanical', rect: [440, 420, 500, 580], layers: [1], prohibit: ['TRACK'], reason: '顶层屏蔽罩墙' }] } }
+  });
+  const rKo = expectStatus(koCross, 'WL-RTE-015', 'pass');
+  assert.match(rKo.evidence.join('\n'), /穿越禁布区 K_TOP/);
+
+  // 4. 穿越安装孔禁布圆的必要换层
+  const holeCross = makeBoard({
+    parts: [
+      R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }),
+      R('R2', 900, 500, { 1: 'SIG', 2: 'GND' }),
+      { id: 'H1', fp: holeFootprint(240, mm2mil(2.7)), at: [500, 500, 0], pins: { 1: 'GND' } }
+    ],
+    tracks: [
+      track('SIG', [[170, 500], [380, 500]], 10, 1),
+      track('SIG', [[380, 500], [620, 500]], 10, 2),
+      track('SIG', [[620, 500], [870, 500]], 10, 1)
+    ],
+    vias: [via('SIG', 380, 500), via('SIG', 620, 500)]
+  });
+  const rHole = expectStatus(holeCross, 'WL-RTE-015', 'pass');
+  assert.match(rHole.evidence.join('\n'), /穿越安装孔 H1 禁布圆/);
+});
+
+test('WL-RTE-015 jumpMax 覆盖：meta.layout.jumpMax 和 jumpMax_mil 可覆盖默认 300 mil', () => {
+  const mkJump = (len, layout = {}) => makeBoard({
+    parts: [R('R1', 200, 500, { 1: 'SIG', 2: 'GND' }), R('R2', 1100, 500, { 1: 'SIG', 2: 'GND' })],
+    tracks: [
+      track('SIG', [[170, 500], [350, 500]], 10, 1),
+      track('SIG', [[350, 500], [350 + len, 500]], 10, 2),
+      track('SIG', [[350 + len, 500], [1070, 500]], 10, 1)
+    ],
+    vias: [via('SIG', 350, 500), via('SIG', 350 + len, 500)],
+    meta: { layout }
+  });
+  // 200 mil：默认 300 mil 触发；jumpMax = 150 通过
+  expectStatus(mkJump(200), 'WL-RTE-015', 'fail');
+  const r150 = expectStatus(mkJump(200, { jumpMax: 150 }), 'WL-RTE-015', 'pass');
+  assert.match(r150.evidence.join('\n'), /jumpMax = 150 mil（meta\.layout\.jumpMax）/);
+  // 350 mil：默认 300 mil 通过；jumpMax_mil = 400 触发
+  expectStatus(mkJump(350), 'WL-RTE-015', 'pass');
+  const r400 = expectStatus(mkJump(350, { jumpMax_mil: 400 }), 'WL-RTE-015', 'fail');
+  assert.match(r400.evidence.join('\n'), /jumpMax = 400 mil（meta\.layout\.jumpMax_mil）/);
 });

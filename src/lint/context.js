@@ -105,6 +105,10 @@ function normLayout(meta) {
     diagMax: Number(L.diagMax) > 0 ? Number(L.diagMax) : (Number(L.diagMax_mil) > 0 ? Number(L.diagMax_mil) : 50),
     diagMaxDeclared: Number(L.diagMax) > 0 || Number(L.diagMax_mil) > 0,
     diagMaxKey: Number(L.diagMax) > 0 ? 'meta.layout.diagMax' : (Number(L.diagMax_mil) > 0 ? 'meta.layout.diagMax_mil' : null),
+    // 短跳线换层长度上限（WL-RTE-015，作者布线经验 E11）。WishBoard 默认值 300 mil，待校准；支持 meta.layout.jumpMax 或 jumpMax_mil 覆盖。
+    jumpMax: Number(L.jumpMax) > 0 ? Number(L.jumpMax) : (Number(L.jumpMax_mil) > 0 ? Number(L.jumpMax_mil) : 300),
+    jumpMaxDeclared: Number(L.jumpMax) > 0 || Number(L.jumpMax_mil) > 0,
+    jumpMaxKey: Number(L.jumpMax) > 0 ? 'meta.layout.jumpMax' : (Number(L.jumpMax_mil) > 0 ? 'meta.layout.jumpMax_mil' : null),
     // 无源件整齐摆放阈值（WL-PART-005～007，作者布线经验 E10）。全部为 WishBoard 默认值，待校准；支持 meta.layout.passiveAlign.*（或 meta.layout.*）覆盖。
     passiveAlign: (() => {
       const pa = isObj(L.passiveAlign) ? L.passiveAlign : {};

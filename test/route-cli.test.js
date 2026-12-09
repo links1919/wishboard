@@ -177,3 +177,22 @@ test('--strip-tracks 保留完全落在同网络焊盘里的导热过孔；单�
   assert.equal(np.report.stats.stitch_vias, 0);
   assert.ok(np.report.notes.some((n) => n.includes('没有声明地铺铜')), np.report.notes.join('\n'));
 });
+
+test('wish route --explain 与 --sketch CLI：打印代价明细、草图并排对比、--json 及参数校验', () => {
+  const f = cliBoards();
+  const r1 = cli(['--design', f.ok.design, '--geometry', f.ok.geometry, '--explain', 'A']);
+  assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+  assert.match(r1.stdout, /路线代价解释：网络 A/);
+  assert.match(r1.stdout, /基础线长：/);
+
+  const r2 = cli(['--design', f.ok.design, '--geometry', f.ok.geometry, '--explain', 'A', '--sketch', '120,150;120,230;420,230;420,150', '--json']);
+  assert.equal(r2.status, 0, r2.stderr);
+  const j = JSON.parse(r2.stdout);
+  assert.equal(j.explain.net, 'A');
+  assert.equal(j.explain.sketch.legal, true);
+  assert.ok(j.explain.comparison);
+
+  // --sketch 没有配 --explain，或 --explain 指定的网络不存在 → 退出码 2
+  assert.equal(cli(['--design', f.ok.design, '--geometry', f.ok.geometry, '--sketch', '100,100;200,100']).status, 2);
+  assert.equal(cli(['--design', f.ok.design, '--geometry', f.ok.geometry, '--explain', 'NO_SUCH_NET']).status, 2);
+});

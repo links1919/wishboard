@@ -2,4 +2,5 @@
 export { routeDesign, islandsOf } from './router.js';
 export { diagnose } from './diagnose.js';
 export { formatRoute, formatFailure } from './report.js';
+export { explainNet, formatExplain, parseSketch, evaluateTracks } from './explain.js';
 export { DEFAULTS, ROUTER_VERSION, resolveParams } from './params.js';

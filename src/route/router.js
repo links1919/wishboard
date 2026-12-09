@@ -21,6 +21,8 @@ import { buildPieces } from './post.js';
 import { resolveParams, ROUTER_VERSION } from './params.js';
 import { fanoutGround } from './fanout.js';
 import { diagnose } from './diagnose.js';
+import { explainNet, parseSketch } from './explain.js';
+import { optimizeRoutes } from './optimize.js';
 import { stitchVias } from '../floorplan/expand.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -78,9 +80,11 @@ function netInfo(S, net, o) {
   const need = mA ? Math.ceil(ipcWidthMil(mA / 1000) - 1e-9) : 0;
   const wn = Math.max(Number(S.rules.trackWidth), need);
   const lay = o.layers && Array.isArray(o.layers[net]) ? o.layers[net].map(Number).filter((l) => l === 1 || l === 2) : [1, 2];
+  const baseVia = mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via;
+  const isSens = o.sensitive.has(net);
   return {
-    net, w, wn: wn < w ? wn : null, mA, power: o.power.has(net), sensitive: o.sensitive.has(net), layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
-    viaCost: mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via, own: S.ownBlocks(net)
+    net, w, wn: wn < w ? wn : null, mA, power: o.power.has(net), sensitive: isSens, layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
+    viaCost: isSens ? baseVia / S.p.cost.sensitiveWeight : baseVia, own: S.ownBlocks(net), ownConn: S.ownConnectors(net)
   };
 }
 
@@ -117,7 +121,7 @@ function connect(S, info, pending, mode, neckAll) {
   if (!sources.length || !targets.size) return { ok: false, reason: !sources.length ? 'no-source' : 'no-target', tree, rest };
   const P = {
     net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1,
-    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, sources, targets, boxes, mode, diagMax: S.p.diagMax
+    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn, sources, targets, boxes, mode, diagMax: S.p.diagMax
   };
   const res = search(S, P);
   if (!res.ok) return { ok: false, reason: res.aborted ? 'limit' : 'blocked', tree, rest, expanded: res.expanded };
@@ -214,12 +218,12 @@ function standaloneTry(design, geometry, opts) {
     if (!edit) return null;
     if (edit.file === 'design.json') {
       const d2 = setPath(clone(design), edit.path, edit.value);
-      const r2 = routeDesign(d2, geometry, { ...opts, diagnose: false, tryOption: null });
+      const r2 = routeDesign(d2, geometry, { ...opts, diagnose: false, optimize: false, tryOption: null });
       return r2.ok ? { ok: true } : { ok: false, why: `仍有 ${r2.report.failures.map((f) => f.net).join('、')} 布不通` };
     }
     if (edit.file === 'options' && edit.path.startsWith('layers.')) {
       const layers = { ...(opts.layers || {}), [edit.path.slice(7)]: edit.value };
-      const r2 = routeDesign(design, geometry, { ...opts, layers, diagnose: false, tryOption: null });
+      const r2 = routeDesign(design, geometry, { ...opts, layers, diagnose: false, optimize: false, tryOption: null });
       return r2.ok ? { ok: true } : { ok: false, why: `仍有 ${r2.report.failures.map((f) => f.net).join('、')} 布不通` };
     }
     return null;
@@ -284,7 +288,7 @@ export function routeDesign(design, geometry, opts = {}) {
     const dm = lay && (Number(lay.diagMax) > 0 ? Number(lay.diagMax) : (Number(lay.diagMax_mil) > 0 ? Number(lay.diagMax_mil) : null));
     if (dm) p.diagMax = dm;
   }
-  const inputHash = crypto.createHash('sha256').update(JSON.stringify({ d, geometry, p, nets: opts.nets || null, layers: opts.layers || null, fanout: opts.fanout !== false, stitch: !!opts.stitch })).digest('hex').slice(0, 16);
+  const inputHash = crypto.createHash('sha256').update(JSON.stringify({ d, geometry, p, nets: opts.nets || null, layers: opts.layers || null, fanout: opts.fanout !== false, stitch: !!opts.stitch, optimize: opts.optimize !== false })).digest('hex').slice(0, 16);
 
   const S = new Space(d, geometry, p);
   const ctx = S.ctx;
@@ -300,7 +304,20 @@ export function routeDesign(design, geometry, opts = {}) {
     if (notRoutable.length) notes.push(`这些网络不走线：${notRoutable.join('、')}（地网络或声明了铺铜）`);
     nets = nets.filter((n) => opts.nets.includes(n));
   }
-  const power = new Set([...ctx.powerUp, ...ctx.layout.powerPaths.map((x) => x.net)].filter((n) => !S.isGround(n)));
+  const explainNetName = opts.explain ? String(opts.explain).trim() : null;
+  if (opts.sketch && !explainNetName) throw new InputError('--sketch 需要配合 --explain <网络名> 使用');
+  if (explainNetName && !padNets.includes(explainNetName)) {
+    throw new InputError(`--explain 指定的网络在设计中不存在：${explainNetName}；有：${padNets.join('、')}`);
+  }
+  const parsedSketch = opts.sketch
+    ? (Array.isArray(opts.sketch) ? opts.sketch : parseSketch(opts.sketch))
+    : null;
+  const trackW = Number(S.rules.trackWidth);
+  const power = new Set([
+    ...ctx.powerUp,
+    ...ctx.layout.powerPaths.map((x) => x.net),
+    ...nets.filter((n) => { const dw = declaredWidth(S.design, n); return dw && dw.width > trackW; })
+  ].filter((n) => !S.isGround(n)));
   const sens = new Set(sensitiveNetsOf(ctx).nets);
   const info = new Map(nets.map((n) => [n, netInfo(S, n, { layers: opts.layers, power, sensitive: sens })]));
   const ordered = [
@@ -332,7 +349,7 @@ export function routeDesign(design, geometry, opts = {}) {
   };
   const snapshot = () => ({ auto: new Map([...S.auto].map(([n, cu]) => [n, { tracks: [...cu.tracks], vias: [...cu.vias] }])), results: new Map(results) });
   const restore = (snap) => {
-    S.auto = snap.auto; S._obsCache = null; S.rebuildLive();
+    S.auto = snap.auto; S._obsCache = null; S._paintCache.clear(); S.rebuildLive();
     results.clear(); for (const [k, v] of snap.results) results.set(k, v);
   };
   const ripTransaction = (net) => {
@@ -371,6 +388,13 @@ export function routeDesign(design, geometry, opts = {}) {
     }
   }
 
+  // ---------------------------------------------------------------- 布完再优化（优化轮，在 GND 扇出和缝合过孔之前）
+  const allRoutedOk = ordered.every((n) => results.get(n) && results.get(n).status !== 'failed');
+  const optimization = (opts.optimize !== false && allRoutedOk && p.maxOptRounds > 0)
+    ? optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds: p.maxOptRounds })
+    : { rounds: [], totalImprovements: 0, viasSaved: 0, costSaved: 0, expanded: 0 };
+  expanded += optimization.expanded;
+
   // ---------------------------------------------------------------- 复核
   const rejected = [];
   let segs = 0; let viasChecked = 0;
@@ -394,6 +418,11 @@ export function routeDesign(design, geometry, opts = {}) {
       rejected.push({ net, reasons: ['连通性复核：布完仍不连通'] });
     }
   }
+
+  // ---------------------------------------------------------------- --explain（在 GND 扇出前分析信号布线代价）
+  const explain = explainNetName
+    ? explainNet(S, info.get(explainNetName) || netInfo(S, explainNetName, { layers: opts.layers, power, sensitive: sens }), { sketch: parsedSketch })
+    : null;
 
   // ---------------------------------------------------------------- GND 扇出
   const fan = opts.fanout === false ? { added: [], failed: [], skipped: true } : fanoutGround(S);
@@ -519,9 +548,12 @@ export function routeDesign(design, geometry, opts = {}) {
   const elapsed = Date.now() - t0;
   const report = {
     schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, diagMax: p.diagMax, inputHash, elapsed_ms: elapsed, expanded,
-    ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups, detours, necks, diagExceptions,
+    ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups,
+    optimization: { rounds: optimization.rounds, totalImprovements: optimization.totalImprovements, viasSaved: optimization.viasSaved, costSaved: optimization.costSaved },
+    detours, necks, diagExceptions,
     fanout: fan, stitch, verify: { segments: segs, vias: viasChecked, rejected }, drc: { errors: drc.errors.length, byCode: drc.byCode, list: drc.errors.slice(0, 20).map((e) => e.text) },
-    connectivity: { unconnected: conn.unconnected }, failures
+    connectivity: { unconnected: conn.unconnected }, failures,
+    ...(explain ? { explain } : {})
   };
   return { ok: failures.length === 0, design: out, autoTracks: built.autoT, autoVias: built.autoV, meta, report, space: S };
 }

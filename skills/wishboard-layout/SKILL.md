@@ -18,7 +18,7 @@ description: WishBoard 的 PCB 布局质量子 Skill。用官方 easyeda-eprj3 S
 |---|---|---|
 | 目标 | 画对：工程能生成，连通、间距、钻孔等满足制造下限 | 画好：结构能装、电源回路合理、能生产、能看懂 |
 | 写入 | design.json → .eprj3 工程；客户端脚本 | 不写任何新格式，全部通过官方字段和脚本落地 |
-| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（58 条），其中 45 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
+| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（59 条），其中 46 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
 
 规则到官方字段和脚本的对应关系见 [references/eprj3-mapping.md](references/eprj3-mapping.md)。
 
@@ -68,7 +68,7 @@ node scripts/build.js --design design.json --dir <project> --geometry
 - 尺寸先按毫米取整，再换算成 mil 写入 `board`（WL-OUT-002）。
 - 按紧固件规格在四角放安装孔，并留出禁布圆；在 `meta.layout.mounting.type` 中写明接地孔或绝缘孔，接地孔打一圈 GND 过孔（WL-MECH-002、WL-MECH-003、WL-MECH-007）。
 - 对外连接器、开关和按键贴边、插口朝外，前方留出插拔走廊；在 `meta.layout.connectors` 写明朝向（WL-MECH-001、WL-MECH-005、WL-MECH-006）。
-- 标出连接器固定脚周围和本体下方的不走线区（WL-MECH-004）。
+- 标出连接器固定脚周围（40 mil，对所有网络有效）和本体下方（只禁不接本连接器的其他网络）的不走线区（WL-MECH-004）。
 - 有带天线的无线模组时，模组和天线净空区也在这一步定下来，写进 `meta.layout.keepouts`（WL-SIG-005）。
 
 **第 3 步：功能分区（P5）。**
@@ -97,7 +97,7 @@ node scripts/build.js --design design.json --dir <project> --geometry
   默认不覆盖已有声明（`--force` 才覆盖）；输出中列出的窄线段，写入后官方 DRC 会报 D002，要先加宽。
 - 按 references/routing.md 第 8 节画线：先检查每个焊盘都有出口，再把电源主干和关键网络写进 `pcb.tracks`，然后处理其余网络。
   推荐全部显式写 `pcb.tracks`；客户端自动布线会不会保留已有走线还没有验证。
-- 地焊盘各自打地过孔，同一器件上相邻、同层直连的同网络引脚可以共用一组过孔；过孔边缘离同网络焊盘 ≥ 6 mil（WL-RTE-007）；拐角用 45°（WL-RTE-010）；长线横平竖直、45° 斜线只做拐角短倒角（≤ `diagMax`，默认 50 mil，WL-RTE-014）；采样电阻用 Kelvin 接法（WL-RTE-011）；
+- 地焊盘各自打地过孔，同一器件上相邻、同层直连的同网络引脚可以共用一组过孔；过孔边缘离同网络焊盘 ≥ 6 mil（WL-RTE-007）；能在同一层走通的就不要打短跳线式换层（≤ `jumpMax`，默认 300 mil，WL-RTE-015）；拐角用 45°（WL-RTE-010）；长线横平竖直、45° 斜线只做拐角短倒角（≤ `diagMax`，默认 50 mil，WL-RTE-014）；采样电阻用 Kelvin 接法（WL-RTE-011）；
   布完在空白处补地缝合过孔，写进 `pcb.vias`（WL-RTE-012）。
 - 检查走线离板边距离、绕行、底层用法、换层过孔、焊盘出线、差分对（WL-RTE-003～005、008、009，WL-SIG-003）。
 
@@ -150,7 +150,7 @@ node scripts/netcheck.js --dir <project> --design design.json
 - [ ] 对外连接器贴边、插口朝外，朝向已写入 `meta.layout.connectors`（WL-MECH-001）
 - [ ] 插拔走廊留空，开关和按键朝外（WL-MECH-005、WL-MECH-006）
 - [ ] 无线模组天线伸出或贴齐板边，净空区内所有层无铜、无线、无过孔、无器件（WL-SIG-005）
-- [ ] 连接器固定脚周围和本体下方没有穿线（WL-MECH-004）
+- [ ] 连接器固定脚周围 40 mil 无走线，本体下方没有不接本连接器的其他网络穿过（WL-MECH-004）
 - [ ] 四角圆角、尺寸取整（WL-OUT-001、WL-OUT-002）
 - [ ] 非边缘器件离板边 ≥ 1 mm（WL-OUT-003）
 
@@ -171,7 +171,7 @@ node scripts/netcheck.js --dir <project> --design design.json
 布线与铺铜
 - [ ] 线宽 ≥ IPC-2221 计算值，干线分级且全程同宽（WL-RTE-001、WL-RTE-002）
 - [ ] 走线不贴板边、不绕远（WL-RTE-003、WL-RTE-004）
-- [ ] 底层以地为主、铺铜完整、每个地焊盘有自己的地过孔（WL-RTE-005、WL-RTE-006、WL-RTE-007）
+- [ ] 底层以地为主、铺铜完整、每个地焊盘有自己的地过孔、避免短跳线式换层（WL-RTE-005、WL-RTE-006、WL-RTE-007、WL-RTE-015）
 - [ ] 大电流换层多过孔、焊盘出线规范（WL-RTE-008、WL-RTE-009）
 - [ ] 拐角 45°（WL-RTE-010）；长线横平竖直、斜线只做短倒角（WL-RTE-014）；采样电阻 Kelvin 接法（WL-RTE-011，人工检查）
 - [ ] 空白区有地缝合过孔（WL-RTE-012）；≥ 1 A 的电源用顶层铺铜承载，最窄处满足 IPC-2221（WL-RTE-013）
@@ -193,14 +193,14 @@ node scripts/netcheck.js --dir <project> --design design.json
 目前只用一块基线板（555 呼吸灯）校准过：lint 对它的通过率为 10 / 31（不计“不适用”和“人工检查”），
 与人工评审逐条对照的结果见 runs/2026-12-06_opus-5.5_555/review/lint-vs-manual.md。
 
-**已经自动检查的规则（45 条，`check.implemented = true`）**
+**已经自动检查的规则（46 条，`check.implemented = true`）**
 - 只需要 design.json 和 `--geometry`（18 条）：WL-MECH-004，WL-OUT-002，WL-PART-001、003，WL-PWR-001、004，WL-THM-001，
   WL-SIG-002、003，WL-RTE-003、004、005、009、010，WL-DFM-001～004。
-- 还要用到 `meta.layout` 中的布局意图（27 条；没有声明时按网络名、位号推断，用默认值或给出“无法判断”）：
+- 还要用到 `meta.layout` 中的布局意图（28 条；没有声明时按网络名、位号推断，用默认值或给出“无法判断”）：
   WL-MECH-001、005、006、WL-OUT-003（连接器朝向），WL-MECH-002、003、007（安装孔规格和类型），
   WL-PWR-002、003，WL-RTE-001、002、008、013（电源路径和电流、铺铜），WL-PART-002（流向），
   WL-PART-004、WL-THM-002、WL-PWR-005（器件分类），WL-PART-005～007（无源件对齐、等距与紧凑度阈值 `passiveAlign`），WL-SIG-001（敏感网络），
-  WL-SIG-005、006（禁布区），WL-RTE-007（通孔焊盘、铺铜层），WL-RTE-012（缝合间距、禁布区），WL-RTE-014（斜段长度上限 `diagMax`），WL-DFM-005（测试点）。
+  WL-SIG-005、006（禁布区），WL-RTE-007（通孔焊盘、铺铜层），WL-RTE-012（缝合间距、禁布区），WL-RTE-014（斜段长度上限 `diagMax`），WL-RTE-015（短跳线换层长度上限 `jumpMax`、禁布区），WL-DFM-005（测试点）。
 
 **只能人工检查或在客户端检查的规则（13 条，`check.auto = false`）**：WL-OUT-001、WL-PWR-006、WL-PWR-007、WL-SIG-004、
 WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工检查”。原因：圆角、铺铜和丝印都不在 design.json 里；
@@ -230,12 +230,12 @@ WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工�
 
 | 文件 | 内容 |
 |---|---|
-| [rules.json](rules.json) | 规则目录，共 58 条（45 条已由 `wish lint-pcb` 自动检查） |
+| [rules.json](rules.json) | 规则目录，共 59 条（46 条已由 `wish lint-pcb` 自动检查） |
 | [references/placement.md](references/placement.md) | 布局：机械与连接器 → 分区 → 电源与去耦 → 热 → 信号 → DFM → 对齐 |
 | [references/routing.md](references/routing.md) | 布线：按电流定线宽、回流路径、地过孔、过孔、铺铜、走线离板边的距离、走线形状、差分对、布线方法 |
 | [references/silkscreen.md](references/silkscreen.md) | 丝印：位号、极性、操作标识、接口名、板名、版本、日期 |
 | [references/board-outline.md](references/board-outline.md) | 板框、圆角、安装孔、板边净空、连接器插口方向 |
 | [references/eprj3-mapping.md](references/eprj3-mapping.md) | 规则在 design.json 字段或客户端脚本中的实现；`meta.layout` 格式；官方限制 |
-| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E10 |
+| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E11 |
 
 部分布局知识改写自 easyeda-agent（MIT 许可），详见仓库根目录的 NOTICE 和 [references/sources.md](references/sources.md)。

@@ -181,7 +181,8 @@ function mech004(ctx) {
   for (const p of withFix) {
     const fixPads = p.pads.filter((pd) => !pd.net);
     const sigPads = p.pads.filter((pd) => pd.net);
-    // 1. 固定脚铜边外 40 mil 内不走线（所有层：规则要求换层时也保持同样的距离）
+    const ownNets = new Set(sigPads.map((pd) => pd.net));
+    // 1. 固定脚铜边外 40 mil 内不走线（所有层、所有网络均受约束：固定脚承受插拔应力与返修受热）
     const near = [];
     const minByPad = [];
     for (const fpad of fixPads) {
@@ -199,12 +200,14 @@ function mech004(ctx) {
       if (!nearByKey.has(k) || n.d < nearByKey.get(k).d) nearByKey.set(k, n);
     }
     const nearList = [...nearByKey.values()].sort((a, b) => a.d - b.d);
-    // 2. 焊盘包络（近似本体）内不走线，终止在本器件信号焊盘上的引出段除外
+    // 2. 焊盘包络（近似本体）内只禁止不接这个连接器的网络穿过；
+    //    接在本连接器信号焊盘上的网络允许经由本体内接入自身焊盘（仍受上方固定脚 40 mil 禁区约束），与布线器 cost.connectorBody 口径一致
     const env = p.padEnv;
     const inside = [];
     for (const s of ctx.segments) {
       const len = G.segmentLengthInRect(s.a, s.b, env);
       if (len <= 1) continue;
+      if (s.track.net && ownNets.has(s.track.net)) continue;
       const leadOut = sigPads.some((sp) => G.pointInRect(s.a, sp.rect, 0.01) || G.pointInRect(s.b, sp.rect, 0.01));
       if (leadOut) continue;
       inside.push({ s, len });
@@ -217,12 +220,12 @@ function mech004(ctx) {
       const byTrack = new Map();
       for (const x of inside) byTrack.set(x.s.ti, (byTrack.get(x.s.ti) || { t: x.s.track, len: 0 }));
       for (const x of inside) byTrack.get(x.s.ti).len += x.len;
-      items.push([FAIL, `${pre}：焊盘包络 ${rectText(env)} 内有穿过的走线（不含本器件信号焊盘的引出段）：${[...byTrack.values()].map((x) => `${trackName(x.t)} ${f1(x.len)} mil`).join('；')}`]);
+      items.push([FAIL, `${pre}：焊盘包络 ${rectText(env)} 内有不接本器件的网络穿过：${[...byTrack.values()].map((x) => `${trackName(x.t)} ${f1(x.len)} mil`).join('；')}`]);
     }
-    if (!nearList.length && !inside.length) items.push([PASS, `${pre}：${minByPad.join('；') || '附近没有走线'}，都 ≥ ${LIMIT} mil；焊盘包络内只有本器件的引出段`]);
+    if (!nearList.length && !inside.length) items.push([PASS, `${pre}：${minByPad.join('；') || '附近没有走线'}，都 ≥ ${LIMIT} mil；焊盘包络内没有不接本器件的网络穿过`]);
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '让走线从远离固定脚的一侧接入信号焊盘，不从两排焊盘之间或本体下方穿过；必要时挪动或旋转连接器，或换层并保持同样的距离' };
+  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '固定脚 40 mil 内不走任何网络的线，本体下方不穿不接本器件的网络；本器件信号线从远离固定脚的一侧接入，无关网络绕到本体外侧或换层并保持同样的距离' };
 }
 
 /** 插拔走廊：从外框沿 facing 方向伸出的矩形。 */

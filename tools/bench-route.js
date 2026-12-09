@@ -25,7 +25,7 @@ import { replayCase } from '../src/cases/replay.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { runLint } from '../src/lint/index.js';
 import { buildContext } from '../src/lint/context.js';
-import { inspectDiagonals } from '../src/lint/routing.js';
+import { inspectDiagonals, inspectShortJumpers } from '../src/lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
 import { tidyDesign, NEW_RULE_IDS } from '../src/tidy/index.js';
@@ -70,14 +70,16 @@ export function sharpCount(tracks, pads = []) {
 function lintOf(design, geometry) {
   const rulesDoc = loadRules(DEFAULT_RULES);
   const rulesNo14 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-014') };
+  const rulesNo15 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-015') };
   const rulesNoNew = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => !NEW_RULE_IDS.has(r.id)) };
   const rep = runLint({ design, geometry, rulesDoc });
   const repNo14 = runLint({ design, geometry, rulesDoc: rulesNo14 });
+  const repNo15 = runLint({ design, geometry, rulesDoc: rulesNo15 });
   const repNoNew = runLint({ design, geometry, rulesDoc: rulesNoNew });
   const s = rep.summary;
   const cat = new Map(rulesDoc.rules.map((r) => [r.id, r]));
   return {
-    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, passRateNoNew: repNoNew.summary.passRate, counts: s.counts,
+    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, passRateNo15: repNo15.summary.passRate, passRateNoNew: repNoNew.summary.passRate, counts: s.counts,
     mustFail: rep.results.filter((r) => r.severity === 'must' && r.status === 'fail').map((r) => r.id),
     mustUnknown: rep.results.filter((r) => r.severity === 'must' && r.status === 'unknown').map((r) => r.id),
     status: Object.fromEntries(rep.results.map((r) => [r.id, r.status])),
@@ -123,34 +125,48 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
   const diagMax = report.diagMax || ctx.layout.diagMax || 50;
   const dAuto = inspectDiagonals(autoTracks, pads, { diagMax });
   const dCmp = inspectDiagonals(cmpTracks, cmpPads, { diagMax });
+  const jAuto = inspectShortJumpers(ctx);
+  const jCmp = inspectShortJumpers(cmpCtx);
+  const allNonGndVias = ctx.vias.filter((v) => v.net && !ctx.isGround(v.net) && !inPadVias([v], pads).length).length;
   return {
     name, note,
     nets: { need, routed: report.stats.nets_routed, failed: report.meta ? report.meta.failed : report.nets.filter((n) => n.status === 'failed').map((n) => n.net), unconnected: conn.unconnected },
     samePlacement,
     length_mil: len(routeT),
-    vias: { route: autoVias.filter((v) => v.kind !== 'fanout' && v.kind !== 'stitch').length, fanout: autoVias.filter((v) => v.kind === 'fanout').length, stitch: stitchVias ?? autoVias.filter((v) => v.kind === 'stitch').length },
+    vias: {
+      route: autoVias.filter((v) => v.kind !== 'fanout' && v.kind !== 'stitch').length,
+      nonGndTotal: allNonGndVias,
+      fanout: autoVias.filter((v) => v.kind === 'fanout').length,
+      stitch: stitchVias ?? autoVias.filter((v) => v.kind === 'stitch').length
+    },
+    shortJumpers: jAuto.suspicious.length,
+    shortJumperList: jAuto.suspicious.map((j) => ({ net: j.net, length: r1(j.length), v1: j.v1.at, v2: j.v2.at })),
     corners_90: sharpCount(routeT, pads),
     diagonals: { count: dAuto.diagCount, max_mil: r1(dAuto.maxDiag), over_diagMax: dAuto.tooLong.length, non45: dAuto.non45.length, diagMax, exceptions: report.diagExceptions || [] },
     drc_errors: drc.errors.length,
     lint: {
       pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio,
       no14: { pass: lint.passRateNo14.pass, of: lint.passRateNo14.of, ratio: lint.passRateNo14.ratio },
+      no15: { pass: lint.passRateNo15.pass, of: lint.passRateNo15.of, ratio: lint.passRateNo15.ratio },
       noNew: { pass: lint.passRateNoNew.pass, of: lint.passRateNoNew.of, ratio: lint.passRateNoNew.ratio },
       newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lint.status[id]])),
+      status: lint.status,
       mustFail: lint.mustFail, mustUnknown: lint.mustUnknown
     },
     elapsed_ms: elapsed,
     ripups: report.ripups.length,
+    optimization: report.optimization || { rounds: [], totalImprovements: 0, viasSaved: 0, costSaved: 0 },
     detours: report.detours,
     failures: report.failures,
     cmp: {
       length_mil: len(cmpSame), length_all_mil: len(cmpTracks),
-      vias: cmpVias, corners_90: sharpCount(cmpTracks, cmpPads),
+      vias: cmpVias, shortJumpers: jCmp.suspicious.length, corners_90: sharpCount(cmpTracks, cmpPads),
       diagonals: { count: dCmp.diagCount, max_mil: r1(dCmp.maxDiag), over_diagMax: dCmp.tooLong.length, non45: dCmp.non45.length, diagMax },
       drc_errors: runDrcLite(cmp.design, cmp.geometry).errors.length,
       lint: {
         pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio,
         no14: { pass: lintCmp.passRateNo14.pass, of: lintCmp.passRateNo14.of, ratio: lintCmp.passRateNo14.ratio },
+        no15: { pass: lintCmp.passRateNo15.pass, of: lintCmp.passRateNo15.of, ratio: lintCmp.passRateNo15.ratio },
         noNew: { pass: lintCmp.passRateNoNew.pass, of: lintCmp.passRateNoNew.of, ratio: lintCmp.passRateNoNew.ratio },
         newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lintCmp.status[id]])),
         mustFail: lintCmp.mustFail, mustUnknown: lintCmp.mustUnknown
@@ -286,13 +302,14 @@ const pct = (x) => (x === null ? '—' : `${(x * 100).toFixed(1)} %`);
 
 export function formatBench(list) {
   const L = [];
-  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-PART-005～007） | must 不通过 / 无法判断 | 拆线重布 | 布线耗时 |');
-  L.push('|---|---|---|---|---|---|---|---|---|---|---|');
+  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 短跳线 | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-RTE-015） | must 不通过 / 无法判断 | 拆线重布 / 优化 | 布线耗时 |');
+  L.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const b of list) {
     const d = b.diagonals;
     const dc = b.cmp.diagonals;
-    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.noNew.pass}/${b.lint.noNew.of}（${pct(b.lint.noNew.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
-    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.noNew.pass}/${b.cmp.lint.noNew.of}（${pct(b.cmp.lint.noNew.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
+    const optTxt = b.optimization ? `${b.optimization.totalImprovements} 次（省 ${b.optimization.viasSaved} 孔）` : '0 次';
+    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${b.shortJumpers} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.no15.pass}/${b.lint.no15.of}（${pct(b.lint.no15.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 / ${optTxt} | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
+    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${b.cmp.shortJumpers} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.no15.pass}/${b.cmp.lint.no15.of}（${pct(b.cmp.lint.no15.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
   }
   const foot = list.filter((b) => b.cmp.length_all_mil !== b.cmp.length_mil);
   if (foot.length) L.push('', `¹ 对比一栏的全部线长（含地网络的走线）：${foot.map((b) => `${b.name} ${b.cmp.length_all_mil} mil`).join('；')}。`);

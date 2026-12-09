@@ -31,6 +31,10 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
   lines.push(`工具走线 ${s.tracks} 条、总长 ${s.length_mil} mil；过孔 ${s.vias} 个（换层 ${s.route_vias}，GND 扇出 ${s.fanout_vias}${s.stitch_vias ? `，GND 缝合 ${s.stitch_vias}` : ''}）；90° 拐角 ${s.corners_90} 个`);
   lines.push(`复核：${report.verify.segments} 段走线、${report.verify.vias} 个过孔逐个用 querySegment 检查，退回 ${report.verify.rejected.length} 个网络；drc-lite 错误 ${report.drc.errors} 个`);
   if (report.ripups.length) lines.push(`拆线重布 ${report.ripups.length} 轮：${report.ripups.map((r) => `${r.net} 拆 ${r.ripped.join('、')}${r.ok ? '' : `（${r.why}）`}`).join('；')}`);
+  if (report.optimization && report.optimization.totalImprovements > 0) {
+    const opt = report.optimization;
+    lines.push(`布完优化 ${opt.rounds.length} 轮：改进 ${opt.totalImprovements} 次，节省代价 ${opt.costSaved}，减少过孔 ${opt.viasSaved} 个`);
+  }
   if (report.skipped.length) lines.push(`不走线：${report.skipped.map((x) => `${x.net}（${x.why.split('：')[0]}）`).join('、')}`);
   if (report.necks.length) lines.push(`焊盘处收窄 ${report.necks.length} 处：${report.necks.slice(0, 4).map((n) => `${n.net}@${n.pad} ${n.width} mil × ${n.length} mil`).join('、')}${report.necks.length > 4 ? ' …' : ''}`);
   if (report.diagExceptions && report.diagExceptions.length) lines.push(`斜线正交化例外（> ${report.diagMax || 50} mil）${report.diagExceptions.length} 处：${report.diagExceptions.slice(0, 4).map((e) => `${e.net} 层 ${e.layer} (${e.from.join(', ')})→(${e.to.join(', ')}) ${e.length} mil（${e.reason}）`).join('；')}${report.diagExceptions.length > 4 ? ' …' : ''}`);

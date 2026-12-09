@@ -68,6 +68,10 @@ test('用例 01（L2）：第 7 步由 wish route 离线布线，跑到第 8 步
     const routes = JSON.parse(fs.readFileSync(path.join(r.work, 'routes.json'), 'utf8'));
     assert.ok(routes.tracks.length >= 4 && routes.tracks.every((t) => t.auto === true));
     assert.ok(fs.existsSync(path.join(r.work, 'reports', 'route.json')));
+    const routeRep = JSON.parse(fs.readFileSync(path.join(r.work, 'reports', 'route.json'), 'utf8'));
+    assert.ok(routeRep.optimization && Array.isArray(routeRep.optimization.rounds), 'reports/route.json 应含 optimization 记录');
+    const nonGndVias = (design.pcb.vias || []).filter((v) => v.net && v.net !== 'GND').length;
+    assert.ok(nonGndVias <= 2, `L2 回放非地过孔应 ≤ 2（优化前 4），实际 ${nonGndVias}`);
     assert.doesNotMatch(formatReplay(r), /待布线（不算失败）/);
   } finally {
     fs.rmSync(path.dirname(r.work), { recursive: true, force: true });

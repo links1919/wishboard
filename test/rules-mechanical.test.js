@@ -70,7 +70,25 @@ test('WL-MECH-004 通过：走线从远离固定脚的一侧引出', () => {
   });
   expectStatus(b, 'WL-MECH-004', 'pass');
 });
-test('WL-MECH-004 不通过：走线从信号脚和固定脚之间横穿，离 4 号固定脚只有 5 mil', () => {
+test('WL-MECH-004 正向通过：接在本连接器上的网络经由焊盘包络内转折接入自身焊盘（且距固定脚 ≥ 40 mil）', () => {
+  // CONN2 在 (1000, 700)：padEnv X [850, 1150], Y [660, 870]；1=VCC 在 (960, 700)，固定脚 3/4 在 (890, 820)/(1110, 820)（矩形 y1 = 770）
+  // VCC 水平段在 y = 700（距固定脚铜边 70 - 5 = 65 mil ≥ 40 mil），在焊盘包络内先走一段再折入 J1.1，应通过
+  const b = makeBoard({
+    parts: [conn([1000, 700, 0])],
+    tracks: [track('VCC', [[700, 710], [910, 710], [960, 700]], 10)]
+  });
+  const r = expectStatus(b, 'WL-MECH-004', 'pass');
+  assert.match(r.evidence.join('\n'), /焊盘包络内没有不接本器件的网络穿过/);
+});
+test('WL-MECH-004 反向不通过：不接本连接器的无关网络穿过焊盘包络（即使离固定脚 ≥ 40 mil）', () => {
+  const b = makeBoard({
+    parts: [conn([1000, 700, 0])],
+    tracks: [track('OTHER', [[700, 680], [1300, 680]], 10)]
+  });
+  const r = expectStatus(b, 'WL-MECH-004', 'fail');
+  assert.match(r.evidence.join('\n'), /焊盘包络.*内有不接本器件的网络穿过.*OTHER/);
+});
+test('WL-MECH-004 反向不通过：即使是接在本连接器上的网络，进入固定脚 40 mil 禁区仍判不通过', () => {
   const b = makeBoard({ parts: [conn([1000, 700, 0])], tracks: [track('VCC', [[960, 700], [960, 760], [1300, 760]])] });
   const r = expectStatus(b, 'WL-MECH-004', 'fail');
   assert.match(r.evidence.join('\n'), /J1\.4 5\.0 mil/);

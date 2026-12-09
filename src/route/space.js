@@ -5,7 +5,7 @@
 import * as G from '../geom/index.js';
 import { buildObstacles, querySegment, shapeBBox } from '../drc-lite/geometry.js';
 import { buildContext } from '../lint/context.js';
-import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, markEdges, mark, passable, pointInPoly, pointShapeDist } from './grid.js';
+import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
 
 const COPPER = new Set(['pad', 'track', 'via']);
 const TRACK_BAN = ['COPPER', 'TRACK', 'FILL', 'PLANE'];
@@ -55,6 +55,7 @@ export class Space {
     this.auto = new Map(); // net → { tracks: [{layer,width,points,kind}], vias: [{at,kind}] }
     this.gen = 0;
     this._obsCache = null;
+    this._paintCache = new Map(); // net → { obs, byWidth: Map<wKey, Int32Array>, viaCells: Int32Array }
     this.buildVia();
     this.buildCostFields();
   }
@@ -124,6 +125,7 @@ export class Space {
     const g = this.grid;
     this.fixDist = new Float32Array(g.N).fill(Infinity);
     this.bodyZone = new Int16Array(g.N);
+    this.bodyMask = new Uint32Array(g.N);
     this.blockZone = new Int16Array(g.N);
     this.connectors = [];
     const reach = this.p.connectorZone + 40;
@@ -132,7 +134,9 @@ export class Space {
       const fix = part.pads.filter((p) => !p.net);
       if (!fix.length) continue;
       this.connectors.push(part);
-      const id = this.connectors.length;
+      const idx = this.connectors.length - 1;
+      const id = idx + 1;
+      const bit = idx < 31 ? (1 << idx) : 0;
       for (const fp of fix) {
         const r = fp.rect;
         const shape = { type: 'poly', points: [[r.x1, r.y1], [r.x2, r.y1], [r.x2, r.y2], [r.x1, r.y2]] };
@@ -140,7 +144,13 @@ export class Space {
       }
       if (part.padEnv) {
         const { i1, i2, j1, j2 } = g.range(part.padEnv.x1, part.padEnv.y1, part.padEnv.x2, part.padEnv.y2);
-        for (let j = j1; j <= j2; j += 1) for (let i = i1; i <= i2; i += 1) if (!this.bodyZone[g.cell(i, j)]) this.bodyZone[g.cell(i, j)] = id;
+        for (let j = j1; j <= j2; j += 1) {
+          for (let i = i1; i <= i2; i += 1) {
+            const c = g.cell(i, j);
+            if (!this.bodyZone[c]) this.bodyZone[c] = id;
+            if (bit) this.bodyMask[c] |= bit;
+          }
+        }
       }
     }
     const wb = (this.design.meta && this.design.meta.wishboard) || {};
@@ -150,6 +160,22 @@ export class Space {
       const { i1, i2, j1, j2 } = g.range(b.bbox.x1, b.bbox.y1, b.bbox.x2, b.bbox.y2);
       for (let j = j1; j <= j2; j += 1) for (let i = i1; i <= i2; i += 1) this.blockZone[g.cell(i, j)] = k + 1;
     });
+  }
+
+  /** 网络 net 有尚未由固定铜连通的焊盘落在该连接器/开关上（编号 1 起，及对应位掩码；只罚不接该连接器焊盘的网络）。 */
+  ownConnectors(net) {
+    const fixedCopper = this.fixedObs.filter((o) => o.net === net && COPPER.has(o.kind));
+    const fixedAttached = this.attachedPads(fixedCopper);
+    const own = new Uint8Array(this.connectors.length + 1);
+    let mask = 0;
+    this.connectors.forEach((part, k) => {
+      if (part.pads.some((p) => p.net === net && !fixedAttached.has(`${part.id}.${p.num}`))) {
+        own[k + 1] = 1;
+        if (k < 31) mask |= (1 << k);
+      }
+    });
+    own.mask = mask;
+    return own;
   }
 
   /** 网络 net 的焊盘落在哪些块里（块编号 1 起）。 */
@@ -180,19 +206,65 @@ export class Space {
   allObs() {
     if (!this._obsCache) {
       const list = [...this.fixedObs];
-      for (const [net, cu] of this.auto) list.push(...this.copperObs(net, cu));
+      for (const [net, cu] of this.auto) {
+        const cached = this._paintCache.get(net);
+        list.push(...(cached ? cached.obs : this.copperObs(net, cu)));
+      }
       this._obsCache = list;
     }
     return this._obsCache;
   }
 
+  /** 获取或生成某网络工具铜的栅格化缓存，拆线重建 live 表时避免重复做几何距离计算。 */
+  _netPaintEntry(net, cu) {
+    let entry = this._paintCache.get(net);
+    if (!entry) {
+      entry = { obs: this.copperObs(net, cu), byWidth: new Map(), viaCells: null };
+      this._paintCache.set(net, entry);
+    }
+    return entry;
+  }
+
+  _paintEntryInto(entry, code) {
+    const g = this.grid;
+    const slack = Number(this.p.rasterSlack) || 0;
+    const gnd = this.gndCode;
+    for (const [wKey, e] of this.widths) {
+      let cells = entry.byWidth.get(wKey);
+      if (!cells) {
+        const R = this.clearance + e.w / 2 - slack;
+        const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
+        const list = [];
+        for (const o of entry.obs) {
+          for (const L of o.layers) {
+            if (L !== 1 && L !== 2) continue;
+            const off = (L - 1) * g.N;
+            g.forEachNear(o.shape, R + m, (c) => list.push(off + c));
+          }
+        }
+        cells = Int32Array.from(list);
+        entry.byWidth.set(wKey, cells);
+      }
+      const live = e.live;
+      for (let i = 0; i < cells.length; i += 1) mark(live, cells[i], code, gnd);
+    }
+    let vCells = entry.viaCells;
+    if (!vCells) {
+      const R = this.clearance + this.via.D / 2;
+      const list = [];
+      for (const o of entry.obs) g.forEachNear(o.shape, R + 0.01, (c) => list.push(c));
+      vCells = Int32Array.from(list);
+      entry.viaCells = vCells;
+    }
+    const vLive = this.via.live;
+    for (let i = 0; i < vCells.length; i += 1) mark(vLive, vCells[i], code, gnd);
+  }
+
   /** 把一个网络的工具铜画进全部 live 表。 */
   paint(net, cu) {
     const code = this.codeOf(net);
-    const obs = this.copperObs(net, cu);
-    const slack = Number(this.p.rasterSlack) || 0;
-    for (const e of this.widths.values()) for (const o of obs) rasterize(this.grid, e.live, o, code, this.clearance + e.w / 2 - slack, this.gndCode);
-    for (const o of obs) this.paintVia(o, code);
+    const entry = this._netPaintEntry(net, cu);
+    this._paintEntryInto(entry, code);
   }
 
   paintVia(o, code) {
@@ -207,7 +279,8 @@ export class Space {
     cur.vias.push(...cu.vias);
     this.auto.set(net, cur);
     this._obsCache = null;
-    this.paint(net, cu);
+    this._paintCache.delete(net);
+    this.paint(net, cur);
   }
 
   /** 拆掉一个网络的工具铜，live 表从 fixed 重建。 */
@@ -216,13 +289,14 @@ export class Space {
     const cu = this.auto.get(net);
     this.auto.delete(net);
     this._obsCache = null;
+    this._paintCache.delete(net);
     this.rebuildLive();
     return cu;
   }
 
   rebuildLive() {
-    for (const e of this.widths.values()) e.live = e.fixed.slice();
-    this.via.live = this.via.fixed.slice();
+    for (const e of this.widths.values()) e.live.set(e.fixed);
+    this.via.live.set(this.via.fixed);
     for (const [net, cu] of this.auto) this.paint(net, cu);
   }
 

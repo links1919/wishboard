@@ -7,6 +7,7 @@ export const ROUTER_VERSION = '1.0.0';
 export const DEFAULTS = Object.freeze({
   grid: 5, // 网格，mil
   maxRipup: 20, // 拆线重布最多几轮
+  maxOptRounds: 3, // 布完后的优化轮上限（无改进则提前停止）
   maxExpansions: 4_000_000, // 一次 A* 最多展开多少个状态（防止卡死）
   via: Object.freeze({ diameter: 24, drill: 12 }), // 与 wish expand、功能块模板一致
   sameNetViaToPad: 6, // 过孔边缘到同网络焊盘边缘（WL-RTE-007，WishBoard 默认值）
@@ -20,8 +21,8 @@ export const DEFAULTS = Object.freeze({
   diagMax: 50, // WL-RTE-014（作者经验 E9）：45° 斜线段长度上限，mil（WishBoard 默认值，待校准；设计声明 meta.layout.diagMax 时以设计为准）
   rasterSlack: 0, // 只给测试用：栅格化时把障碍的膨胀半径减小多少 mil（故意让网格“放水”，证明输出前的 querySegment 复核有效）
   cost: Object.freeze({
-    via: 150, // 一个过孔折合多少 mil 走线（避免无谓换层）
-    viaHighCurrent: 600, // 持续电流 ≥ 500 mA 的网络（WL-RTE-008 要求换层用 2 个过孔，尽量不换层）
+    via: 300, // 一个过孔折合多少 mil 走线（由 B1～B3 与 T1 校准选定，避免短跳线式换层）
+    viaHighCurrent: 1200, // 持续电流 ≥ 500 mA 的网络（按 4× 同比例调整，WL-RTE-008 要求换层用 2 个过孔，尽量不换层）
     turn: 5, // 每转 45° 加罚，少拐弯、少锯齿
     diagonal: 1.35, // 斜走的长度按几倍算（八方向距离是 1）：配合后处理正交化（post.js），由基准 B1～B3 实测选定（docs/route-bench.md）
     bottom: 3, // WL-RTE-005：底层每 mil 加罚（底层走线代价是顶层的 4 倍）

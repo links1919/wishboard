@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "skill": "wishboard-layout",
-  "updated": "2026-12-08",
-  "status": "共 58 条规则，其中 check.auto = true 的 45 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 45 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
+  "updated": "2026-12-09",
+  "status": "共 59 条规则，其中 check.auto = true 的 46 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 46 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
   "units": "长度单位 mil（1 mil = 0.0254 mm）。坐标约定与官方 design.json 相同：原点在板框左下角，Y 轴向上，角度逆时针。",
   "dataSources": {
     "design": "design.json：board、parts（pins、ic、polarity）、blocks、powers、nets、netClasses、expect、pcb.place、pcb.tracks、pcb.vias、pcb.rules、meta",
@@ -87,12 +87,12 @@
       "priority": "P0",
       "severity": "should",
       "appliesWhen": "带固定脚或机械焊盘（网络为 NC 或外壳）的连接器、拨动开关、按键",
-      "rationale": "固定脚承受插拔和拨动的力，返修时要整体加热，旁边的走线容易受损。本体下方的走线装配后看不到，连接器一换型或挪位就得重布。",
-      "howToApply": "固定脚铜边外 40 mil（1 mm）内不走线（WishBoard 默认值）；不从连接器的信号焊盘和固定脚之间、或本体投影下方穿过去接别处。连接器自身信号脚的引出线从远离固定脚的一侧引出。必须经过时绕到本体外侧，或换层并保持同样的距离。",
+      "rationale": "固定脚承受插拔和拨动的力，返修时要整体加热，旁边的走线（无论什么网络）都容易受损。本体下方如果穿过无关网络，装配后既看不到、换型或挪动连接器时又会牵连别处；而连接器自身所接网络的进出线（含在远离固定脚一侧转折进焊盘的线段）本来就必须随连接器一起重连，只要守住固定脚 40 mil 禁区，允许经由本体包络接入自身信号焊盘，与布线器 cost.connectorBody 口径一致。",
+      "howToApply": "固定脚铜边外 40 mil（1 mm）内不走任何网络的线（WishBoard 默认值，对所有网络有效）；本体投影下方（焊盘包络内）不穿过不接本连接器的其他网络。连接器自身所接网络只要避开固定脚 40 mil 禁区，可以从远离固定脚的一侧经由本体包络转折接入信号焊盘；无关网络必须经过时绕到本体外侧，或换层并保持同样的距离。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：parts.pins（不接网络的焊盘——网络为 NC 或未分配——都按固定脚处理，包括开关未用的触点，偏保守；证据中写作“不接网络的焊盘（固定脚或未用触点）”）、--geometry 焊盘、pcb.tracks。判定：每条走线的铜边到固定脚矩形的距离 ≥ 40 mil；除了终止在本连接器信号焊盘上的引出段，没有走线落在该连接器的焊盘包络内（bbox 只含焊盘时，用焊盘包络近似本体）。",
+        "method": "数据：parts.pins（不接网络的焊盘——网络为 NC 或未分配——都按固定脚处理，包括开关未用的触点，偏保守；证据中写作“不接网络的焊盘（固定脚或未用触点）”）、--geometry 焊盘、pcb.tracks。判定：① 每条走线（所有网络、所有层）的铜边到固定脚矩形的距离 ≥ 40 mil；② 焊盘包络（近似本体）内不出现不接本连接器的其他网络走线（接在本连接器信号焊盘上的网络允许经由本体包络接入自身焊盘，仍受 ① 的固定脚 40 mil 禁区约束）。",
         "limits": "geometry 没有钻孔信息时，固定脚按所有层检查（通孔固定脚本来就穿透所有层）"
       },
       "source": "WishBoard 原创（由基线问题 #4 归纳）；参考 easyeda-agent pcb-design-rules.md §3.4 中“插拔连接器周围少放器件，防插拔应力”的思路",
@@ -828,6 +828,24 @@
       },
       "source": "WishBoard 作者经验（E9）；diagMax 默认 50 mil 为 WishBoard 默认值，待校准",
       "baselineFinding": "基线 126 段走线全部为水平或竖直（0 段斜线），本条通过（直角拐弯由 WL-RTE-010 单独判不通过，不重复计分）。"
+    },
+    {
+      "id": "WL-RTE-015",
+      "title": "避免短跳线式换层",
+      "category": "routing",
+      "priority": "P3",
+      "severity": "should",
+      "appliesWhen": "两层板，pcb.tracks 中写入的非地走线与换层过孔",
+      "rationale": "两层板的底层优先留给完整地平面；在同层稍微绕行就能走通的地方反复打一对过孔下底层走一小段再回来，既增加加工风险和寄生电感，又把底层地铜切得支离破碎。能在同一层走通的，就不要换层。",
+      "howToApply": "优先在顶层走通，不要为了省一点绕行距离就打一对过孔做短跳线。同一网络两个过孔之间在另一层走的那一段（跳线）长度 ≤ jumpMax（默认 300 mil，WishBoard 默认值，待校准；可在 meta.layout.jumpMax 或 jumpMax_mil 中覆盖）时应重点检查能否在同层绕过去，可用 wish route --explain 对比代价。豁免：GND 扇出过孔、缝合过孔、导热过孔；穿越禁布区或安装孔禁布圆的必要换层。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：board.layers、pcb.tracks、pcb.vias、--geometry 焊盘、meta.layout.keepouts、安装孔、meta.layout.jumpMax（默认 300 mil，WishBoard 默认值，待校准；兼容 jumpMax_mil）。判定：只适用于两层板。豁免地网络过孔（GND 扇出与缝合过孔）及外露焊盘内/完全落在同网络焊盘内的导热过孔；同一网络在主层上相距 < 100 mil 且主层走线连通 < 100 mil 的并联过孔合并为一个换层簇（WL-RTE-008）；检查另一层上连接两个不同换层簇的跳线走线长度，≤ jumpMax 且未穿越主层禁布区（prohibit 含 COPPER/TRACK）或安装孔禁布圆的判为可疑短跳线。证据列出网络、两个过孔坐标和跳线长度。",
+        "limits": "不自动判断同层是否拓扑可绕通（例如交叉引脚下的短跳线也会列出提示，供结合 --explain 复核）；jumpMax 默认 300 mil 为 WishBoard 默认值，待校准"
+      },
+      "source": "WishBoard 作者经验（E11）；jumpMax 默认 300 mil 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线只有 GND 过孔（15 个地过孔 + U1 外露焊盘内 4 个导热过孔），无非地换层过孔，本条通过。"
     },
     {
       "id": "WL-DFM-001",

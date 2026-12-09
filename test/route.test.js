@@ -11,7 +11,8 @@ import { FREE, MULTI, HARD, HARD_GND, diagMargin } from '../src/route/grid.js';
 import { routeDesign, islandsOf } from '../src/route/router.js';
 import { mergeCollinear, straighten, orthogonalize, buildPieces, polylineOk } from '../src/route/post.js';
 import { formatRoute } from '../src/route/report.js';
-import { costFactor, NONE } from '../src/route/astar.js';
+import { costFactor, cellPenalties, NONE } from '../src/route/astar.js';
+import { formatExplain } from '../src/route/explain.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { inspectDiagonals } from '../src/lint/routing.js';
 import { formatJson } from '../src/util/json.js';
@@ -350,4 +351,168 @@ test('正交化例外：45° 斜向窄通道两侧紧贴禁布区时，保留原
   assert.ok(ex.length > 50, `保留的斜线应超过 diagMax：${ex.length}`);
   assert.match(ex.reason, /通道太窄/);
   assert.match(formatRoute(r.report), /斜线正交化例外/);
+});
+
+// ---------------------------------------------------------------- 10. --explain 与 --sketch（任务 03f）
+test('--explain：输出逐段明细与各项罚分且总和等于总代价；--sketch 同时覆盖合法与不合法（间距、板边、禁布区）', () => {
+  const b = makeBoard({
+    width: 800, height: 600, powers: {},
+    parts: [
+      { id: 'T1', fp: 'TP', at: [100, 300, 0], pins: { 1: 'N' } },
+      { id: 'T2', fp: 'TP', at: [700, 300, 0], pins: { 1: 'N' } },
+      { id: 'BLK', fp: 'TP', at: [400, 300, 0], pins: { 1: 'OTHER' } }
+    ],
+    meta: { layout: { keepouts: [{ id: 'KO1', kind: 'mechanical', rect: [360, 420, 440, 500], reason: '测试禁布区' }] } }
+  });
+
+  // 1. 不带 --sketch：各项罚分汇总等于 total，格式化输出含逐段和汇总
+  const r0 = routeDesign(b.design, b.geometry, { explain: 'N' });
+  assert.equal(r0.ok, true);
+  const e0 = r0.report.explain;
+  assert.equal(e0.net, 'N');
+  assert.ok(e0.actual.segments.length >= 1);
+  const c = e0.actual.costs;
+  const sum = c.base + c.via + c.viaBody + c.bottom + c.edgeNear + c.edgeParallel
+    + c.connectorFix + c.connectorBody + c.otherBlock + c.ownBlock + c.turn + c.diagonal + c.neck;
+  assert.ok(Math.abs(sum - c.total) <= 0.6, `各项之和 ${sum} 应等于总代价 ${c.total}`);
+  const txt0 = formatExplain(e0);
+  assert.match(txt0, /路线代价解释：网络 N/);
+  assert.match(txt0, /基础线长：/);
+  assert.match(txt0, /总代价：/);
+
+  // 2. 带合法 --sketch（绕过中间障碍 BLK 与上方禁布区 KO1，走下方合法路线）
+  const rOk = routeDesign(b.design, b.geometry, { explain: 'N', sketch: '100,300;250,150;550,150;700,300' });
+  const eOk = rOk.report.explain;
+  assert.equal(eOk.sketch.legal, true, JSON.stringify(eOk.sketch.violations));
+  assert.deepEqual(eOk.sketch.violations, []);
+  assert.ok(eOk.comparison);
+  assert.ok(Math.abs((eOk.sketch.costs.total - eOk.actual.costs.total) - eOk.comparison.costs_diff.total) <= 0.2);
+  assert.match(formatExplain(eOk), /合法（通过全部间距、板边和禁布区复核）/);
+  assert.match(formatExplain(eOk), /并排对比/);
+
+  // 3. 带不合法 --sketch：在顶层（@1）直接穿过他网焊盘 BLK → 报间距违规与具体段号
+  const rClr = routeDesign(b.design, b.geometry, { explain: 'N', sketch: '100,300@1;400,300@1;700,300@1' });
+  assert.equal(rClr.report.explain.sketch.legal, false);
+  assert.ok(rClr.report.explain.sketch.violations.some((v) => v.kind === 'clearance' && v.leg >= 1), JSON.stringify(rClr.report.explain.sketch.violations));
+
+  // 4. 带不合法 --sketch：贴板边 y = 2 → 报板边违规
+  const rEdge = routeDesign(b.design, b.geometry, { explain: 'N', sketch: '100,300;400,2;700,300' });
+  assert.equal(rEdge.report.explain.sketch.legal, false);
+  assert.ok(rEdge.report.explain.sketch.violations.some((v) => v.kind === 'edge'), JSON.stringify(rEdge.report.explain.sketch.violations));
+
+  // 5. 带不合法 --sketch：穿过禁布区 KO1 → 报禁布区违规
+  const rKo = routeDesign(b.design, b.geometry, { explain: 'N', sketch: '100,300;400,460;700,300' });
+  assert.equal(rKo.report.explain.sketch.legal, false);
+  assert.ok(rKo.report.explain.sketch.violations.some((v) => v.kind === 'keepout'), JSON.stringify(rKo.report.explain.sketch.violations));
+});
+
+// ---------------------------------------------------------------- 11. 布完再优化（优化轮，任务 03f）
+test('优化轮：多端网络贪心连法需要 2 个换层过孔，换起点拓扑后降为 0 过孔且总代价下降；确定性逐字节相同', () => {
+  // Island 0 (A1+A2 两焊盘已直连，固定排在最前)：(150, 200)-(150, 140)
+  // Island 1 (B1)：(150, 440)；Island 2 (C1)：(1080, 440)
+  // 顶层横线 X 挡在 y = 320, x = 45..730（右端 755 以外通畅）：
+  //   - 贪心从 Island 0 出发：跨过 X 连 B1 需 2 个过孔（代价 ~970 < 绕右端直连 C1 的 ~1170），再顶层连 B1→C1（880），总代价 ~1850、2 过孔；
+  //   - 优化轮试从 C1 出发：先顶层连 C1→B1（880），再从 (775,440) T 形绕过 X 右端顶层直下连 A1（~865 < 970），总代价 ~1745、0 过孔。
+  const b = makeBoard({
+    width: 1200, height: 600, powers: {},
+    parts: [
+      { id: 'A1', fp: 'TP', at: [150, 200, 0], pins: { 1: 'N' } },
+      { id: 'A2', fp: 'TP', at: [150, 140, 0], pins: { 1: 'N' } },
+      { id: 'B1', fp: 'TP', at: [150, 440, 0], pins: { 1: 'N' } },
+      { id: 'C1', fp: 'TP', at: [1080, 440, 0], pins: { 1: 'N' } },
+      { id: 'X1', fp: 'TP', at: [45, 320, 0], pins: { 1: 'X' } },
+      { id: 'X2', fp: 'TP', at: [730, 320, 0], pins: { 1: 'X' } }
+    ],
+    tracks: [
+      track('N', [[150, 200], [150, 140]], 8, 1),
+      track('X', [[45, 320], [730, 320]], 10, 1)
+    ]
+  });
+
+  const noOpt = routeDesign(b.design, b.geometry, { optimize: false });
+  assert.equal(noOpt.ok, true);
+  assert.equal(noOpt.report.stats.route_vias, 2, '不做优化轮时贪心连法需要 2 个换层过孔');
+
+  const r1 = routeDesign(b.design, b.geometry, { optimize: true });
+  const r2 = routeDesign(b.design, b.geometry, { optimize: true });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.report.stats.route_vias, 0, '优化轮应将过孔数从 2 降到 0');
+  assert.equal(r1.report.optimization.viasSaved, 2);
+  assert.ok(r1.report.optimization.totalImprovements >= 1);
+  assert.ok(r1.report.optimization.costSaved > 0);
+  const imp = r1.report.optimization.rounds[0].improvements.find((x) => x.net === 'N');
+  assert.ok(imp && imp.viasBefore === 2 && imp.viasAfter === 0 && imp.costAfter < imp.costBefore, JSON.stringify(r1.report.optimization));
+  assert.equal(runDrcLite(r1.design, b.geometry).errors.length, 0);
+  assert.deepEqual(connectivity(r1.design, b.geometry).unconnected, []);
+  assert.equal(sha(r1.design), sha(r2.design), '含优化轮时同样输入两次输出逐字节相同');
+});
+
+test('优化轮：没有让整板总代价下降的候选时，原样恢复原来的走线（0 改进提前停止）', () => {
+  // 最简单的直连双端网：初布已是最优直线，优化轮 0 改进并保留完全相同的走线
+  const b = makeBoard({
+    width: 600, height: 300, powers: {},
+    parts: [
+      { id: 'T1', fp: 'TP', at: [100, 150, 0], pins: { 1: 'N' } },
+      { id: 'T2', fp: 'TP', at: [500, 150, 0], pins: { 1: 'N' } }
+    ]
+  });
+  const noOpt = routeDesign(b.design, b.geometry, { optimize: false });
+  const withOpt = routeDesign(b.design, b.geometry, { optimize: true });
+  assert.equal(withOpt.report.optimization.totalImprovements, 0);
+  assert.equal(withOpt.report.optimization.rounds.length, 1, '第一轮无改进立即停止');
+  assert.deepEqual(withOpt.design.pcb.tracks, noOpt.design.pcb.tracks, '无改进时原样保留走线');
+  assert.deepEqual(withOpt.design.pcb.vias, noOpt.design.pcb.vias);
+});
+
+test('优化轮（耦合让路）：先布电源网挡住后布信号网导致 2 个换层过孔，拆掉两者交换顺序后均 0 过孔且整板代价显著下降', () => {
+  const b = makeBoard({
+    width: 900, height: 700, powers: { P: 'up' },
+    parts: [
+      { id: 'P1', fp: 'TP', at: [450, 80, 0], pins: { 1: 'P' } },
+      { id: 'P2', fp: 'TP', at: [450, 620, 0], pins: { 1: 'P' } },
+      { id: 'S1', fp: 'TP', at: [340, 350, 0], pins: { 1: 'S' } },
+      { id: 'S2', fp: 'TP', at: [560, 350, 0], pins: { 1: 'S' } }
+    ]
+  });
+  const noOpt = routeDesign(b.design, b.geometry, { optimize: false });
+  assert.equal(noOpt.ok, true);
+  assert.equal(noOpt.report.stats.route_vias, 2, '未优化时先布的 P 直通、后布的 S 被迫打 2 个过孔钻过 P');
+
+  const withOpt = routeDesign(b.design, b.geometry, { optimize: true });
+  assert.equal(withOpt.ok, true);
+  assert.equal(withOpt.report.stats.route_vias, 0, '耦合让路优化后 P 与 S 均为 0 过孔');
+  assert.equal(withOpt.report.optimization.viasSaved, 2);
+  const swap = withOpt.report.optimization.rounds.flatMap((r) => r.improvements).find((x) => x.topology === 'swap:P');
+  assert.ok(swap && swap.net === 'S' && swap.viasBefore === 2 && swap.viasAfter === 0, JSON.stringify(withOpt.report.optimization));
+  assert.equal(runDrcLite(withOpt.design, b.geometry).errors.length, 0);
+  assert.deepEqual(connectivity(withOpt.design, b.geometry).unconnected, []);
+});
+
+// ---------------------------------------------------------------- 12. 连接器本体罚分口径（任务 03f）
+test('连接器本体罚分（cost.connectorBody）：只罚不接这个连接器的网络，接入该连接器焊盘的网络不计本体罚分', () => {
+  // CONN2 摆在 (400, 300)：padEnv X [250, 550], Y [260, 470]（1=VCC 在 (360,300)，2=GND 在 (440,300)，3/4 固定脚在 y=420）
+  // 测试点 (400, 310) 落在 CONN2 本体包络内且远离固定脚（距 3/4 > 80 mil）
+  const b = makeBoard({
+    width: 800, height: 600, powers: { GND: 'down' },
+    parts: [
+      { id: 'J1', fp: 'CONN2', at: [400, 300, 0], pins: { 1: 'VCC', 2: 'GND' } },
+      { id: 'T1', fp: 'TP', at: [150, 310, 0], pins: { 1: 'VCC' } },
+      { id: 'S1', fp: 'TP', at: [150, 330, 0], pins: { 1: 'OTHER' } },
+      { id: 'S2', fp: 'TP', at: [650, 330, 0], pins: { 1: 'OTHER' } }
+    ]
+  });
+  const S = space(b);
+  const c = S.grid.cellAt([400, 310]);
+  assert.ok(S.bodyZone[c] > 0, '测试格应落在 J1 本体包络内');
+
+  const penOwn = cellPenalties(S, { net: 'VCC', w: 10, sensitive: false, own: S.ownBlocks('VCC'), ownConn: S.ownConnectors('VCC') });
+  const penOther = cellPenalties(S, { net: 'OTHER', w: 10, sensitive: false, own: S.ownBlocks('OTHER'), ownConn: S.ownConnectors('OTHER') });
+  assert.equal(penOwn(c, 1, 0).connectorBody, 0, '接在 J1 上的网络 VCC 不受 J1 本体罚分');
+  assert.equal(penOther(c, 1, 0).connectorBody, S.p.cost.connectorBody, '不接 J1 的网络 OTHER 受 connectorBody 罚分');
+
+  // 端到端 --explain：不接 J1 的网络 OTHER 走过 J1 本体下方会绕开，草图硬穿 J1 本体时计入明显连接器本体罚分
+  const rOther = routeDesign(b.design, b.geometry, { explain: 'OTHER', sketch: '150,330;400,310;650,330' });
+  assert.ok(rOther.report.explain.sketch.costs.connectorBody > 0, '不接 J1 的网络穿过 J1 本体应计入连接器本体罚分');
+  const rVcc = routeDesign(b.design, b.geometry, { explain: 'VCC' });
+  assert.equal(rVcc.report.explain.actual.costs.connectorBody, 0, '接进 J1 的网络 VCC 本体罚分为 0');
 });

@@ -77,7 +77,7 @@ function routeWithTool(ctx) {
       const e = exT.issues.find((i) => i.level === 'error');
       return { ok: false, why: e ? `${e.code}：${e.msg}` : '展开失败' };
     }
-    const r2 = routeDesign(exT.expanded.design, exT.expanded.geometry, { floorplan: fp2, spec: exT.spec, layers: fp2.routing && fp2.routing.layers, context: 'pipeline', diagnose: false });
+    const r2 = routeDesign(exT.expanded.design, exT.expanded.geometry, { floorplan: fp2, spec: exT.spec, layers: fp2.routing && fp2.routing.layers, context: 'pipeline', diagnose: false, optimize: false });
     return r2.ok ? { ok: true } : { ok: false, why: `仍有 ${r2.report.failures.map((f) => f.net).join('、')} 布不通` };
   };
   const r = routeDesign(ex1.expanded.design, ex1.expanded.geometry, { floorplan: fp, spec: ex1.spec, layers, context: 'pipeline', tryOption });

@@ -1,4 +1,4 @@
-// 布线类规则：WL-RTE-001～005、007～010、012～014（WL-RTE-006、WL-RTE-011 只能人工检查）。
+// 布线类规则：WL-RTE-001～005、007～010、012～015（WL-RTE-006、WL-RTE-011 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
@@ -611,6 +611,295 @@ function rte014(ctx) {
   return pass(ev.concat(info.diagCount ? `没有任意角度斜线，未豁免的 45° 斜线长度都 ≤ ${diagMax} mil` : '全部为水平或竖直线段，没有斜线'));
 }
 
+/** 构建单个网络在某一层上的走线+过孔连接图（在 T 形分叉点和过孔中心切分线段）。 */
+function singleLayerGraph(segs, vias, layer) {
+  const TOL = 0.5;
+  const nodes = new Map();
+  const adj = new Map();
+  const key = (p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`;
+  const addNode = (k, p) => {
+    if (!nodes.has(k)) { nodes.set(k, { k, p }); adj.set(k, []); }
+    return k;
+  };
+  const addEdge = (a, b, w, seg = null) => {
+    adj.get(a).push({ to: b, w, seg });
+    adj.get(b).push({ to: a, w, seg });
+  };
+  const layerSegs = segs.filter((s) => s.layer === layer);
+  for (const s of layerSegs) {
+    const cuts = [s.a, s.b];
+    for (const o of layerSegs) {
+      if (o === s) continue;
+      for (const q of [o.a, o.b]) if (G.pointOnSegmentInterior(q, s.a, s.b, TOL)) cuts.push(q);
+    }
+    for (const v of vias) if (G.pointOnSegmentInterior(v.at, s.a, s.b, TOL)) cuts.push(v.at);
+    const len = G.dist(s.a, s.b);
+    const tOf = (q) => ((q[0] - s.a[0]) * (s.b[0] - s.a[0]) + (q[1] - s.a[1]) * (s.b[1] - s.a[1])) / (len * len);
+    const sorted = cuts.map((q) => [tOf(q), q]).sort((x, y) => x[0] - y[0]);
+    for (let i = 1; i < sorted.length; i += 1) {
+      const p = sorted[i - 1][1];
+      const q = sorted[i][1];
+      const d = G.dist(p, q);
+      const k1 = addNode(key(p), p);
+      const k2 = addNode(key(q), q);
+      if (d > 1e-9) addEdge(k1, k2, d, s);
+    }
+  }
+  const list = [...nodes.values()];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      if (G.dist(list[i].p, list[j].p) <= TOL) addEdge(list[i].k, list[j].k, 0);
+    }
+  }
+  const viaKeys = new Map();
+  for (const v of vias) {
+    const vk = addNode(key(v.at), v.at);
+    viaKeys.set(v, vk);
+    for (const n of [...nodes.values()]) {
+      if (n.k !== vk && G.dist(n.p, v.at) <= TOL) addEdge(n.k, vk, 0);
+    }
+  }
+  const shortestFrom = (srcKeys) => {
+    const distMap = new Map();
+    const prev = new Map();
+    const done = new Set();
+    for (const k of srcKeys) distMap.set(k, 0);
+    for (;;) {
+      let best = null;
+      for (const [k, d] of distMap) if (!done.has(k) && (best === null || d < distMap.get(best))) best = k;
+      if (best === null) break;
+      done.add(best);
+      for (const e of adj.get(best) || []) {
+        const nd = distMap.get(best) + e.w;
+        if (!distMap.has(e.to) || nd < distMap.get(e.to) - 1e-9) {
+          distMap.set(e.to, nd);
+          prev.set(e.to, { from: best, seg: e.seg });
+        }
+      }
+    }
+    const pathTo = (dst) => {
+      if (!distMap.has(dst)) return null;
+      const outSegs = [];
+      let cur = dst;
+      while (prev.has(cur)) {
+        const e = prev.get(cur);
+        if (e.seg) outSegs.push(e.seg);
+        cur = e.from;
+      }
+      return { length: distMap.get(dst), segs: outSegs.reverse() };
+    };
+    return { distMap, pathTo };
+  };
+  return { nodes, adj, viaKeys, shortestFrom };
+}
+
+/**
+ * 统计两层板上的短跳线式换层（WL-RTE-015，作者布线经验 E11），供规则与基准脚本共用。
+ *   - 豁免：GND 扇出/缝合过孔（地网络过孔）、导热过孔（外露焊盘内或完全落在同网络焊盘内的过孔）、
+ *     穿越禁布区（prohibit 含 COPPER/TRACK 且作用于主层）或安装孔禁布圆的必要换层；
+ *   - 同一换层点并联的多个过孔（在主层上相距 < 100 mil 且主层走线连通长度 < 100 mil，与 WL-RTE-008 换层点口径一致）归为同一换层簇，不误判为短跳线；
+ *   - 同一网络另一层上连接两个不同换层簇的走线段总长 ≤ jumpMax 判为可疑短跳线。
+ */
+export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) {
+  const eps = new Set(ctx.partList.map((p) => (p.pads.length ? exposedPad(p) : null)).filter(Boolean));
+  const exemptGround = [];
+  const exemptThermal = [];
+  const byNet = new Map();
+
+  for (const v of ctx.vias) {
+    if (!v.net || ctx.isGround(v.net)) {
+      exemptGround.push(v);
+      continue;
+    }
+    const isThermal = ctx.pads.some((p) => p.net === v.net && (
+      (eps.has(p) && G.pointInRect(v.at, p.rect, 0.01))
+      || G.pointInRect(v.at, p.rect, -(v.diameter || 24) / 2)
+    ));
+    if (isThermal) {
+      exemptThermal.push(v);
+      continue;
+    }
+    if (!byNet.has(v.net)) byNet.set(v.net, []);
+    byNet.get(v.net).push(v);
+  }
+
+  const holes = mountingHoles(ctx).map((h) => ({ id: h.id, center: holeCenter(h) })).filter((h) => h.center);
+  const holeR = screwSpec(ctx).radius;
+  const crossingReason = (primaryLayer, v1, v2, segs) => {
+    for (const k of ctx.layout.keepouts) {
+      const hitsLayer = k.layers === 'all' || (Array.isArray(k.layers) && k.layers.includes(primaryLayer));
+      const bansTrack = k.prohibit.some((x) => x === 'COPPER' || x === 'TRACK');
+      if (!hitsLayer || !bansTrack) continue;
+      if (G.segmentLengthInRect(v1.at, v2.at, k.rect) > 1e-6
+        || segs.some((s) => G.segmentLengthInRect(s.a, s.b, k.rect) > 1e-6)) {
+        return `穿越禁布区 ${k.id}${k.reason ? `（${k.reason}）` : ''}`;
+      }
+    }
+    for (const h of holes) {
+      if (G.pointSegDist(h.center, v1.at, v2.at) < holeR - 1e-6
+        || segs.some((s) => G.pointSegDist(h.center, s.a, s.b) < holeR - 1e-6)) {
+        return `穿越安装孔 ${h.id} 禁布圆`;
+      }
+    }
+    return null;
+  };
+
+  const suspicious = [];
+  const exemptCrossing = [];
+  const longJumpers = [];
+  let checkedVias = 0;
+
+  for (const net of [...byNet.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
+    const vias = byNet.get(net);
+    checkedVias += vias.length;
+    if (vias.length < 2) continue;
+
+    const netSegs = ctx.segments.filter((s) => s.net === net);
+    const netPads = ctx.padsOfNet(net);
+    const padL1 = netPads.filter((p) => p.layers.includes(1) && !p.layers.includes(2)).length;
+    const padL2 = netPads.filter((p) => p.layers.includes(2) && !p.layers.includes(1)).length;
+    const lenL1 = netSegs.filter((s) => s.layer === 1).reduce((a, s) => a + G.dist(s.a, s.b), 0);
+    const lenL2 = netSegs.filter((s) => s.layer === 2).reduce((a, s) => a + G.dist(s.a, s.b), 0);
+    const primaryLayer = padL1 !== padL2 ? (padL1 > padL2 ? 1 : 2) : (lenL2 > lenL1 + 1e-6 ? 2 : 1);
+    const otherLayer = 3 - primaryLayer;
+
+    const gOther = singleLayerGraph(netSegs, vias, otherLayer);
+    const gPrimary = singleLayerGraph(netSegs, vias, primaryLayer);
+
+    // 将在主层上相距 < 100 mil 且主层走线直连 < 100 mil 的并联过孔合并为一个换层簇（WL-RTE-008）
+    const parent = vias.map((_, i) => i);
+    const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    for (let i = 0; i < vias.length; i += 1) {
+      const k1 = gPrimary.viaKeys.get(vias[i]);
+      const sp = gPrimary.shortestFrom([k1]);
+      for (let j = i + 1; j < vias.length; j += 1) {
+        if (G.dist(vias[i].at, vias[j].at) >= 100) continue;
+        const k2 = gPrimary.viaKeys.get(vias[j]);
+        const d = sp.distMap.get(k2);
+        if (d !== undefined && d < 100) parent[find(i)] = find(j);
+      }
+    }
+    const clusterMap = new Map();
+    vias.forEach((v, i) => {
+      const r = find(i);
+      if (!clusterMap.has(r)) clusterMap.set(r, []);
+      clusterMap.get(r).push(v);
+    });
+    const clusters = [...clusterMap.values()];
+    if (clusters.length < 2) continue;
+
+    // 计算各换层簇之间在另一层上的最短路径，按连通分量各自做 MST 避免 3+ 过孔重复计数
+    const pairBest = new Map();
+    for (let i = 0; i < clusters.length; i += 1) {
+      const srcKeys = clusters[i].map((v) => gOther.viaKeys.get(v));
+      const sp = gOther.shortestFrom(srcKeys);
+      for (let j = i + 1; j < clusters.length; j += 1) {
+        let best = null;
+        for (const v2 of clusters[j]) {
+          const p = sp.pathTo(gOther.viaKeys.get(v2));
+          if (!p || p.length <= 1e-6) continue;
+          // 找出簇 i 里离 v2 最近的源过孔（用于精确报告坐标）
+          let v1 = clusters[i][0];
+          if (clusters[i].length > 1) {
+            let bestD = Infinity;
+            for (const cand of clusters[i]) {
+              const d = G.dist(cand.at, v2.at);
+              if (d < bestD) { bestD = d; v1 = cand; }
+            }
+          }
+          if (!best || p.length < best.length - 1e-6) best = { i, j, v1, v2, length: p.length, segs: p.segs };
+        }
+        if (best) pairBest.set(`${i}:${j}`, best);
+      }
+    }
+
+    // 另一层连通分量
+    const cParent = clusters.map((_, i) => i);
+    const cFind = (i) => (cParent[i] === i ? i : (cParent[i] = cFind(cParent[i])));
+    for (const e of pairBest.values()) cParent[cFind(e.i)] = cFind(e.j);
+    const comps = new Map();
+    clusters.forEach((_, i) => {
+      const r = cFind(i);
+      if (!comps.has(r)) comps.set(r, []);
+      comps.get(r).push(i);
+    });
+
+    for (const nodes of comps.values()) {
+      if (nodes.length < 2) continue;
+      // Prim MST 取出代表跳线（2 个过孔恰好 1 条，T 形 3 个过孔取 2 条）
+      const inTree = new Set([nodes[0]]);
+      const edges = [];
+      while (inTree.size < nodes.length) {
+        let best = null;
+        for (const u of inTree) {
+          for (const w of nodes) {
+            if (inTree.has(w)) continue;
+            const e = pairBest.get(u < w ? `${u}:${w}` : `${w}:${u}`);
+            if (!e) continue;
+            if (!best || e.length < best.length - 1e-6) best = { ...e, next: w };
+          }
+        }
+        if (!best) break;
+        inTree.add(best.next);
+        edges.push(best);
+      }
+      for (const e of edges) {
+        const reason = crossingReason(primaryLayer, e.v1, e.v2, e.segs);
+        const rec = {
+          net,
+          layer: otherLayer,
+          primaryLayer,
+          v1: e.v1,
+          v2: e.v2,
+          length: e.length,
+          short: e.length <= jumpMax + 1e-6,
+          exemptReason: reason
+        };
+        if (rec.short) {
+          if (reason) exemptCrossing.push(rec);
+          else suspicious.push(rec);
+        } else {
+          longJumpers.push(rec);
+        }
+      }
+    }
+  }
+
+  return {
+    jumpMax,
+    checkedVias,
+    exemptGround,
+    exemptThermal,
+    exemptCrossing,
+    longJumpers,
+    suspicious
+  };
+}
+
+/** WL-RTE-015 避免短跳线式换层（作者布线经验 E11） */
+function rte015(ctx) {
+  if (ctx.board.layers !== 2) return na([`板子是 ${ctx.board.layers} 层（本规则按两层板换层跳线编写）`]);
+  if (!ctx.tracks.length) return na(['pcb.tracks 为空']);
+  const jumpMax = ctx.layout.jumpMax;
+  const jumpHow = ctx.layout.jumpMaxDeclared ? ctx.layout.jumpMaxKey : 'WishBoard 默认值，待校准';
+  const info = inspectShortJumpers(ctx, { jumpMax });
+  const fmt = (j) => `${j.net}：过孔 ${pt(j.v1.at)} ↔ ${pt(j.v2.at)}，层 ${j.layer} 跳线长度 ${f1(j.length)} mil`;
+  const ev = [
+    `检查非地换层过孔 ${info.checkedVias} 个，阈值 jumpMax = ${jumpMax} mil（${jumpHow}）；豁免：GND 扇出/缝合过孔 ${info.exemptGround.length} 个、导热过孔 ${info.exemptThermal.length} 个、穿越禁布区/安装孔禁布圆 ${info.exemptCrossing.length} 处`
+  ];
+  if (info.exemptCrossing.length) {
+    ev.push(`必要换层豁免：${listText(info.exemptCrossing.map((j) => `${fmt(j)}（${j.exemptReason}）`), 6)}`);
+  }
+  if (info.suspicious.length) {
+    const sorted = [...info.suspicious].sort((a, b) => a.length - b.length || a.net.localeCompare(b.net));
+    ev.push(`可疑短跳线 ${sorted.length} 处（≤ ${jumpMax} mil）：${listText(sorted.map(fmt), 10)}`);
+    return fail(ev, '检查能否在同一层绕过去；可用 wish route --explain 对比');
+  }
+  return pass(ev.concat(info.longJumpers.length
+    ? `没有未豁免的 ≤ ${jumpMax} mil 短跳线（另有 ${info.longJumpers.length} 处 > ${jumpMax} mil 的长跨层走线）`
+    : '没有可疑的短跳线式换层'));
+}
+
 export const rules = {
   'WL-RTE-001': rte001,
   'WL-RTE-002': rte002,
@@ -623,5 +912,6 @@ export const rules = {
   'WL-RTE-010': rte010,
   'WL-RTE-012': rte012,
   'WL-RTE-013': rte013,
-  'WL-RTE-014': rte014
+  'WL-RTE-014': rte014,
+  'WL-RTE-015': rte015
 };

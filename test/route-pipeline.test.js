@@ -15,7 +15,7 @@ import { run as routeStep } from '../src/pipeline/impl/route.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 import { setPath } from '../src/route/router.js';
 import { runDrcLite } from '../src/drc-lite/check.js';
-import { benchB1, benchB2, benchB3 } from '../tools/bench-route.js';
+import { benchB1, benchB2, benchB3, benchT1 } from '../tools/bench-route.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -171,8 +171,8 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
 });
 
 // ---------------------------------------------------------------- 11. 基准 B1、B2
-for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
-  test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s、工具走线无超 diagMax 斜线`, async () => {
+for (const [name, fn, maxRouteVias, maxNonGndVias, minLint] of [['B1', benchB1, 2, 2, 36], ['B2', benchB2, 0, 0, 37]]) {
+  test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s、非地过孔不增、工具走线无超 diagMax 斜线`, async () => {
     const b = await fn();
     assert.deepEqual(b.nets.failed, []);
     assert.equal(b.nets.routed, b.nets.need);
@@ -181,12 +181,15 @@ for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
     assert.deepEqual(b.lint.mustFail, []);
     assert.deepEqual(b.lint.mustUnknown, []);
     assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.pass >= 36 && b.lint.of === 38, `含 WL-RTE-014 与 WL-PART-005～007 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.no14.pass >= 35 && b.lint.no14.of === 37, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
-    assert.ok(b.lint.noNew.pass >= 33 && b.lint.noNew.of === 35, `不含 WL-PART-005～007 通过率 ${b.lint.noNew.pass}/${b.lint.noNew.of}`);
-    for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007']) {
-      assert.equal(b.lint.newRules[id], 'pass', `${name} ${id}`);
+    assert.ok(b.lint.pass >= minLint && b.lint.of === 39, `含 WL-RTE-015 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.no15.pass >= 36 && b.lint.no15.of === 38, `不含 WL-RTE-015 通过率 ${b.lint.no15.pass}/${b.lint.no15.of}`);
+    assert.ok(b.lint.no14.pass >= minLint - 1 && b.lint.no14.of === 38, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
+    assert.ok(b.lint.noNew.pass >= minLint - 3 && b.lint.noNew.of === 36, `不含 WL-PART-005～007 通过率 ${b.lint.noNew.pass}/${b.lint.noNew.of}`);
+    for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-RTE-014', ...(minLint >= 37 ? ['WL-RTE-015'] : [])]) {
+      assert.equal(b.lint.status[id], 'pass', `${name} ${id}`);
     }
+    assert.ok(b.vias.route <= maxRouteVias, `${name} 自动换层过孔 ${b.vias.route} > ${maxRouteVias}`);
+    assert.ok(b.vias.nonGndTotal <= maxNonGndVias, `${name} 整板非地过孔 ${b.vias.nonGndTotal} > ${maxNonGndVias}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);
     assert.equal(b.corners_90, 0);
     assert.equal(b.diagonals.non45, 0);
@@ -195,9 +198,9 @@ for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
   });
 }
 
-// 基准 B3（基线从头重布）没有阈值要求，只查工具自己的结果：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线；
-// 导热过孔两边都保留、声明了地铜就补缝合过孔；工具的走线没有以全宽进窄焊盘（WL-RTE-009，曾经从收窄段在焊盘里的一头出线）
-test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线；导热过孔保留、补了缝合过孔；WL-RTE-009、WL-THM-001 与基线结论相同或更好', async () => {
+// 基准 B3（基线从头重布）：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线；
+// 导热过孔两边都保留、声明了地铜就补缝合过孔；非地过孔降至 0（优化前 8）、WL-MECH-004 与 WL-RTE-015 均通过；布线含优化 ≤ 10 s。
+test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线、非地过孔降至 0（优化前 8）、耗时 ≤ 10 s', async () => {
   const b = benchB3();
   assert.deepEqual(b.nets.failed, []);
   assert.equal(b.nets.routed, b.nets.need);
@@ -207,10 +210,53 @@ test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMa
   assert.equal(b.diagonals.non45, 0);
   assert.equal(b.diagonals.over_diagMax, b.diagonals.exceptions.length);
   assert.equal(b.diagonals.over_diagMax, 0);
-  assert.ok(b.lint.no14.pass >= 19, `不含 WL-RTE-014 应不低于改之前（19/35）：${b.lint.no14.pass}/${b.lint.no14.of}`);
-  assert.ok(b.lint.pass >= 20, `含 WL-RTE-014 应通过 WL-RTE-014（≥ 20/36）：${b.lint.pass}/${b.lint.of}`);
+  assert.equal(b.vias.route, 0, `B3 非地过孔应为 0（优化前 8），实际 ${b.vias.route}`);
+  assert.equal(b.vias.nonGndTotal, 0, `B3 整板非地过孔应为 0，实际 ${b.vias.nonGndTotal}`);
+  assert.ok(b.elapsed_ms <= 10000, `B3 布线耗时 ${b.elapsed_ms} ms`);
+  assert.equal(b.lint.status['WL-MECH-004'], 'pass');
+  assert.equal(b.lint.status['WL-RTE-014'], 'pass');
+  assert.equal(b.lint.status['WL-RTE-015'], 'pass');
+  assert.ok(b.lint.pass >= 21, `B3 含 WL-RTE-015 通过数：${b.lint.pass}/${b.lint.of}`);
+  assert.ok(b.lint.no15.pass >= 20, `B3 不含 WL-RTE-015 通过数：${b.lint.no15.pass}/${b.lint.no15.of}`);
   assert.ok(b.vias.stitch > 0, '声明了地铜，应补缝合过孔');
   assert.match(b.note, /导热过孔两边都保留（工具 4 个、基线 4 个）/);
   for (const id of ['WL-RTE-009', 'WL-THM-001']) assert.ok(!b.diff.some((d) => d.id === id && d.auto !== 'pass'), `${id}：${JSON.stringify(b.diff)}`);
   assert.ok(b.cmp.length_all_mil > b.cmp.length_mil, '对比一栏的线长不含地网络，全部线长写在脚注里');
+});
+
+// ---------------------------------------------------------------- 12. 回归测试（任务 03f 第 6 节 + 人工反馈：VBAT 与 U2–R7 间 DW_OD 均全程顶层不换层）
+test('回归 T1（人工反馈草图与短跳线排查）：VBAT（C2→J2）沿 Q1 上方全程顶层 0 过孔，DW_OD（U2–Q1）全程顶层 0 过孔，整板非地过孔 0（优化前 8），布线 ≤ 10 s', () => {
+  const b = benchT1();
+  assert.deepEqual(b.nets.failed, []);
+  assert.equal(b.nets.routed, b.nets.need);
+  assert.deepEqual(b.nets.unconnected, []);
+  assert.equal(b.drc_errors, 0);
+  assert.equal(b.corners_90, 0);
+  assert.equal(b.diagonals.non45, 0);
+  assert.equal(b.diagonals.over_diagMax, 0);
+  assert.ok(b.elapsed_ms <= 10000, `T1 布线（含优化）耗时 ${b.elapsed_ms} ms > 10 s`);
+
+  // 1. C2 → J2 的网络 VBAT 全程顶层、0 换层过孔，并沿 Q1 上方（y ≥ 850）通向 J2.1
+  const vbatTracks = b.design.pcb.tracks.filter((t) => t.net === 'VBAT');
+  const vbatVias = b.design.pcb.vias.filter((v) => v.net === 'VBAT');
+  assert.equal(vbatVias.length, 0, `VBAT 不应换层，实际过孔：${JSON.stringify(vbatVias)}`);
+  assert.ok(vbatTracks.length >= 1 && vbatTracks.every((t) => t.layer === 1), 'VBAT 应全部在顶层');
+  assert.ok(
+    vbatTracks.some((t) => t.points.some((p) => p[0] >= 1000 && p[0] <= 1450 && p[1] >= 850)),
+    `VBAT 应沿 Q1 上方通向 J2.1，实际轨迹：${JSON.stringify(vbatTracks.map((t) => t.points))}`
+  );
+
+  // 2. U2.1 ↔ Q1.5（U2 与 R7 之间）的 DW_OD 全程顶层、0 换层过孔（BAT_N 从 Q1 右侧绕行让出通道）
+  const dwOdTracks = b.design.pcb.tracks.filter((t) => t.net === 'DW_OD');
+  const dwOdVias = b.design.pcb.vias.filter((v) => v.net === 'DW_OD');
+  assert.equal(dwOdVias.length, 0, `DW_OD 不应换层，实际过孔：${JSON.stringify(dwOdVias)}`);
+  assert.ok(dwOdTracks.length >= 1 && dwOdTracks.every((t) => t.layer === 1), 'DW_OD 应全部在顶层');
+
+  // 3. 整板非地过孔降为 0（优化前为 8），WL-MECH-004 与 WL-RTE-015 均通过
+  assert.equal(b.vias.route, 0, `T1 非地过孔应为 0（优化前 8），实际 ${b.vias.route}`);
+  assert.equal(b.vias.nonGndTotal, 0, `T1 整板非地过孔应为 0，实际 ${b.vias.nonGndTotal}`);
+  assert.equal(b.lint.status['WL-MECH-004'], 'pass');
+  assert.equal(b.lint.status['WL-RTE-015'], 'pass');
+  assert.ok(b.lint.pass >= 23, `T1 含 WL-RTE-015 应 ≥ 23/37，实际 ${b.lint.pass}/${b.lint.of}`);
+  assert.ok(b.lint.no15.pass >= 22, `T1 不含 WL-RTE-015 应 ≥ 22/36，实际 ${b.lint.no15.pass}/${b.lint.no15.of}`);
 });

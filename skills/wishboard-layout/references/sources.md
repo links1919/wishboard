@@ -12,7 +12,7 @@
 | ISO 273、ISO 7089、ISO 7045 | 紧固件间隙孔、平垫圈、盘头螺钉尺寸 | 安装孔孔径与禁布半径（WL-MECH-002、003） |
 | IEC 62368-1 | 音视频与信息技术设备安全标准 | 只在高压提醒（WL-PWR-006）中作为参考标准举例 |
 | 基线运行 | runs/2026-12-06_opus-5.5_555（RUN.md、design.json、截图） | 由人工发现的 6 个问题归纳出原创规则；用作示例；`wish lint-pcb` 的校准对象 |
-| WishBoard 作者经验 | 项目负责人的布线经验 E1–E10，限定条件经讨论确定 | 见第 5 节 |
+| WishBoard 作者经验 | 项目负责人的布线经验 E1–E11，限定条件经讨论确定 | 见第 5 节 |
 | 无线模组手册 | 例如乐鑫 ESP32 系列模组技术规格书中的 PCB 天线布局建议 | 天线净空（WL-SIG-005）；具体尺寸以所用模组手册为准，本 Skill 没有抄录尺寸 |
 | DC-DC 芯片手册 | 各降压、升压芯片的 Layout Guidelines 一节 | 开关电源热回路（WL-PWR-007），属于行业通用原则 |
 | 行业通用做法 | 电流采样电阻的四线（Kelvin）接法；45° 走线的版面习惯；两层板“一层横、一层竖”的布线方向；地缝合过孔 | WL-RTE-011、WL-RTE-010、routing.md 第 8.5 节、WL-RTE-012 |
@@ -46,7 +46,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-MECH-001 | conventions §2.1–§2.2；design-rules §3.5.1–§3.5.2；作者经验 E8 印证 | 贴边阈值 20 mil、插口朝外、对外与对内的角色区分、对外接口集中在少数边 | 朝向改为在 `meta.layout.connectors` 中声明，未声明时按封装外框推断；bbox 只含焊盘时判“无法判断”；补充插座外伸与官方 D014 的取舍 |
 | WL-MECH-002 | conventions §2.3；pcb-layout.md「螺丝孔与安装孔」 | 需要安装孔、四角布置、优先用库器件 | 孔径改用 ISO 273；“何时需要”的条件为 WishBoard 默认值；落地方式改为 `parts[]` 中的器件 |
 | WL-MECH-003 | conventions §2.3；作者经验 E3 | 禁布半径按紧固件参数化、孔心距板边至少 3 mm、禁布圆内不放器件 | 半径改为“螺钉头或垫圈外径 / 2 + 0.3 mm”，并给出 ISO 7089、ISO 7045 尺寸；增加还没放孔时的四角预检；按 E3 区分接地孔和绝缘孔 |
-| WL-MECH-004 | WishBoard 原创；参考 design-rules §3.4 | — | 由基线问题 #4 归纳：固定脚 1 mm 内不走线、不在本体下穿线 |
+| WL-MECH-004 | WishBoard 原创；参考 design-rules §3.4 | — | 由基线问题 #4 归纳：固定脚 1 mm 内对所有网络禁走线；本体下方（焊盘包络）只禁止不接本连接器的无关网络穿过，与布线器 `cost.connectorBody` 口径一致 |
 | WL-MECH-005 | conventions §2.4；design-rules §3.5.3 | 插口前 5 mm 走廊、插头护套比座子宽 | 护套宽度缺省值“座子宽 + 2 mm”为 WishBoard 默认值；检查改为基于朝向声明 |
 | WL-MECH-006 | conventions §2.1；作者经验 E8 印证 | 面板器件按机械位置先放 | 具体化为开关和按键（含轻触按键）朝外、可以操作 |
 | WL-MECH-007 | 作者经验 E3；ISO 7089 | — | 接地安装孔的焊盘外径和 6–8 个 GND 过孔环；判定方法为 WishBoard 原创 |
@@ -89,6 +89,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-RTE-012 | 作者经验 E2 | — | 200 mil 网格为 WishBoard 默认值；网格判定为 WishBoard 原创 |
 | WL-RTE-013 | 作者经验 E4；IPC-2221 | — | 1 A 分界和 `meta.layout.pours` 格式为 WishBoard 默认值 |
 | WL-RTE-014 | 作者经验 E9 | — | 长线横平竖直、斜线只做拐角短倒角；`diagMax` 默认 50 mil（WishBoard 默认值，待校准）、焊盘引出 30 mil 豁免与非 45° 一律不通过的判定口径为 WishBoard 原创；与 WL-RTE-010 分工，不重复计分 |
+| WL-RTE-015 | 作者经验 E11 | — | 能在同一层走通的就不要换层：同一网络两个换层过孔之间在另一层走的长度 ≤ `jumpMax`（默认 300 mil，WishBoard 默认值，待校准，可在 `meta.layout.jumpMax` 覆盖）判为可疑短跳线；豁免 GND 扇出/缝合过孔、导热过孔、穿越禁布区或安装孔禁布圆的必要换层 |
 | WL-DFM-001 | conventions §8.1–§8.2 | 12 mil、8 mil、20 mil 三档间距 | 用 `--geometry` 的 bbox 近似 courtyard，与官方 D013 一致 |
 | WL-DFM-002 | conventions §8.3、§9.3 | 同类件至多两种朝向、只用 0° 和 90°、块内一种 | 增加去耦电容例外 |
 | WL-DFM-003 | conventions §8.4 | 极性和 1 脚方向一致 | 用 `parts[].polarity` 判断阴极 |
@@ -104,9 +105,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 
 表中 conventions 指 pcb-layout-conventions.md，design-rules 指 pcb-design-rules.md。
 
-## 5. 作者经验（E1–E10）
+## 5. 作者经验（E1–E11）
 
-下面 10 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10”。
+下面 11 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10/E11”。
 “限定条件”一列是与项目负责人讨论后确定的，照写，没有放宽。
 
 | # | 经验 | 落到的规则 | 限定条件 |
@@ -121,6 +122,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | E8 | 按钮、开关、接口等要靠近板边 | WL-MECH-001、WL-MECH-006（`source` 补“作者经验印证”；WL-MECH-006 的适用范围明确包括按键） | — |
 | E9 | 长距离只走水平或竖直；斜线只在改变方向时用一小段，起倒角作用 | WL-RTE-014（新增，P7 should）：45° 斜线长度 ≤ `diagMax`（默认 50 mil，WishBoard 默认值，待校准，可在 `meta.layout.diagMax` 覆盖）；非 45° 任意角度斜线一律不通过 | 从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免（细间距引脚的引出线）；与 WL-RTE-010 分工（WL-RTE-010 查拐点夹角，WL-RTE-014 查斜线角度与长度），不重复计分 |
 | E10 | 无源件成排成列严格对齐、等间距（本体留 ≥ 20 mil）、朝向一致、对着引脚放、组内紧凑无掉队、丝印同侧 | WL-PART-005（差一点对齐）、WL-PART-006（同一排等间距与手焊间隙）、WL-PART-007（填充率与掉队器件），均为 P7 should；朝向与焊盘对齐已有 WL-DFM-002/004、丝印已有 WL-SILK-005 | 所有阈值均为 WishBoard 默认值（待校准），可在 `meta.layout.passiveAlign` 覆盖；功能块归属沿用 WL-PART-001；整齐让位于 P0–P6（如去耦距离 WL-PWR-001、支撑距离 WL-PART-003），不与 WL-DFM-001/002/004 重复计分 |
+| E11 | 能在同一层走通的，就不要换层 | WL-RTE-015（新增，P3 should）：同一网络两个过孔之间在另一层走的跳线段长度 ≤ `jumpMax`（默认 300 mil，WishBoard 默认值，待校准，可在 `meta.layout.jumpMax` 覆盖）判为可疑短跳线 | 豁免：GND 扇出过孔、缝合过孔、导热过孔；穿越禁布区或安装孔禁布圆的必要换层；大电流换层点并联过孔（< 100 mil）合并为同一换层簇不误判 |
 
 这些经验转成阈值时用的数字（200 mil 网格、6–8 个过孔、外扩 20 mil、1 A 分界等）都是 WishBoard 默认值，没有经过实板校准。
 
