@@ -1,4 +1,4 @@
-// 布线类规则（WL-RTE-001～005、007～010、012、013）：每条至少一个通过、一个不通过的用例。
+// 布线类规则（WL-RTE-001～005、007～010、012～014）：每条至少一个通过、一个不通过的用例。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBoard, expectStatus, lintRule, track, via } from './helpers.js';
@@ -194,4 +194,83 @@ test('WL-RTE-013 电流 < 1 A 时降为 advisory；没有铺铜时不适用', ()
   assert.equal(r.status, 'na');
   assert.equal(r.severity, 'advisory');
   assert.equal(r.severityDeclared, 'should');
+});
+
+// ---------------------------------------------------------------- WL-RTE-014
+test('WL-RTE-014 通过：横平竖直与拐角 ≤ 50 mil 的 45° 短倒角', () => {
+  // 45° 倒角 (300,100)→(335,135) 长度 35√2 = 49.5 mil ≤ 50 mil
+  const b = makeBoard({ tracks: [track('VCC', [[100, 100], [300, 100], [335, 135], [335, 400]])] });
+  const r = expectStatus(b, 'WL-RTE-014', 'pass');
+  assert.match(r.evidence.join('\n'), /45° 斜线 1 段.*最长 49\.5 mil/);
+  assert.equal(r.fix, null);
+  expectStatus(b, 'WL-RTE-010', 'pass');
+});
+
+test('WL-RTE-014 触发：45° 斜线 > 50 mil（含共线拆段合并）不通过，证据含网络、层、起止坐标与长度', () => {
+  // 共线拆成两段 (100,100)→(140,140)→(200,200)，合并后 141.4 mil > 50 mil
+  const b = makeBoard({ tracks: [track('VCC', [[100, 100], [140, 140], [200, 200]], 12, 1)] });
+  const r = expectStatus(b, 'WL-RTE-014', 'fail');
+  const text = r.evidence.join('\n');
+  assert.match(text, /VCC 层 1 \(100\.0, 100\.0\)→\(200\.0, 200\.0\) 长度 141\.4 mil/);
+  assert.equal(r.fix, '改成横平竖直，只在拐角处保留 ≤ 50 mil 的 45° 倒角');
+});
+
+test('WL-RTE-014 触发：非 45° 任意角度斜线即使短于 50 mil 也一律不通过，且不与 WL-RTE-010 重复计分', () => {
+  // 水平段接 26.6° 任意角度短斜线（拐角 153.4° > 91°，WL-RTE-010 通过，WL-RTE-014 不通过）
+  const b = makeBoard({ tracks: [track('SIG', [[100, 100], [200, 100], [230, 115]], 10, 1)] });
+  const r14 = expectStatus(b, 'WL-RTE-014', 'fail');
+  assert.match(r14.evidence.join('\n'), /非 45° 任意角度斜线 1 段/);
+  assert.match(r14.evidence.join('\n'), /SIG 层 1 \(200\.0, 100\.0\)→\(230\.0, 115\.0\) 长度 33\.5 mil/);
+  expectStatus(b, 'WL-RTE-010', 'pass');
+});
+
+test('WL-RTE-014 豁免：从同网络焊盘引出的第一段且整段离焊盘边缘 ≤ 30 mil 豁免；超出 30 mil、中间段或任意角度不豁免', () => {
+  // R1.1（VCC）在 (470, 500)，焊盘矩形 X 455–485、Y 483–517
+  // 设 diagMax = 20 mil，使 28.3 mil 的 45° 引出段超过 diagMax，用来检验豁免生效
+  const leadOk = makeBoard({
+    parts: [R('R1', 500, 500)],
+    tracks: [track('VCC', [[470, 500], [450, 480], [300, 480]], 10, 1)],
+    meta: { layout: { diagMax: 20 } }
+  });
+  const rOk = expectStatus(leadOk, 'WL-RTE-014', 'pass');
+  assert.match(rOk.evidence.join('\n'), /豁免：从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil——1 段（VCC 层 1.*R1\.1）/);
+
+  // 超出 30 mil：另一端 (420, 450) 距焊盘边缘 hypot(35, 33) = 48.1 mil > 30 mil，不豁免
+  const leadFar = makeBoard({
+    parts: [R('R1', 500, 500)],
+    tracks: [track('VCC', [[470, 500], [420, 450], [300, 450]], 10, 1)],
+    meta: { layout: { diagMax: 20 } }
+  });
+  expectStatus(leadFar, 'WL-RTE-014', 'fail');
+
+  // 中间段（前后都离开焊盘，不是引出第一段）：不豁免
+  const midSeg = makeBoard({
+    parts: [R('R1', 500, 500)],
+    tracks: [track('VCC', [[600, 500], [470, 500], [450, 480], [300, 480]], 10, 1)],
+    meta: { layout: { diagMax: 20 } }
+  });
+  expectStatus(midSeg, 'WL-RTE-014', 'fail');
+
+  // 非 45° 任意角度即使紧贴焊盘引出也不豁免
+  const non45Lead = makeBoard({
+    parts: [R('R1', 500, 500)],
+    tracks: [track('VCC', [[470, 500], [450, 490], [300, 490]], 10, 1)]
+  });
+  expectStatus(non45Lead, 'WL-RTE-014', 'fail');
+});
+
+test('WL-RTE-014 diagMax 覆盖：meta.layout.diagMax 和 diagMax_mil 可以覆盖默认 50 mil', () => {
+  // 70.7 mil 的 45° 斜线：默认 50 mil 不通过，diagMax = 80（以及 diagMax_mil = 80）通过
+  const seg70 = [track('VCC', [[100, 100], [200, 100], [250, 150], [250, 300]], 10, 1)];
+  expectStatus(makeBoard({ tracks: seg70 }), 'WL-RTE-014', 'fail');
+  const r80 = expectStatus(makeBoard({ tracks: seg70, meta: { layout: { diagMax: 80 } } }), 'WL-RTE-014', 'pass');
+  assert.match(r80.evidence.join('\n'), /diagMax = 80 mil（meta\.layout\.diagMax）/);
+  const r80m = expectStatus(makeBoard({ tracks: seg70, meta: { layout: { diagMax_mil: 80 } } }), 'WL-RTE-014', 'pass');
+  assert.match(r80m.evidence.join('\n'), /diagMax = 80 mil（meta\.layout\.diagMax_mil）/);
+
+  // 35.4 mil 的 45° 斜线：默认 50 mil 通过，diagMax = 30 不通过且 fix 同步反映 30 mil
+  const seg35 = [track('VCC', [[100, 100], [200, 100], [225, 125], [225, 300]], 10, 1)];
+  expectStatus(makeBoard({ tracks: seg35 }), 'WL-RTE-014', 'pass');
+  const r30 = expectStatus(makeBoard({ tracks: seg35, meta: { layout: { diagMax: 30 } } }), 'WL-RTE-014', 'fail');
+  assert.equal(r30.fix, '改成横平竖直，只在拐角处保留 ≤ 30 mil 的 45° 倒角');
 });

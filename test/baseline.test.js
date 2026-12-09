@@ -20,7 +20,7 @@ test('基线：每条规则的结论与 expected-status.json 一致', () => {
   assert.deepEqual(actual, expected.status);
 });
 
-test('基线：汇总 通过 10、不通过 18、无法判断 3、不适用 10、人工检查 13，通过率 10/31', () => {
+test('基线：汇总 通过 11、不通过 18、无法判断 3、不适用 10、人工检查 13，通过率 11/32', () => {
   assert.deepEqual(report.summary.counts, expected.summary.counts);
   assert.equal(`${report.summary.passRate.pass} / ${report.summary.passRate.of}`, expected.summary.passRate);
   assert.deepEqual(report.warnings, []);
@@ -37,10 +37,12 @@ test('基线关键测量值与人工评审一致', () => {
   assert.match(ev('WL-PWR-004'), /J2\.2 → Q1\.7 的 BAT_N 走线 167\.4 mil/);
 });
 
-test('基线 WL-RTE-010：126 段走线全部正交（严格相等 120 段），28 个 90° 拐点，判不通过', () => {
+test('基线 WL-RTE-010：126 段走线全部正交（严格相等 120 段），28 个 90° 拐点，判不通过；WL-RTE-014 无斜线判通过（不重复计分）', () => {
   assert.equal(byId['WL-RTE-010'].status, 'fail');
   assert.match(ev('WL-RTE-010'), /走线段 126 段，其中水平或竖直的正交线段 126 段（.*坐标严格相等的只有 120 段/);
   assert.match(ev('WL-RTE-010'), /90° 直角拐点 28 个/);
+  assert.equal(byId['WL-RTE-014'].status, 'pass');
+  assert.match(ev('WL-RTE-014'), /斜线 0 段/);
 });
 
 test('基线：geometry 与 design.json 有 12 个焊盘网络不一致，lint 以 design.json 为准并在说明中列出', () => {

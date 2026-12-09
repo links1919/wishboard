@@ -25,6 +25,7 @@ import { replayCase } from '../src/cases/replay.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { runLint } from '../src/lint/index.js';
 import { buildContext } from '../src/lint/context.js';
+import { inspectDiagonals } from '../src/lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
 import { previewSvg } from './preview-svg.js';
@@ -67,11 +68,13 @@ export function sharpCount(tracks, pads = []) {
 
 function lintOf(design, geometry) {
   const rulesDoc = loadRules(DEFAULT_RULES);
+  const rulesNo14 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-014') };
   const rep = runLint({ design, geometry, rulesDoc });
+  const repNo14 = runLint({ design, geometry, rulesDoc: rulesNo14 });
   const s = rep.summary;
   const cat = new Map(rulesDoc.rules.map((r) => [r.id, r]));
   return {
-    passRate: s.passRate, counts: s.counts,
+    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, counts: s.counts,
     mustFail: rep.results.filter((r) => r.severity === 'must' && r.status === 'fail').map((r) => r.id),
     mustUnknown: rep.results.filter((r) => r.severity === 'must' && r.status === 'unknown').map((r) => r.id),
     status: Object.fromEntries(rep.results.map((r) => [r.id, r.status])),
@@ -108,11 +111,15 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
   const lintCmp = lintOf(cmp.design, cmp.geometry);
   const need = report.stats.nets_total - report.stats.nets_already;
   const routeT = autoTracks.filter((t) => t.kind !== 'fanout');
-  const pads = buildContext({ design, geometry }).pads;
+  const ctx = buildContext({ design, geometry });
+  const pads = ctx.pads;
   const cmpCtx = buildContext({ design: cmp.design, geometry: cmp.geometry });
   const cmpPads = cmpCtx.pads;
   const len = (ts) => r1(ts.reduce((x, t) => x + G.polylineLength(t.points), 0));
   const cmpSame = cmpTracks.filter((t) => !cmpCtx.isGround(t.net));
+  const diagMax = report.diagMax || ctx.layout.diagMax || 50;
+  const dAuto = inspectDiagonals(autoTracks, pads, { diagMax });
+  const dCmp = inspectDiagonals(cmpTracks, cmpPads, { diagMax });
   return {
     name, note,
     nets: { need, routed: report.stats.nets_routed, failed: report.meta ? report.meta.failed : report.nets.filter((n) => n.status === 'failed').map((n) => n.net), unconnected: conn.unconnected },
@@ -120,8 +127,13 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     length_mil: len(routeT),
     vias: { route: autoVias.filter((v) => v.kind !== 'fanout' && v.kind !== 'stitch').length, fanout: autoVias.filter((v) => v.kind === 'fanout').length, stitch: stitchVias ?? autoVias.filter((v) => v.kind === 'stitch').length },
     corners_90: sharpCount(routeT, pads),
+    diagonals: { count: dAuto.diagCount, max_mil: r1(dAuto.maxDiag), over_diagMax: dAuto.tooLong.length, non45: dAuto.non45.length, diagMax, exceptions: report.diagExceptions || [] },
     drc_errors: drc.errors.length,
-    lint: { pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio, mustFail: lint.mustFail, mustUnknown: lint.mustUnknown },
+    lint: {
+      pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio,
+      no14: { pass: lint.passRateNo14.pass, of: lint.passRateNo14.of, ratio: lint.passRateNo14.ratio },
+      mustFail: lint.mustFail, mustUnknown: lint.mustUnknown
+    },
     elapsed_ms: elapsed,
     ripups: report.ripups.length,
     detours: report.detours,
@@ -129,8 +141,13 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     cmp: {
       length_mil: len(cmpSame), length_all_mil: len(cmpTracks),
       vias: cmpVias, corners_90: sharpCount(cmpTracks, cmpPads),
+      diagonals: { count: dCmp.diagCount, max_mil: r1(dCmp.maxDiag), over_diagMax: dCmp.tooLong.length, non45: dCmp.non45.length, diagMax },
       drc_errors: runDrcLite(cmp.design, cmp.geometry).errors.length,
-      lint: { pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio, mustFail: lintCmp.mustFail, mustUnknown: lintCmp.mustUnknown }
+      lint: {
+        pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio,
+        no14: { pass: lintCmp.passRateNo14.pass, of: lintCmp.passRateNo14.of, ratio: lintCmp.passRateNo14.ratio },
+        mustFail: lintCmp.mustFail, mustUnknown: lintCmp.mustUnknown
+      }
     },
     ...(() => { const d = ruleDiff(lint, lintCmp); return { diff: d.diff, common: d.common }; })(),
     evidence: { auto: lint.evidence, cmp: lintCmp.evidence },
@@ -232,20 +249,25 @@ const pct = (x) => (x === null ? '—' : `${(x * 100).toFixed(1)} %`);
 
 export function formatBench(list) {
   const L = [];
-  L.push('| 基准 | 布通 / 需要布 | 没布通 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 90° 拐角 | drc-lite 错误 | lint 通过率 | must 不通过 / 无法判断 | 拆线重布 | 布线耗时 |');
+  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-RTE-014） | must 不通过 / 无法判断 | 拆线重布 | 布线耗时 |');
   L.push('|---|---|---|---|---|---|---|---|---|---|---|');
   for (const b of list) {
-    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.nets.failed.join('、') || '—'} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
-    L.push(`| ${b.name} 对比 | — | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
+    const d = b.diagonals;
+    const dc = b.cmp.diagonals;
+    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.no14.pass}/${b.lint.no14.of}（${pct(b.lint.no14.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
+    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.no14.pass}/${b.cmp.lint.no14.of}（${pct(b.cmp.lint.no14.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
   }
   const foot = list.filter((b) => b.cmp.length_all_mil !== b.cmp.length_mil);
   if (foot.length) L.push('', `¹ 对比一栏的全部线长（含地网络的走线）：${foot.map((b) => `${b.name} ${b.cmp.length_all_mil} mil`).join('；')}。`);
-  L.push('', 'B1、B2 的缝合过孔由流水线第 7 步在布线之后补（wish expand），对比的人工模板展开时同样会补，对比一栏只数块间走线的过孔。');
+  L.push('', 'B1、B2 的缝合过孔由流水线第 7 步在布线之后补（wish expand），对比的人工模板展开时同样会补，对比一栏只数块间走线的过孔；斜段统计按工具走线（对比按块间人工走线 / 基线全部走线）计。');
   for (const b of list) {
     L.push('');
     L.push(`${b.name}：${b.note}`);
     if (b.nets.unconnected.length) L.push(`  整板仍未连通：${b.nets.unconnected.join('、')}`);
     if (b.detours.length) L.push(`  绕远：${b.detours.map((d) => `${d.net} ${d.ratio}`).join('、')}`);
+    if (b.diagonals.exceptions.length) {
+      L.push(`  斜线正交化例外（> ${b.diagonals.diagMax} mil）：${b.diagonals.exceptions.map((e) => `${e.net} 层 ${e.layer} (${e.from.join(', ')})→(${e.to.join(', ')}) ${e.length} mil（${e.reason}）`).join('；')}`);
+    }
     if (!b.diff.length) L.push('  lint 逐条结论与对比对象完全相同');
     if (b.diff.length) L.push(b.samePlacement ? '  结论不同的规则（两边器件位置相同，差异都来自走线和过孔）：' : '  结论不同的规则（两边平面布局不同，差异来自布局和走线）：');
     for (const d of b.diff) L.push(`    ${d.id}（${d.severity}，${d.category}）${d.title}：工具 ${d.auto}，对比 ${d.cmp}`);

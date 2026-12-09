@@ -101,6 +101,10 @@ function normLayout(meta) {
     // 同网络过孔边缘到焊盘边缘的下限（WL-RTE-007）。WishBoard 默认值 6 mil，待按嘉立创工艺核实。
     sameNetViaToPad: Number(L.sameNetViaToPad_mil) > 0 ? Number(L.sameNetViaToPad_mil) : 6,
     sameNetViaToPadDeclared: Number(L.sameNetViaToPad_mil) > 0,
+    // 45° 斜线段长度上限（WL-RTE-014，作者布线经验 E9）。WishBoard 默认值 50 mil，待校准；支持 meta.layout.diagMax 或 diagMax_mil 覆盖。
+    diagMax: Number(L.diagMax) > 0 ? Number(L.diagMax) : (Number(L.diagMax_mil) > 0 ? Number(L.diagMax_mil) : 50),
+    diagMaxDeclared: Number(L.diagMax) > 0 || Number(L.diagMax_mil) > 0,
+    diagMaxKey: Number(L.diagMax) > 0 ? 'meta.layout.diagMax' : (Number(L.diagMax_mil) > 0 ? 'meta.layout.diagMax_mil' : null),
     throughHole: list(L.throughHole),
     testPoints: Array.isArray(L.testPoints) ? L.testPoints.filter((t) => isObj(t) && t.net) : []
   };

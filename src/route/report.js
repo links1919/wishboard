@@ -33,6 +33,7 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
   if (report.ripups.length) lines.push(`拆线重布 ${report.ripups.length} 轮：${report.ripups.map((r) => `${r.net} 拆 ${r.ripped.join('、')}${r.ok ? '' : `（${r.why}）`}`).join('；')}`);
   if (report.skipped.length) lines.push(`不走线：${report.skipped.map((x) => `${x.net}（${x.why.split('：')[0]}）`).join('、')}`);
   if (report.necks.length) lines.push(`焊盘处收窄 ${report.necks.length} 处：${report.necks.slice(0, 4).map((n) => `${n.net}@${n.pad} ${n.width} mil × ${n.length} mil`).join('、')}${report.necks.length > 4 ? ' …' : ''}`);
+  if (report.diagExceptions && report.diagExceptions.length) lines.push(`斜线正交化例外（> ${report.diagMax || 50} mil）${report.diagExceptions.length} 处：${report.diagExceptions.slice(0, 4).map((e) => `${e.net} 层 ${e.layer} (${e.from.join(', ')})→(${e.to.join(', ')}) ${e.length} mil（${e.reason}）`).join('；')}${report.diagExceptions.length > 4 ? ' …' : ''}`);
   if (report.detours.length) lines.push(`绕远（长度 / 曼哈顿距离 > 1.3，WL-RTE-004）：${report.detours.map((d) => `${d.net} ${d.ratio}`).join('、')}`);
   const far = report.detours.filter((d) => d.warn);
   if (far.length) lines.push(`提醒：绕得很远（> 3 倍，不算失败）：${far.map((d) => `${d.net} (${d.from.join(', ')}) → (${d.to.join(', ')}) ${d.length} mil，曼哈顿 ${d.manhattan} mil，${d.ratio} 倍`).join('；')}`);

@@ -1,7 +1,7 @@
 // A* 寻路（Hart、Nilsson、Raphael 1968；网格上的 Lee 1961 思路）：
 //   - 状态 =（层，格子，进入这一格时的方向）。方向 8 个，另有 NONE（起点、过孔落点）；
 //   - 一步最多转 45°：从方向 d 只能走 d-1、d、d+1，所以路径天然是 45° 倒角（WL-RTE-010），不会出现 90° 直角；
-//   - 换层 = 在同一格打过孔，代价高（params.cost.via），落到另一层后方向重新任选；
+//   - 换层 = 在同一格打过孔，代价高（params.cost.via；连接器本体下方另加重罚，避免违反 WL-MECH-004），落到另一层后方向重新任选；
 //   - 多起点、多终点：起点是整棵已连好的树，终点是剩下所有岛，先到哪个岛就连哪个（自然形成 T 形连接）；
 //   - 启发函数：到最近目标岛外接框的八方向距离，代价系数 ≥ 1，所以可采纳；
 //   - 三种模式：strict（只走能走的格子）、soft（允许穿过工具已布的走线，加重罚——拆线重布用）、
@@ -50,7 +50,7 @@ class Heap {
 }
 
 /**
- * 代价系数（每 mil 走线）：1 + 规则罚分。搜索和后处理（拉直时比较代价）共用。
+ * 代价系数（每 mil 走线）：1 + 规则罚分。搜索和后处理（拉直、正交化比较代价）共用。
  *   WL-RTE-005 底层加罚；WL-RTE-003 离板边 < 40 mil、平行于板边且 < 80 mil 加罚；
  *   WL-MECH-004 连接器固定脚 40 mil 内、连接器本体下方加罚；穿过别的块外框加罚；敏感网络（WL-SIG-001）罚分打折。
  */
@@ -181,7 +181,7 @@ export function search(S, P) {
       const cost = len * factor(nc, L, nd) + (d !== NONE && nd !== d ? C.turn : 0) + extra * step;
       relax(k * 9 + nd, gcur + cost, s, nc);
     }
-    // 换层：起点可以直接打孔；过孔落点不能马上再打一个
+    // 换层：起点可以直接打孔；过孔落点不能马上再打一个；连接器本体下方打孔加重罚（WL-MECH-004）
     if (P.allowVia && !(d === NONE && par[s] >= 0)) {
       const L2 = 3 - L;
       if (!layerOk[L2]) continue;
@@ -193,7 +193,8 @@ export function search(S, P) {
         if (!pass(vFixed[c])) continue;
         if (mode === 'soft') { if (!pass(fixed[k2])) continue; extra = C.softCross; } else if (pass(fixed[k2]) && pass(vFixed[c])) extra = C.softCross; else { if (hardFor(fixed[k2])) continue; extra = C.diagCross; }
       }
-      relax(k2 * 9 + NONE, gcur + P.viaCost + extra * step, s, c);
+      const viaBody = S.bodyZone[c] ? C.connectorBody * 50 : 0;
+      relax(k2 * 9 + NONE, gcur + P.viaCost + viaBody + extra * step, s, c);
     }
   }
 

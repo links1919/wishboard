@@ -97,6 +97,7 @@ function placeFor(S, pad, net, w) {
 export function fanoutGround(S) {
   const added = [];
   const failed = [];
+  const diagExceptions = [];
   const tried = new Map();
   const keyOf = (x) => x.pads.map((p) => `${p.ref}.${p.num}`).join('+');
   for (let guard = 0; guard < 400; guard += 1) {
@@ -116,9 +117,10 @@ export function fanoutGround(S) {
       if (done) {
         S.commit(net, { tracks: done.pieces.tracks.map((t) => ({ ...t, kind: 'fanout' })), vias: [{ at: done.via, kind: 'fanout' }] });
         added.push({ net, pad: `${pad.ref}.${pad.num}`, at: done.via, length: done.pieces.length });
+        diagExceptions.push(...(done.pieces.diagExceptions || []));
         break;
       }
     }
   }
-  return { added, failed };
+  return { added, failed, diagExceptions };
 }

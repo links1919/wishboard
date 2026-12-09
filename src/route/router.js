@@ -117,11 +117,13 @@ function connect(S, info, pending, mode, neckAll) {
   if (!sources.length || !targets.size) return { ok: false, reason: !sources.length ? 'no-source' : 'no-target', tree, rest };
   const P = {
     net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1,
-    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, sources, targets, boxes, mode
+    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, sources, targets, boxes, mode, diagMax: S.p.diagMax
   };
   const res = search(S, P);
   if (!res.ok) return { ok: false, reason: res.aborted ? 'limit' : 'blocked', tree, rest, expanded: res.expanded };
-  const pieces = buildPieces(S, P, res);
+  const sameNetByLayer = { 1: [], 2: [] };
+  for (const o of copper) if (o.kind === 'track' && sameNetByLayer[o.layers[0]]) sameNetByLayer[o.layers[0]].push([o.shape.a, o.shape.b]);
+  const pieces = buildPieces(S, P, res, { sameNetByLayer });
   return { ok: true, pieces, island: res.target.island, tree, rest, cost: res.cost, expanded: res.expanded };
 }
 
@@ -130,20 +132,22 @@ function routeNet(S, info, mode) {
   const pending = { tracks: [], vias: [] };
   const necks = [];
   const conns = [];
+  const diagExceptions = [];
   let expanded = 0;
   for (let guard = 0; guard < 500; guard += 1) {
     let r = connect(S, info, pending, mode, false);
-    if (r.done) return { ok: true, pending, necks, conns, already: conns.length === 0, expanded };
+    if (r.done) return { ok: true, pending, necks, conns, diagExceptions, already: conns.length === 0, expanded };
     if (!r.ok && info.wn) r = connect(S, info, pending, mode, true);
     expanded += r.expanded || 0;
-    if (!r.ok) return { ok: false, pending, necks, conns, reason: r.reason, expanded };
+    if (!r.ok) return { ok: false, pending, necks, conns, diagExceptions, reason: r.reason, expanded };
     pending.tracks.push(...r.pieces.tracks);
     pending.vias.push(...r.pieces.vias);
     necks.push(...r.pieces.necks.map((n) => ({ net: info.net, ...n })));
+    diagExceptions.push(...(r.pieces.diagExceptions || []));
     const man = G.manhattan(r.pieces.start, r.pieces.end);
     conns.push({ from: r.pieces.start, to: r.pieces.end, length: r.pieces.length, vias: r.pieces.vias.length, manhattan: r1(man), ratio: man > 1e-9 ? r3(r.pieces.length / man) : null });
   }
-  return { ok: false, pending, necks, conns, reason: 'loop', expanded };
+  return { ok: false, pending, necks, conns, diagExceptions, reason: 'loop', expanded };
 }
 
 /** 软搜索的走线压到了哪些网络的工具铜（拆线重布的候选）。 */
@@ -274,6 +278,12 @@ export function routeDesign(design, geometry, opts = {}) {
   if (!(W > 0 && H > 0)) throw new InputError('design.json 没有板框尺寸（board.width、board.height）');
   if (W > 3937.1 || H > 3937.1) throw new InputError(`wish route 只处理 100 × 100 mm 以内的板子，这块是 ${r1(G.mil2mm(W))} × ${r1(G.mil2mm(H))} mm`);
   if (Number(d.board.layers || 2) !== 2) throw new InputError(`wish route 只处理两层板，这块是 ${d.board.layers} 层`);
+  // 若设计在 meta.layout 中覆盖了 diagMax（且调用方未在 opts.params 中显式覆盖），布线器自动采用该上限
+  if (!(opts.params && opts.params.diagMax !== undefined)) {
+    const lay = d.meta && d.meta.layout;
+    const dm = lay && (Number(lay.diagMax) > 0 ? Number(lay.diagMax) : (Number(lay.diagMax_mil) > 0 ? Number(lay.diagMax_mil) : null));
+    if (dm) p.diagMax = dm;
+  }
   const inputHash = crypto.createHash('sha256').update(JSON.stringify({ d, geometry, p, nets: opts.nets || null, layers: opts.layers || null, fanout: opts.fanout !== false, stitch: !!opts.stitch })).digest('hex').slice(0, 16);
 
   const S = new Space(d, geometry, p);
@@ -311,7 +321,7 @@ export function routeDesign(design, geometry, opts = {}) {
   let expanded = 0;
   const place = (net, r) => {
     if (r.pending.tracks.length || r.pending.vias.length) S.commit(net, r.pending);
-    results.set(net, { status: r.already ? 'already' : 'routed', conns: r.conns, necks: r.necks });
+    results.set(net, { status: r.already ? 'already' : 'routed', conns: r.conns, necks: r.necks, diagExceptions: r.diagExceptions || [] });
   };
   const tryStrict = (net) => {
     S.uncommit(net);
@@ -478,6 +488,7 @@ export function routeDesign(design, geometry, opts = {}) {
   const detours = [];
   for (const net of ordered) for (const c of results.get(net).conns) if (c.ratio !== null && c.manhattan >= 150 && c.ratio > p.detourRatio + 1e-9) detours.push({ net, from: c.from, to: c.to, length: c.length, manhattan: c.manhattan, ratio: c.ratio, warn: c.ratio > p.detourWarn + 1e-9 });
   const necks = ordered.flatMap((n) => results.get(n).necks || []);
+  const diagExceptions = [...ordered.flatMap((n) => results.get(n).diagExceptions || []), ...(fan.diagExceptions || [])];
   const autoFrom = baseTracks;
   const routedTracks = built.autoT.filter((t) => t.kind !== 'fanout');
   const stats = {
@@ -507,8 +518,8 @@ export function routeDesign(design, geometry, opts = {}) {
   if (out.pcb.tracks.length) out.pcb.mode = 'routed';
   const elapsed = Date.now() - t0;
   const report = {
-    schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, inputHash, elapsed_ms: elapsed, expanded,
-    ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups, detours, necks,
+    schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, diagMax: p.diagMax, inputHash, elapsed_ms: elapsed, expanded,
+    ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups, detours, necks, diagExceptions,
     fanout: fan, stitch, verify: { segments: segs, vias: viasChecked, rejected }, drc: { errors: drc.errors.length, byCode: drc.byCode, list: drc.errors.slice(0, 20).map((e) => e.text) },
     connectivity: { unconnected: conn.unconnected }, failures
   };

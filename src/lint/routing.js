@@ -1,4 +1,4 @@
-// 布线类规则：WL-RTE-001～005、007～010、012、013（WL-RTE-006、WL-RTE-011 只能人工检查）。
+// 布线类规则：WL-RTE-001～005、007～010、012～014（WL-RTE-006、WL-RTE-011 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
@@ -531,6 +531,86 @@ function rte013(ctx) {
   };
 }
 
+/**
+ * 统计走线中的斜线段（合并折线内连续共线段后，既不水平也不竖直的线段），供 WL-RTE-014 和基准脚本共用。
+ *   - 水平 / 竖直：与坐标轴夹角 < 0.5° 或 > 89.5°（与 WL-RTE-010 一致）；
+ *   - 45° 斜线：夹角与 45° 之差 ≤ 0.5°；其余为非 45° 任意角度斜线（一律不通过）；
+ *   - 豁免：从焊盘引出的第一段（首段或末段，且之前/之后的段全在同焊盘内），并且整段离该同网络焊盘边缘 ≤ leadMargin（默认 30 mil）。
+ */
+export function inspectDiagonals(tracks, pads = [], { diagMax = 50, leadMargin = 30, hasGeometry = true } = {}) {
+  let totalRuns = 0;
+  const diag45 = [];
+  const non45 = [];
+  const tooLong = [];
+  const exempt = [];
+  const padCache = new Map();
+  const samePadsOf = (net, layer) => {
+    const k = `${net}|${layer}`;
+    if (!padCache.has(k)) padCache.set(k, pads.filter((p) => p.net === net && p.layers.includes(layer)));
+    return padCache.get(k);
+  };
+  for (let ti = 0; ti < tracks.length; ti += 1) {
+    const t = tracks[ti];
+    const runs = runsOf(t);
+    for (let ri = 0; ri < runs.length; ri += 1) {
+      totalRuns += 1;
+      const run = runs[ri];
+      const ang = G.segmentAxisAngle(run.a, run.b);
+      if (ang < 0.5 || ang > 89.5) continue;
+      const len = G.dist(run.a, run.b);
+      const is45 = Math.abs(ang - 45) <= 0.5;
+      const item = { ti: t.index ?? ti, net: t.net || null, layer: t.layer, a: run.a, b: run.b, len, ang, is45, exemptPad: null };
+      if (!is45) { non45.push(item); continue; }
+      diag45.push(item);
+      if (len > diagMax + 1e-6) {
+        let padHit = null;
+        if (hasGeometry && t.net) {
+          for (const p of samePadsOf(t.net, t.layer)) {
+            const fromStart = G.pointInRect(run.a, p.rect, 0.01) && runs.slice(0, ri).every((r) => G.pointInRect(r.a, p.rect, 0.01) && G.pointInRect(r.b, p.rect, 0.01));
+            const fromEnd = G.pointInRect(run.b, p.rect, 0.01) && runs.slice(ri + 1).every((r) => G.pointInRect(r.a, p.rect, 0.01) && G.pointInRect(r.b, p.rect, 0.01));
+            if (!fromStart && !fromEnd) continue;
+            // 点到凸矩形的距离沿线段是凸函数，最大值一定在两端点之一取得
+            const maxD = Math.max(G.pointRectDist(run.a, p.rect), G.pointRectDist(run.b, p.rect));
+            if (maxD <= leadMargin + 1e-6) { padHit = `${p.ref}.${p.num}`; break; }
+          }
+        }
+        if (padHit) { item.exemptPad = padHit; exempt.push(item); } else tooLong.push(item);
+      }
+    }
+  }
+  const allDiags = [...diag45, ...non45];
+  const maxDiag = allDiags.length ? Math.max(...allDiags.map((s) => s.len)) : 0;
+  return { totalRuns, diagCount: allDiags.length, diag45, non45, tooLong, exempt, maxDiag };
+}
+
+/** WL-RTE-014 斜线只做拐角倒角，长线横平竖直（作者布线经验 E9） */
+function rte014(ctx) {
+  if (!ctx.segments.length) return na(['pcb.tracks 为空']);
+  const diagMax = ctx.layout.diagMax;
+  const diagHow = ctx.layout.diagMaxDeclared ? ctx.layout.diagMaxKey : 'WishBoard 默认值，待校准';
+  const leadMargin = 30;
+  const info = inspectDiagonals(ctx.tracks, ctx.pads, { diagMax, leadMargin, hasGeometry: ctx.hasGeometry });
+  const fmt = (s) => `${s.net || '无网络'} 层 ${s.layer} ${pt(s.a)}→${pt(s.b)} 长度 ${f1(s.len)} mil`;
+  const ev = [
+    `检查走线段（合并共线段后）${info.totalRuns} 段，其中斜线 ${info.diagCount} 段（45° 斜线 ${info.diag45.length} 段，非 45° 任意角度 ${info.non45.length} 段`
+      + `${info.diagCount ? `，最长 ${f1(info.maxDiag)} mil` : ''}）；阈值 diagMax = ${diagMax} mil（${diagHow}）`,
+    `豁免：从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ ${leadMargin} mil——${info.exempt.length} 段`
+      + `${ctx.hasGeometry ? (info.exempt.length ? `（${listText(info.exempt.map((s) => `${fmt(s)}，${s.exemptPad}`), 4)}）` : '') : '（缺少 --geometry，无法识别焊盘引出豁免）'}`
+  ];
+  if (info.non45.length || info.tooLong.length) {
+    if (info.non45.length) {
+      const sorted = [...info.non45].sort((a, b) => b.len - a.len);
+      ev.push(`非 45° 任意角度斜线 ${sorted.length} 段（一律不通过）：${listText(sorted.map((s) => `${fmt(s)}（${f1(s.ang)}°）`), 10)}`);
+    }
+    if (info.tooLong.length) {
+      const sorted = [...info.tooLong].sort((a, b) => b.len - a.len);
+      ev.push(`超过 diagMax（${diagMax} mil）的 45° 斜线 ${sorted.length} 段：${listText(sorted.map(fmt), 10)}`);
+    }
+    return fail(ev, `改成横平竖直，只在拐角处保留 ≤ ${diagMax} mil 的 45° 倒角`);
+  }
+  return pass(ev.concat(info.diagCount ? `没有任意角度斜线，未豁免的 45° 斜线长度都 ≤ ${diagMax} mil` : '全部为水平或竖直线段，没有斜线'));
+}
+
 export const rules = {
   'WL-RTE-001': rte001,
   'WL-RTE-002': rte002,
@@ -542,5 +622,6 @@ export const rules = {
   'WL-RTE-009': rte009,
   'WL-RTE-010': rte010,
   'WL-RTE-012': rte012,
-  'WL-RTE-013': rte013
+  'WL-RTE-013': rte013,
+  'WL-RTE-014': rte014
 };

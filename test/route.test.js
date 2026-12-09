@@ -4,14 +4,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import * as G from '../src/geom/index.js';
-import { makeBoard, track } from './helpers.js';
+import { makeBoard, track, lintRule } from './helpers.js';
 import { Space } from '../src/route/space.js';
 import { resolveParams } from '../src/route/params.js';
 import { FREE, MULTI, HARD, HARD_GND, diagMargin } from '../src/route/grid.js';
 import { routeDesign, islandsOf } from '../src/route/router.js';
-import { mergeCollinear, straighten, buildPieces, polylineOk } from '../src/route/post.js';
+import { mergeCollinear, straighten, orthogonalize, buildPieces, polylineOk } from '../src/route/post.js';
+import { formatRoute } from '../src/route/report.js';
 import { costFactor, NONE } from '../src/route/astar.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
+import { inspectDiagonals } from '../src/lint/routing.js';
 import { formatJson } from '../src/util/json.js';
 
 const space = (b, params = {}) => new Space(b.design, b.geometry, resolveParams(params));
@@ -83,14 +85,21 @@ test('A*：没有障碍时是一条直线；绕墙时长度接近八方向最短
   const r2 = routeDesign(wall.design, wall.geometry, { layers: { N: [1] } });
   assert.equal(r2.ok, true);
   const t2 = autoTracks(r2);
-  // 八方向最短：从焊盘到墙顶上方 (300, ≥ 224) 再下来。焊盘中心之间的下界 2 × 八方向距离((200, 144))
-  const octile = (dx, dy) => Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
-  const lower = 2 * octile(200 - 25, 224 - 80 - 25);
+  // 默认正交化（diagMax = 50 mil）：横平竖直绕过墙，拐角短 45° 倒角，长度不超过曼哈顿绕墙路径
+  const manhattan = 2 * ((200 - 25) + (230 - 80 - 25));
   const len = t2.reduce((a, t) => a + G.polylineLength(t.points), 0);
-  assert.ok(len >= lower - 1 && len <= lower * 1.12, `长度 ${len}，八方向下界 ${lower}`);
+  assert.ok(len <= manhattan + 10, `正交化长度 ${len}，曼哈顿上界 ${manhattan}`);
   for (const a of corners(t2)) assert.ok(a >= 135 - 1e-6, `拐角 ${a}°`);
   assert.equal(r2.report.stats.corners_90, 0);
   assert.equal(r2.report.stats.drc_errors, 0);
+  const d2 = inspectDiagonals(t2, [], { diagMax: 50, hasGeometry: false });
+  assert.equal(d2.tooLong.length, 0, '绕墙走线的斜段都不超过 diagMax');
+  // 放开 diagMax 时检验 A* 本身的长度接近八方向最短路下界
+  const r2Oct = routeDesign(wall.design, wall.geometry, { layers: { N: [1] }, params: { diagMax: 1e6 } });
+  const octile = (dx, dy) => Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+  const lower = 2 * octile(200 - 25, 224 - 80 - 25);
+  const lenOct = autoTracks(r2Oct).reduce((a, t) => a + G.polylineLength(t.points), 0);
+  assert.ok(lenOct >= lower - 1 && lenOct <= lower * 1.12, `A* 长度 ${lenOct}，八方向下界 ${lower}`);
 });
 
 test('A*：顶层被别的网络的走线整段隔开时打过孔换到底层再换回来；过孔合法（两层间距、不压焊盘），没有多余过孔', () => {
@@ -271,4 +280,74 @@ test('失败报告：缝太窄时写明卡点、通道需要多宽实际多宽�
   assert.ok(concrete.some((o) => o.kind === 'layer' && o.edit.path === 'layers.N'), '允许走底层');
   assert.ok(concrete.some((o) => o.kind === 'move' && /^pcb\.place\.W[12]\.1$/.test(o.edit.path)), '移动挡路的器件');
   assert.ok(f.tried.length >= concrete.length);
+});
+
+// ---------------------------------------------------------------- 9. 正交化与布线风格（任务 03d）
+test('正交化：长 45° 斜线换成 L 形或 Z 形（横平竖直 + ≤ diagMax 的 45° 倒角），通过真实几何复核、无 90° 拐角、WL-RTE-014 通过', () => {
+  // 单元测试：orthogonalize 直接把 282.8 mil 的长 45° 斜线换成横平竖直为主的折线
+  const b = makeBoard({
+    width: 600, height: 600, powers: {},
+    parts: [{ id: 'T1', fp: 'TP', at: [100, 100, 0], pins: { 1: 'N' } }, { id: 'T2', fp: 'TP', at: [400, 400, 0], pins: { 1: 'N' } }]
+  });
+  const S = space(b);
+  const P = { net: 'N', code: S.codeOf('N'), w: 10, layers: [1, 2], sensitive: false, own: null };
+  const factor = costFactor(S, P);
+  const o = orthogonalize(S, [[120, 120], [380, 380]], { net: 'N', w: 10, L: 1, factor, diagMax: 50 });
+  assert.deepEqual(o.exceptions, []);
+  assert.equal(polylineOk(o.points), true, `应无 90° 拐角：${JSON.stringify(o.points)}`);
+  // 必须有横/竖直段且所有斜段 ≤ 50 mil，并逐段通过 S.check（querySegment）
+  let orthoCount = 0;
+  for (let i = 0; i < o.points.length - 1; i += 1) {
+    const a = o.points[i]; const c = o.points[i + 1];
+    assert.deepEqual(S.check('N', 1, a, c, 10), [], `段 ${a}→${c} 应通过复核`);
+    const ang = G.segmentAxisAngle(a, c);
+    if (ang < 0.5 || ang > 89.5) orthoCount += 1;
+    else {
+      assert.ok(Math.abs(ang - 45) <= 0.5, `斜角应为 45°，实际 ${ang}°`);
+      assert.ok(G.dist(a, c) <= 50 + 1e-6, `倒角长度 ${G.dist(a, c)} > 50`);
+    }
+  }
+  assert.ok(orthoCount >= 2, `L/Z 形至少有 2 段横平竖直，实际 ${orthoCount}：${JSON.stringify(o.points)}`);
+
+  // 端到端 routeDesign：对角分布的两焊盘自动布出横平竖直 + 短倒角，不加过孔，通过 WL-RTE-014 与 drc-lite
+  const r = routeDesign(b.design, b.geometry, { layers: { N: [1] } });
+  assert.equal(r.ok, true, JSON.stringify(r.report.failures));
+  assert.equal(r.autoVias.length, 0);
+  assert.deepEqual(r.report.diagExceptions, []);
+  assert.equal(r.report.stats.corners_90, 0);
+  assert.equal(r.report.stats.drc_errors, 0);
+  assert.equal(runDrcLite(r.design, b.geometry).errors.length, 0);
+  const lr = lintRule({ design: r.design, geometry: b.geometry }, 'WL-RTE-014');
+  assert.equal(lr.status, 'pass', lr.evidence.join('\n'));
+
+  // 确定性（触发正交化的板子两次输出逐字节相同）
+  const r2 = routeDesign(b.design, b.geometry, { layers: { N: [1] } });
+  assert.equal(sha(r.design), sha(r2.design));
+});
+
+test('正交化例外：45° 斜向窄通道两侧紧贴禁布区时，保留原斜线、记入 diagExceptions 并写明原因，仍通过复核且 drc-lite 0 错误', () => {
+  // 在 (80,80) 到 (320,320) 之间构造仅允许沿 y=x 通过的 45° 窄通道（距两侧禁布区 11.3 mil，宽 10 mil 的线可通过但所有 L/Z/短斜/阶梯候选都撞禁布区）
+  const keepouts = [];
+  for (let t = 130; t <= 270; t += 10) {
+    keepouts.push({ kind: 'mechanical', rect: [0, t + 8, t - 8, 400], reason: '左上斜壁' });
+    keepouts.push({ kind: 'mechanical', rect: [t + 8, 0, 400, t - 8], reason: '右下斜壁' });
+  }
+  const b = makeBoard({
+    width: 400, height: 400, powers: {},
+    parts: [{ id: 'T1', fp: 'TP', at: [80, 80, 0], pins: { 1: 'N' } }, { id: 'T2', fp: 'TP', at: [320, 320, 0], pins: { 1: 'N' } }],
+    meta: { layout: { keepouts } }
+  });
+  const r = routeDesign(b.design, b.geometry, { layers: { N: [1] } });
+  assert.equal(r.ok, true, JSON.stringify(r.report.failures));
+  assert.equal(r.report.stats.drc_errors, 0);
+  assert.equal(r.report.stats.corners_90, 0);
+  assert.equal(runDrcLite(r.design, b.geometry).errors.length, 0);
+  assert.deepEqual(connectivity(r.design, b.geometry).unconnected, []);
+  assert.ok(r.report.diagExceptions.length >= 1, '应记录无法正交化的例外');
+  const ex = r.report.diagExceptions[0];
+  assert.equal(ex.net, 'N');
+  assert.equal(ex.layer, 1);
+  assert.ok(ex.length > 50, `保留的斜线应超过 diagMax：${ex.length}`);
+  assert.match(ex.reason, /通道太窄/);
+  assert.match(formatRoute(r.report), /斜线正交化例外/);
 });

@@ -9,6 +9,7 @@ import { REPO_ROOT } from './helpers.js';
 import { loadLibrary } from '../src/blocks/load.js';
 import { loadBoard, listBoards, buildAndCheck, boardMismatch } from '../src/boards/index.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
+import { inspectDiagonals } from '../src/lint/routing.js';
 import { findSkill, runIntentOnly } from '../src/verify/official.js';
 import { previewSvg, boardDesign } from '../tools/preview-svg.js';
 
@@ -37,12 +38,15 @@ test('must 级规则：没有不通过，也没有无法判断', () => {
   assert.deepEqual(bad.map((x) => `${x.id} ${x.status}`), []);
 });
 
-test('lint 通过率 ≥ 80 %（基线 10/31）；只剩两条 should 级不通过：WL-PART-002、WL-PWR-003', () => {
+test('lint 通过率 ≥ 80 %（基线 11/32）；只剩两条 should 级不通过：WL-PART-002、WL-PWR-003（WL-RTE-014 通过）', () => {
   const pr = summary.passRate;
   assert.ok(pr.ratio >= 0.8, `${pr.pass}/${pr.of}`);
-  assert.deepEqual([pr.pass, pr.of], [32, 34]);
+  assert.deepEqual([pr.pass, pr.of], [33, 35]);
   assert.deepEqual(r.lint.results.filter((x) => x.status === 'fail').map((x) => x.id).sort(), ['WL-PART-002', 'WL-PWR-003']);
   assert.equal(summary.counts.unknown, 0);
+  const diag = inspectDiagonals(r.expanded.design.pcb.tracks, [], { diagMax: 50, hasGeometry: false });
+  assert.equal(diag.non45.length, 0);
+  assert.equal(diag.tooLong.length, 0);
 });
 
 test('drc-lite 0 错误；所有网络完全连通（GND 按声明的两面铺铜计）', () => {

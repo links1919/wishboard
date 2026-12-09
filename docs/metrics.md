@@ -104,3 +104,4 @@ LED 的 Vs ≤ Vf、LDO 结温超过上限（默认 125 °C，或 `--tj-max` 给
 | L14 | `rules.json` WL-MECH-005 | 插头护套宽度缺省“座子宽 + 2 mm” | 常用插头（USB-C、JST）的外形图 |
 | L15 | `rules.json` WL-RTE-010 | 拐角 ≥ 45°（官方 `pcb.rules.minAngle` 默认 45°） | 无需核实来源；属于版面习惯 |
 | L16 | `rules.json` 中注明“easyeda-agent 经验值”的阈值：WL-PART-004（模拟与数字器件间隔 100 mil、开关节点和晶振距模拟器件 250 mil）、WL-THM-002（发热器件距怕热器件 200 mil）、WL-MECH-005（插口前 5 mm 走廊） | 原文就是经验值 | 实板校准；或找芯片厂布局指南里的对应建议 |
+| L17 | `rules.json` WL-RTE-014、`src/lint/context.js`、`src/route/params.js`、`references/routing.md` | 45° 斜线段长度上限 `diagMax` 默认 50 mil、焊盘引出豁免 30 mil（WishBoard 默认值，待校准） | 实板与多用例校准，按作者布线经验（E9）调整 |

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "skill": "wishboard-layout",
-  "updated": "2026-12-07",
-  "status": "共 54 条规则，其中 check.auto = true 的 41 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 41 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
+  "updated": "2026-12-08",
+  "status": "共 55 条规则，其中 check.auto = true 的 42 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 42 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
   "units": "长度单位 mil（1 mil = 0.0254 mm）。坐标约定与官方 design.json 相同：原点在板框左下角，Y 轴向上，角度逆时针。",
   "dataSources": {
     "design": "design.json：board、parts（pins、ic、polarity）、blocks、powers、nets、netClasses、expect、pcb.place、pcb.tracks、pcb.vias、pcb.rules、meta",
@@ -698,7 +698,7 @@
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：pcb.tracks、--geometry 焊盘。判定：同网络、同层、端点重合、并且恰好两条线段相接的点是拐点（三条及以上线段相接的 T 形分叉不算，夹角 ≥ 179° 的直线连接不算）；拐点处夹角 ≤ 91° 记为违反，90° 直角和更小的锐角分开列出。豁免条件：拐点落在同层、同网络焊盘的矩形内（这一小段被焊盘铜覆盖，拐角看不出来）。证据中另外给出水平或竖直的正交线段数量，作为参考。",
+        "method": "数据：pcb.tracks、--geometry 焊盘。判定：同网络、同层、端点重合、并且恰好两条线段相接的点是拐点（三条及以上线段相接的 T 形分叉不算，夹角 ≥ 179° 的直线连接不算）；拐点处夹角 ≤ 91° 记为违反，90° 直角和更小的锐角分开列出。豁免条件：拐点落在同层、同网络焊盘的矩形内（这一小段被焊盘铜覆盖，拐角看不出来）。证据中另外给出水平或竖直的正交线段数量，作为参考。与 WL-RTE-014 的分工：本条只检查拐点夹角（不出 90° 直角和锐角），不检查单段斜线的角度和长度；非 45° 任意角度斜线和超长斜线由 WL-RTE-014 检查，二者不重复计分。",
         "limits": "没有 --geometry 时无法判断焊盘豁免，所有直角拐点都计入；同一条折线内部的拐点和不同折线首尾相接的拐点同样计入"
       },
       "source": "行业通用版面习惯；官方 eprj3 Skill 的 pcb.rules.minAngle 默认 45°（D012 只检查锐角）。WishBoard 默认值",
@@ -756,6 +756,24 @@
       },
       "source": "WishBoard 作者经验（E4）；线宽按 IPC-2221",
       "baselineFinding": "基线电流 300 mA，没有声明铺铜，本条不适用。"
+    },
+    {
+      "id": "WL-RTE-014",
+      "title": "斜线只做拐角倒角，长线横平竖直",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "pcb.tracks 中写入的所有走线",
+      "rationale": "长距离斜穿板面的走线容易斜着切过整片区域、占掉原本规整的横竖通道，也不符合人工布线的版面习惯。长距离走水平或竖直，只在改变方向时保留一小段 45° 倒角（如“横 → 短斜 → 竖”或“短斜 → 竖 → 短斜”），通道更整齐、更易评审和改线。与 WL-RTE-010 同属版面习惯，定为 P7 should。",
+      "howToApply": "长距离只走水平或竖直，需要同时横移和竖移时拆成 L 形、Z 形或“短斜 + 直线 + 短斜”，每段 45° 斜线长度 ≤ diagMax（默认 50 mil，WishBoard 默认值，待校准；可在 meta.layout.diagMax 中覆盖）。不写非 45° 的任意角度斜线。细间距引脚的引出线（从焊盘引出的第一段，且整段离同网络焊盘边缘 ≤ 30 mil）允许例外。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：pcb.tracks、--geometry 焊盘、meta.layout.diagMax（默认 50 mil，WishBoard 默认值，待校准；也兼容 diagMax_mil）。判定：合并折线内连续共线段后，统计每段斜线（与坐标轴夹角在 0.5°～89.5° 之间）的角度和长度；非 45°（夹角偏离 45° 超过 0.5°）的任意角度斜线一律不通过；45° 斜线长度 > diagMax 的判为不通过。豁免：从焊盘引出的第一段（首段或末段，此前/此后段全在同焊盘内），并且整段离该同网络、同层焊盘边缘 ≤ 30 mil。证据列出每条违规斜线的网络、层、起点、终点、长度。与 WL-RTE-010 的分工：WL-RTE-010 只检查拐点夹角（不出 90° 直角和锐角），本条负责线段走向（禁止任意角度）与 45° 斜段长度上限，二者不重复计分。",
+        "limits": "没有 --geometry 时无法识别焊盘引出豁免，所有超过 diagMax 的 45° 斜线均计入；diagMax 默认 50 mil 和引出豁免 30 mil 为 WishBoard 默认值，待校准"
+      },
+      "source": "WishBoard 作者经验（E9）；diagMax 默认 50 mil 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线 126 段走线全部为水平或竖直（0 段斜线），本条通过（直角拐弯由 WL-RTE-010 单独判不通过，不重复计分）。"
     },
     {
       "id": "WL-DFM-001",

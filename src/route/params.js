@@ -17,12 +17,13 @@ export const DEFAULTS = Object.freeze({
   edgeNear: 40, // WL-RTE-003：铜边到板边的目标距离
   edgeParallel: 80, // WL-RTE-003：平行于板边的走线铜边到板边的目标距离
   connectorZone: 40, // WL-MECH-004：连接器不接网络的焊盘铜边外多少 mil 内加罚
+  diagMax: 50, // WL-RTE-014（作者经验 E9）：45° 斜线段长度上限，mil（WishBoard 默认值，待校准；设计声明 meta.layout.diagMax 时以设计为准）
   rasterSlack: 0, // 只给测试用：栅格化时把障碍的膨胀半径减小多少 mil（故意让网格“放水”，证明输出前的 querySegment 复核有效）
   cost: Object.freeze({
     via: 150, // 一个过孔折合多少 mil 走线（避免无谓换层）
     viaHighCurrent: 600, // 持续电流 ≥ 500 mA 的网络（WL-RTE-008 要求换层用 2 个过孔，尽量不换层）
     turn: 5, // 每转 45° 加罚，少拐弯、少锯齿
-    diagonal: 1.3, // 斜走的长度按几倍算（八方向距离是 1）：> 1 时以水平、竖直为主。< √2 时斜走仍比直角绕行短，只影响斜段放在哪里；≥ √2 时只在拐角用 45°。1.3 由基准 B1～B3 选定（docs/route-bench.md 第 4 节）
+    diagonal: 1.35, // 斜走的长度按几倍算（八方向距离是 1）：配合后处理正交化（post.js），由基准 B1～B3 实测选定（docs/route-bench.md）
     bottom: 3, // WL-RTE-005：底层每 mil 加罚（底层走线代价是顶层的 4 倍）
     edgeNear: 2, // WL-RTE-003：铜边离板边 < 40 mil
     edgeParallel: 4, // WL-RTE-003：平行于板边、铜边离板边 < 80 mil（再加在 edgeNear 之上）

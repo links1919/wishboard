@@ -26,7 +26,7 @@ node bin/wish.js case run 01 --replay --level L2
 - 接着运行 verify 的离线部分，总结论是**不通过**。唯一原因是“第 8 步 build 待客户端（任务 04）”，`state.verified` 为 false。
 - 其余三关：
   - 规格达标**通过**：周期 4.8995 s、充电电流 0.3077 A、LED 电流 0.0107 A；
-  - 布局质量**通过**：32/34（94.1 %），must 级没有不通过、没有无法判断；
+  - 布局质量**通过**：33/35（94.3 %，不含 WL-RTE-014 为 32/34），must 级没有不通过、没有无法判断；
   - 官方检查记为跳过（没有工程）。
 
 **L2**（预期退出码 0）：
@@ -35,7 +35,7 @@ node bin/wish.js case run 01 --replay --level L2
 - 第 7 步 route：离线布线器 `wish route` 布通 4 个块间网络（TMR_OUT、VBAT、VBUS、VSYS），GND 缝合过孔在布线之后补；
   工具走线写进 `routes.json`（带 `"auto": true`），完整报告在 `reports/route.json`。
 - 和 L1 一样停在第 8 步 build：待客户端（任务 04）。verify 的总结论同样只因为第 8 步而不通过。
-- 布局质量**通过**：32/34（94.1 %），must 级没有不通过、没有无法判断；没有“待布线”的网络。
+- 布局质量**通过**：33/35（94.3 %，不含 WL-RTE-014 为 32/34），must 级没有不通过、没有无法判断；没有“待布线”的网络。
 - 第 5 步的 `golden/floorplan.json` 与 L1 板模板的布局**明显不同**：板子 55 × 40 mm（模板 54 × 37 mm）；usb、chg 下移到下半部，
   osc、led 从下排挪到上排并左右对调，prot、sw 仍在右侧贴上、下边。所以 L1 和 L2 两次回放是两块不同的板：L1 用模板的布局和人工走线，
   L2 用这份布局，块间走线由工具布。选法和结果见 `docs/route-bench.md` 第 2 节。
@@ -68,7 +68,7 @@ node bin/wish.js verify \
 WishBoard 校验：不通过
   — 跳过　　  流水线：没有 --work，不检查流水线
   ✓ 通过　　  规格达标：2 项达标，0 项不达标，0 项无法核对
-  ✗ 不通过　  布局质量：质量分（通过率）10/31（32.3 %）；must 级不通过 4 条、无法判断 1 条（都算不通过）；should 级不通过 12 条、无法判断 2 条（不卡关，只计入通过率）
+  ✗ 不通过　  布局质量：质量分（通过率）11/32（34.4 %）；must 级不通过 4 条、无法判断 1 条（都算不通过）；should 级不通过 12 条、无法判断 2 条（不卡关，只计入通过率）
   ✓ 通过　　  官方检查：validate 通过（已识别的误报 2 条），erc 通过，netcheck 通过，drc 通过，intent 通过
 已识别的误报 2 条（降为警告，不算不通过）：
   - validate：官方 validate 误报：客户端删除记录（空记录体，格式见官方 lib/eprj3.js 第 9 行）：PCB1.epcb2 第 2231 行，POUR e75c8cb2bbb8bba5（project/pcb/PCB1.epcb2）

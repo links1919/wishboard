@@ -12,7 +12,7 @@
 | ISO 273、ISO 7089、ISO 7045 | 紧固件间隙孔、平垫圈、盘头螺钉尺寸 | 安装孔孔径与禁布半径（WL-MECH-002、003） |
 | IEC 62368-1 | 音视频与信息技术设备安全标准 | 只在高压提醒（WL-PWR-006）中作为参考标准举例 |
 | 基线运行 | runs/2026-12-06_opus-5.5_555（RUN.md、design.json、截图） | 由人工发现的 6 个问题归纳出原创规则；用作示例；`wish lint-pcb` 的校准对象 |
-| WishBoard 作者经验 | 项目负责人的布线经验 E1–E8，限定条件经讨论确定 | 见第 5 节 |
+| WishBoard 作者经验 | 项目负责人的布线经验 E1–E9，限定条件经讨论确定 | 见第 5 节 |
 | 无线模组手册 | 例如乐鑫 ESP32 系列模组技术规格书中的 PCB 天线布局建议 | 天线净空（WL-SIG-005）；具体尺寸以所用模组手册为准，本 Skill 没有抄录尺寸 |
 | DC-DC 芯片手册 | 各降压、升压芯片的 Layout Guidelines 一节 | 开关电源热回路（WL-PWR-007），属于行业通用原则 |
 | 行业通用做法 | 电流采样电阻的四线（Kelvin）接法；45° 走线的版面习惯；两层板“一层横、一层竖”的布线方向；地缝合过孔 | WL-RTE-011、WL-RTE-010、routing.md 第 8.5 节、WL-RTE-012 |
@@ -85,6 +85,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-RTE-011 | 行业通用（四线法 Kelvin 采样） | — | 定为 advisory、人工检查 |
 | WL-RTE-012 | 作者经验 E2 | — | 200 mil 网格为 WishBoard 默认值；网格判定为 WishBoard 原创 |
 | WL-RTE-013 | 作者经验 E4；IPC-2221 | — | 1 A 分界和 `meta.layout.pours` 格式为 WishBoard 默认值 |
+| WL-RTE-014 | 作者经验 E9 | — | 长线横平竖直、斜线只做拐角短倒角；`diagMax` 默认 50 mil（WishBoard 默认值，待校准）、焊盘引出 30 mil 豁免与非 45° 一律不通过的判定口径为 WishBoard 原创；与 WL-RTE-010 分工，不重复计分 |
 | WL-DFM-001 | conventions §8.1–§8.2 | 12 mil、8 mil、20 mil 三档间距 | 用 `--geometry` 的 bbox 近似 courtyard，与官方 D013 一致 |
 | WL-DFM-002 | conventions §8.3、§9.3 | 同类件至多两种朝向、只用 0° 和 90°、块内一种 | 增加去耦电容例外 |
 | WL-DFM-003 | conventions §8.4 | 极性和 1 脚方向一致 | 用 `parts[].polarity` 判断阴极 |
@@ -100,9 +101,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 
 表中 conventions 指 pcb-layout-conventions.md，design-rules 指 pcb-design-rules.md。
 
-## 5. 作者经验（E1–E8）
+## 5. 作者经验（E1–E9）
 
-下面 8 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”。
+下面 9 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”。
 “限定条件”一列是与项目负责人讨论后确定的，照写，没有放宽。
 
 | # | 经验 | 落到的规则 | 限定条件 |
@@ -115,6 +116,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | E6 | 晶振打过孔包地，靠近要接的引脚 | WL-SIG-002（强化）：包地并每隔 ≤ 200 mil 打一个 GND 过孔；晶振到 MCU 引脚的走线目标 ≤ 300 mil | 包地铜必须多点接地。只有一点接地、甚至悬空的包地反而会变成天线（已写进 rationale） |
 | E7 | 晶振和电感下方禁止铺铜 | WL-SIG-006（新增）：正下方任何层都不走信号线；晶振和非屏蔽电感全层禁铺，屏蔽电感保留地 | rationale 中如实写明：业内另有“晶振下一层保留完整地作屏蔽”的做法，WishBoard 选择全层禁铺，手册明确要求时让位于手册。禁铺区四周仍按 WL-SIG-002 用地铜包围、多打地过孔 |
 | E8 | 按钮、开关、接口等要靠近板边 | WL-MECH-001、WL-MECH-006（`source` 补“作者经验印证”；WL-MECH-006 的适用范围明确包括按键） | — |
+| E9 | 长距离只走水平或竖直；斜线只在改变方向时用一小段，起倒角作用 | WL-RTE-014（新增，P7 should）：45° 斜线长度 ≤ `diagMax`（默认 50 mil，WishBoard 默认值，待校准，可在 `meta.layout.diagMax` 覆盖）；非 45° 任意角度斜线一律不通过 | 从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免（细间距引脚的引出线）；与 WL-RTE-010 分工（WL-RTE-010 查拐点夹角，WL-RTE-014 查斜线角度与长度），不重复计分 |
 
 这些经验转成阈值时用的数字（200 mil 网格、6–8 个过孔、外扩 20 mil、1 A 分界等）都是 WishBoard 默认值，没有经过实板校准。
 

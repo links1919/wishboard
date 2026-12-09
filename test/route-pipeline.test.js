@@ -167,7 +167,7 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
 
 // ---------------------------------------------------------------- 11. 基准 B1、B2
 for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
-  test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s`, async () => {
+  test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s、工具走线无超 diagMax 斜线`, async () => {
     const b = await fn();
     assert.deepEqual(b.nets.failed, []);
     assert.equal(b.nets.routed, b.nets.need);
@@ -176,20 +176,30 @@ for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
     assert.deepEqual(b.lint.mustFail, []);
     assert.deepEqual(b.lint.mustUnknown, []);
     assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.pass >= 33 && b.lint.of === 35, `含 WL-RTE-014 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.no14.pass >= 32 && b.lint.no14.of === 34, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);
     assert.equal(b.corners_90, 0);
+    assert.equal(b.diagonals.non45, 0);
+    assert.equal(b.diagonals.over_diagMax, b.diagonals.exceptions.length);
+    assert.equal(b.diagonals.over_diagMax, 0);
   });
 }
 
-// 基准 B3（基线从头重布）没有阈值要求，只查工具自己的结果：全部布通、drc-lite 0、没有 90° 拐角；
+// 基准 B3（基线从头重布）没有阈值要求，只查工具自己的结果：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线；
 // 导热过孔两边都保留、声明了地铜就补缝合过孔；工具的走线没有以全宽进窄焊盘（WL-RTE-009，曾经从收窄段在焊盘里的一头出线）
-test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角；导热过孔保留、补了缝合过孔；WL-RTE-009、WL-THM-001 与基线结论相同或更好', async () => {
+test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMax 斜线；导热过孔保留、补了缝合过孔；WL-RTE-009、WL-THM-001 与基线结论相同或更好', async () => {
   const b = benchB3();
   assert.deepEqual(b.nets.failed, []);
   assert.equal(b.nets.routed, b.nets.need);
   assert.deepEqual(b.nets.unconnected, []);
   assert.equal(b.drc_errors, 0);
   assert.equal(b.corners_90, 0);
+  assert.equal(b.diagonals.non45, 0);
+  assert.equal(b.diagonals.over_diagMax, b.diagonals.exceptions.length);
+  assert.equal(b.diagonals.over_diagMax, 0);
+  assert.ok(b.lint.no14.pass >= 18, `不含 WL-RTE-014 应不低于改之前（18/32）：${b.lint.no14.pass}/${b.lint.no14.of}`);
+  assert.ok(b.lint.pass >= 19, `含 WL-RTE-014 应通过 WL-RTE-014（≥ 19/33）：${b.lint.pass}/${b.lint.of}`);
   assert.ok(b.vias.stitch > 0, '声明了地铜，应补缝合过孔');
   assert.match(b.note, /导热过孔两边都保留（工具 4 个、基线 4 个）/);
   for (const id of ['WL-RTE-009', 'WL-THM-001']) assert.ok(!b.diff.some((d) => d.id === id && d.auto !== 'pass'), `${id}：${JSON.stringify(b.diff)}`);

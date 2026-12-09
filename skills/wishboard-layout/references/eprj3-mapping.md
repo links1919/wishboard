@@ -42,7 +42,7 @@
 | 热（WL-THM-*） | `pcb.vias` 放在外露焊盘内；`pcb.place` 控制间距 | 铺铜后检查散热铜面积 | 无 |
 | 信号（WL-SIG-001～004） | `pcb.place`、`pcb.tracks`；差分对用 `expect.pairs`；晶振包地过孔写进 `pcb.vias` | 差分走线也可以在客户端完成 | I003、I006 |
 | 天线净空、晶振和电感下方（WL-SIG-005、006） | 禁布区写进 `meta.layout.keepouts`；`pcb.tracks`、`pcb.vias` 避开 | `add-region.js` 画禁布区，避免铺铜进入（重建会丢失） | 无 |
-| 走线与过孔（WL-RTE-003～005、007～010） | `pcb.tracks`、`pcb.vias`、`pcb.rules.edgeClearance`；通孔焊盘写进 `meta.layout.throughHole` | 无 | D001、D003、D008～D010、D012 |
+| 走线与过孔（WL-RTE-003～005、007～010、014） | `pcb.tracks`、`pcb.vias`、`pcb.rules.edgeClearance`；通孔焊盘写进 `meta.layout.throughHole`；斜段上限写进 `meta.layout.diagMax` | 无 | D001、D003、D008～D010、D012 |
 | 地缝合过孔（WL-RTE-012） | `pcb.vias`（`net: "GND"`）；间距写进 `meta.layout.stitching.pitch_mil` | 无 | 无 |
 | 铺铜（WL-RTE-006、013） | 参数写进 `meta.layout.pours`，供重建后重放 | `eda.js pour` | D004、D006 |
 | Kelvin 采样（WL-RTE-011） | `pcb.tracks` | 无 | 无（人工检查） |
@@ -143,6 +143,7 @@
 | `stitching.pitch_mil` | WL-RTE-012 | 地缝合过孔的网格间距，默认 200 mil（约 5 mm） |
 | `throughHole` | WL-RTE-007、WL-MECH-004 | 确实是通孔的焊盘（`位号.脚号`）或器件（`位号`）。官方 `--geometry` 对库器件不输出钻孔，lint 靠这里区分通孔和贴片。这是临时做法：以后打算从构建好的工程中自动提取钻孔信息（任务 03），到时这个字段只用来覆盖自动结果 |
 | `sameNetViaToPad_mil` | WL-RTE-007 | 同网络过孔边缘到焊盘边缘的下限，默认 6 mil（阻焊开窗约 2 mil 加阻焊桥约 4 mil；WishBoard 默认值，待按嘉立创工艺核实）。风险是焊锡被吸进过孔，不是短路，所以不用电气间距 |
+| `diagMax`（兼容 `diagMax_mil`） | WL-RTE-014、`wish route` | 45° 斜线段长度上限，默认 50 mil（WishBoard 默认值，待校准）。从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免；非 45° 任意角度斜线一律不通过 |
 | `thermalVias` | WL-THM-001 | 位号 → 芯片手册推荐的外露焊盘导热过孔数；省略时按 ≥ 2 |
 | `testPoints[]` | WL-DFM-005 | 兼作测试点的焊盘：`{net, pad}` |
 | `silk[]` | WL-SILK-001～004 | 丝印计划，供人工评审和以后重放 `add-pcb-text.js`；lint 目前不读取 |
