@@ -2,36 +2,36 @@
 <rect width="1010" height="634" fill="#ffffff"/>
 <rect x="30" y="30" width="950" height="550" fill="#e9f2e4" stroke="#333" stroke-width="1.5"/>
 <rect x="30.2" y="85.1" width="149.8" height="189.8" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="181.2" y="155.7" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="241.2" y="175.3" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="290.7" y="219.8" width="38.6" height="80.3" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="181.2" y="155.7" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="241.2" y="175.3" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="290.7" y="219.8" width="38.6" height="80.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <rect x="339.5" y="105.9" width="118.2" height="139.5" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="378" y="246.2" width="29" height="57.5" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="198.7" y="83" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="258.5" y="81.2" width="67.4" height="32.6" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="198.7" y="48" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="261.2" y="46.3" width="59.6" height="32.5" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="460.7" y="97.3" width="38.6" height="80.3" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="378" y="246.2" width="29" height="57.5" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="198.7" y="83" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="258.5" y="81.2" width="67.4" height="32.6" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="198.7" y="48" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="261.2" y="46.3" width="59.6" height="32.5" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="460.7" y="97.3" width="38.6" height="80.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <rect x="664.3" y="36.4" width="161.4" height="186" fill="none" stroke="#777" stroke-width="0.8"/>
 <rect x="553.2" y="283" width="70.5" height="70.2" fill="none" stroke="#777" stroke-width="0.8"/>
 <rect x="507.2" y="144.9" width="155.5" height="72.1" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="666.2" y="369.3" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="626" y="340.1" width="33" height="59.7" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="570.5" y="223.7" width="29" height="57.5" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="666.2" y="369.3" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="626" y="340.1" width="33" height="59.7" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="570.5" y="223.7" width="29" height="57.5" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <rect x="629.8" y="435.7" width="190.9" height="143.8" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="585.7" y="409.8" width="38.6" height="80.3" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="585.7" y="409.8" width="38.6" height="80.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <rect x="257.2" y="348.8" width="141.7" height="102.4" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="352.6" y="313.5" width="59.7" height="33" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="415.5" y="311.2" width="29" height="57.5" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="415.5" y="371.2" width="29" height="57.5" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="410.7" y="429.8" width="38.6" height="80.3" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="373.5" y="452.6" width="33" height="59.7" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="198.7" y="398" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="177.2" y="429.8" width="38.6" height="80.3" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="136.2" y="398" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="352.6" y="313.5" width="59.7" height="33" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="415.5" y="311.2" width="29" height="57.5" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="415.5" y="371.2" width="29" height="57.5" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="410.7" y="429.8" width="38.6" height="80.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="373.5" y="452.6" width="33" height="59.7" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="198.7" y="398" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="177.2" y="429.8" width="38.6" height="80.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="136.2" y="398" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <rect x="72.3" y="397.8" width="63.1" height="68.3" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="126.2" y="517.2" width="57.5" height="29" fill="none" stroke="#777" stroke-width="0.8"/>
-<rect x="82.6" y="466.2" width="42.6" height="85.3" fill="none" stroke="#777" stroke-width="0.8"/>
+<rect x="126.2" y="517.2" width="57.5" height="29" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
+<rect x="82.6" y="466.2" width="42.6" height="85.3" fill="#fffbe8" fill-opacity="0.72" stroke="#4a5568" stroke-width="1"/>
 <line x1="330" y1="392.5" x2="250" y2="392.5" stroke="#36c" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round"/>
 <line x1="580" y1="162.5" x2="615" y2="162.5" stroke="#36c" stroke-opacity="0.75" stroke-width="10" stroke-linecap="round"/>
 <line x1="635" y1="217.5" x2="635" y2="252.5" stroke="#36c" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round"/>
@@ -151,8 +151,8 @@
 <line x1="155" y1="235" x2="142.5" y2="235" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
 <line x1="155" y1="125" x2="142.5" y2="125" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
 <line x1="507.5" y1="180" x2="497.5" y2="180" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
-<line x1="507.5" y1="190" x2="500" y2="190" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
-<line x1="500" y1="190" x2="497.5" y2="192.5" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
+<line x1="535" y1="190" x2="545" y2="190" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
+<line x1="545" y1="190" x2="547.5" y2="192.5" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
 <line x1="90" y1="412.5" x2="100" y2="412.5" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
 <line x1="225" y1="162.5" x2="225" y2="152.5" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
 <line x1="292.5" y1="190" x2="302.5" y2="190" stroke="#d33" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round"/>
@@ -311,8 +311,8 @@
 <circle cx="142.5" cy="125" r="3" fill="#fff"/>
 <circle cx="497.5" cy="180" r="6" fill="#2a7"/>
 <circle cx="497.5" cy="180" r="3" fill="#fff"/>
-<circle cx="497.5" cy="192.5" r="6" fill="#2a7"/>
-<circle cx="497.5" cy="192.5" r="3" fill="#fff"/>
+<circle cx="547.5" cy="192.5" r="6" fill="#2a7"/>
+<circle cx="547.5" cy="192.5" r="3" fill="#fff"/>
 <circle cx="100" cy="412.5" r="6" fill="#2a7"/>
 <circle cx="100" cy="412.5" r="3" fill="#fff"/>
 <circle cx="225" cy="152.5" r="6" fill="#2a7"/>
@@ -339,36 +339,36 @@
 <circle cx="905" cy="205" r="3" fill="#fff"/>
 <circle cx="905" cy="105" r="6" fill="#2a7"/>
 <circle cx="905" cy="105" r="3" fill="#fff"/>
-<text x="105" y="186" font-size="18" text-anchor="middle" fill="#111">J1</text>
-<text x="210" y="176.2" font-size="18" text-anchor="middle" fill="#111">R1</text>
-<text x="270" y="195.8" font-size="18" text-anchor="middle" fill="#111">R2</text>
-<text x="310" y="266" font-size="18" text-anchor="middle" fill="#111">C1</text>
-<text x="398.6" y="181.7" font-size="18" text-anchor="middle" fill="#111">U1</text>
-<text x="392.5" y="281" font-size="18" text-anchor="middle" fill="#111">R3</text>
-<text x="227.5" y="103.5" font-size="18" text-anchor="middle" fill="#111">R4</text>
-<text x="292.3" y="103.5" font-size="18" text-anchor="middle" fill="#111">D1</text>
-<text x="227.5" y="68.5" font-size="18" text-anchor="middle" fill="#111">R5</text>
-<text x="291" y="68.6" font-size="18" text-anchor="middle" fill="#111">D2</text>
-<text x="480" y="143.4" font-size="18" text-anchor="middle" fill="#111">C2</text>
-<text x="745" y="135.4" font-size="18" text-anchor="middle" fill="#111">J2</text>
-<text x="588.5" y="324.1" font-size="18" text-anchor="middle" fill="#111">U2</text>
-<text x="585" y="187" font-size="18" text-anchor="middle" fill="#111">Q1</text>
-<text x="695" y="389.8" font-size="18" text-anchor="middle" fill="#111">R6</text>
-<text x="642.5" y="376" font-size="18" text-anchor="middle" fill="#111">C3</text>
-<text x="585" y="258.5" font-size="18" text-anchor="middle" fill="#111">R7</text>
-<text x="725.3" y="513.6" font-size="18" text-anchor="middle" fill="#111">SW1</text>
-<text x="605" y="456" font-size="18" text-anchor="middle" fill="#111">C4</text>
-<text x="328" y="406" font-size="18" text-anchor="middle" fill="#111">U3</text>
-<text x="382.5" y="336" font-size="18" text-anchor="middle" fill="#111">C5</text>
-<text x="430" y="346" font-size="18" text-anchor="middle" fill="#111">R8</text>
-<text x="430" y="406" font-size="18" text-anchor="middle" fill="#111">R9</text>
-<text x="430" y="476" font-size="18" text-anchor="middle" fill="#111">C6</text>
-<text x="390" y="488.5" font-size="18" text-anchor="middle" fill="#111">C7</text>
-<text x="227.5" y="418.5" font-size="18" text-anchor="middle" fill="#111">R10</text>
-<text x="196.5" y="476" font-size="18" text-anchor="middle" fill="#111">C8</text>
-<text x="165" y="418.5" font-size="18" text-anchor="middle" fill="#111">R11</text>
-<text x="103.8" y="437.9" font-size="18" text-anchor="middle" fill="#111">Q2</text>
-<text x="155" y="537.7" font-size="18" text-anchor="middle" fill="#111">R12</text>
-<text x="103.9" y="514.8" font-size="18" text-anchor="middle" fill="#111">D3</text>
+<text x="105" y="186" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">J1</text>
+<text x="210" y="176.2" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R1</text>
+<text x="270" y="195.8" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R2</text>
+<text x="310" y="266" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C1</text>
+<text x="398.6" y="181.7" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">U1</text>
+<text x="392.5" y="281" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R3</text>
+<text x="227.5" y="103.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R4</text>
+<text x="292.3" y="103.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">D1</text>
+<text x="227.5" y="68.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R5</text>
+<text x="291" y="68.6" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">D2</text>
+<text x="480" y="143.4" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C2</text>
+<text x="745" y="135.4" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">J2</text>
+<text x="588.5" y="324.1" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">U2</text>
+<text x="585" y="187" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">Q1</text>
+<text x="695" y="389.8" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R6</text>
+<text x="642.5" y="376" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C3</text>
+<text x="585" y="258.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R7</text>
+<text x="725.3" y="513.6" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">SW1</text>
+<text x="605" y="456" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C4</text>
+<text x="328" y="406" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">U3</text>
+<text x="382.5" y="336" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C5</text>
+<text x="430" y="346" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R8</text>
+<text x="430" y="406" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R9</text>
+<text x="430" y="476" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C6</text>
+<text x="390" y="488.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C7</text>
+<text x="227.5" y="418.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R10</text>
+<text x="196.5" y="476" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">C8</text>
+<text x="165" y="418.5" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R11</text>
+<text x="103.8" y="437.9" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">Q2</text>
+<text x="155" y="537.7" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">R12</text>
+<text x="103.9" y="514.8" font-size="18" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">D3</text>
 <text x="6" y="626" font-size="11" fill="#333">基准 B3：wish route 布线结果　1900 × 1100 mil　红：顶层走线　蓝：底层走线　绿点：GND 过孔　紫点：其他过孔　虚线：禁布</text>
 </svg>

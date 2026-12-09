@@ -95,14 +95,19 @@ test('L3：routes.json 里模型写的走线原样保留（没有 auto），其�
   assert.deepEqual(r3.issues.map((i) => i.code), ['RTE-F01']);
 });
 
-const RIB = [850, 830, 905, 1575];
+// 加强筋（竖筋夹在 led 与 osc 之间、横筋挡在上下两排之间，左侧留出绕行通道）；
+// 整理后的 tp4056-charger 走线更紧凑，顶边留出了空间，因此用 T 形两段加强筋保证块间网络都限顶层时 TMR_OUT 真正卡死、仅 TMR_OUT 限顶层时必须绕远 > 3 倍
+const RIBS = [
+  { rect: [850, 830, 905, 1575], kind: 'mechanical', reason: '外壳加强筋' },
+  { rect: [60, 835, 1355, 985], kind: 'mechanical', reason: '外壳横向加强筋' }
+];
 
 test('布不通（第 7 步）：报 RTE-R01 和 2～4 个试过的选项，不动 design.json；照选项改 floorplan.json 后 check 回到第 5 步，重新走到第 7 步布通', async () => {
   const work = await copyOfL2();
   const fpFile = path.join(work, 'floorplan.json');
   const fp = readJson(fpFile);
-  // 加强筋从 chg 块上方一直到上板边，夹在 led 与 osc 两块之间；块间网络都只许走顶层，TMR_OUT 两端被筋和别的网络的走线隔开
-  fp.keepouts = [{ rect: RIB, kind: 'mechanical', reason: '外壳加强筋' }];
+  // 加强筋夹在 led 与 osc 及上下排之间；块间网络都只许走顶层，TMR_OUT 两端被筋和别的网络的走线隔开
+  fp.keepouts = RIBS;
   fp.routing = { layers: { TMR_OUT: [1], VBUS: [1], VSYS: [1], VBAT: [1] } };
   fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
   const c5 = await runCheck(work);
@@ -144,7 +149,7 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
   const work = await copyOfL2();
   const fpFile = path.join(work, 'floorplan.json');
   const fp = readJson(fpFile);
-  fp.keepouts = [{ rect: RIB, kind: 'mechanical', reason: '外壳加强筋' }];
+  fp.keepouts = RIBS;
   fp.routing = { layers: { TMR_OUT: [1] } };
   fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
   assert.equal((await runCheck(work)).step.id, 'floorplan');
@@ -176,8 +181,12 @@ for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
     assert.deepEqual(b.lint.mustFail, []);
     assert.deepEqual(b.lint.mustUnknown, []);
     assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.pass >= 33 && b.lint.of === 37, `含 WL-RTE-014 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.no14.pass >= 32 && b.lint.no14.of === 36, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
+    assert.ok(b.lint.pass >= 36 && b.lint.of === 38, `含 WL-RTE-014 与 WL-PART-005～007 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.no14.pass >= 35 && b.lint.no14.of === 37, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
+    assert.ok(b.lint.noNew.pass >= 33 && b.lint.noNew.of === 35, `不含 WL-PART-005～007 通过率 ${b.lint.noNew.pass}/${b.lint.noNew.of}`);
+    for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007']) {
+      assert.equal(b.lint.newRules[id], 'pass', `${name} ${id}`);
+    }
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);
     assert.equal(b.corners_90, 0);
     assert.equal(b.diagonals.non45, 0);
@@ -198,8 +207,8 @@ test('基准 B3：全部布通、drc-lite 0、没有 90° 拐角、无超 diagMa
   assert.equal(b.diagonals.non45, 0);
   assert.equal(b.diagonals.over_diagMax, b.diagonals.exceptions.length);
   assert.equal(b.diagonals.over_diagMax, 0);
-  assert.ok(b.lint.no14.pass >= 18, `不含 WL-RTE-014 应不低于改之前（18/32）：${b.lint.no14.pass}/${b.lint.no14.of}`);
-  assert.ok(b.lint.pass >= 19, `含 WL-RTE-014 应通过 WL-RTE-014（≥ 19/33）：${b.lint.pass}/${b.lint.of}`);
+  assert.ok(b.lint.no14.pass >= 19, `不含 WL-RTE-014 应不低于改之前（19/35）：${b.lint.no14.pass}/${b.lint.no14.of}`);
+  assert.ok(b.lint.pass >= 20, `含 WL-RTE-014 应通过 WL-RTE-014（≥ 20/36）：${b.lint.pass}/${b.lint.of}`);
   assert.ok(b.vias.stitch > 0, '声明了地铜，应补缝合过孔');
   assert.match(b.note, /导热过孔两边都保留（工具 4 个、基线 4 个）/);
   for (const id of ['WL-RTE-009', 'WL-THM-001']) assert.ok(!b.diff.some((d) => d.id === id && d.auto !== 'pass'), `${id}：${JSON.stringify(b.diff)}`);

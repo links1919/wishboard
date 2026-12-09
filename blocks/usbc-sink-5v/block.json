@@ -199,7 +199,27 @@
       "note": "插口方向按封装外框伸出焊盘的一侧（封装 −Y）判断，未在客户端 3D 视图核对，待任务 04 确认"
     },
     "silk": [
-      { "text": "USB-C 5V", "near": "J1", "kind": "interface" }
+      { "text": "USB-C 5V", "near": "J1", "kind": "interface" },
+      {
+        "kind": "designator",
+        "ref": "R1",
+        "near": "R1",
+        "text": "R1",
+        "side": "left",
+        "at": [319.5, 280],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R2",
+        "near": "R2",
+        "text": "R2",
+        "side": "left",
+        "at": [319.5, 200],
+        "angle": 0,
+        "layer": 3
+      }
     ],
     "notes": [
       "J1 插口朝 −X 贴左板边（块外框左边 = J1 外框）；CC1、CC2 的 5.1k 下拉 R1、R2 紧挨对应引脚（中心距 ≤ 150 mil，WL-PART-003）",

@@ -53,11 +53,15 @@ export function previewSvg({ design, geometry, scale = 0.5, title = '' }) {
   }
   const holes = (design.meta && design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || [];
   for (const hh of holes) out.push(`<circle cx="${X(hh.at[0])}" cy="${Y(hh.at[1])}" r="${L(hh.r)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
-  // 器件外框
+  // 器件外框（无源两脚件加浅底色，便于直观看出成排对齐）
+  const passiveKinds = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
   for (const p of ctx.partList) {
     if (!p.bbox) continue;
     const b = p.bbox;
-    out.push(`<rect x="${X(b.x1)}" y="${Y(b.y2)}" width="${L(b.x2 - b.x1)}" height="${L(b.y2 - b.y1)}" fill="none" stroke="#777" stroke-width="0.8"/>`);
+    const isPassive = passiveKinds.has(p.kind) && p.pads.length === 2;
+    const fill = isPassive ? ' fill="#fffbe8" fill-opacity="0.72"' : ' fill="none"';
+    const stroke = isPassive ? '#4a5568' : '#777';
+    out.push(`<rect x="${X(b.x1)}" y="${Y(b.y2)}" width="${L(b.x2 - b.x1)}" height="${L(b.y2 - b.y1)}"${fill} stroke="${stroke}" stroke-width="${isPassive ? '1' : '0.8'}"/>`);
   }
   // 底层走线在下，顶层在上
   for (const layer of [2, 1]) {
@@ -78,12 +82,12 @@ export function previewSvg({ design, geometry, scale = 0.5, title = '' }) {
     out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L(v.diameter / 2)}" fill="${ctx.isGround(v.net) ? '#2a7' : '#a5c'}"/>`);
     out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L(v.drill / 2)}" fill="#fff"/>`);
   }
-  // 位号
-  const fs0 = Math.max(7, L(36));
+  // 位号（带白描边，压在红蓝走线和焊盘上仍清晰可读）
+  const fs0 = Math.max(8, L(36));
   for (const p of ctx.partList) {
     if (!p.bbox) continue;
     const b = p.bbox;
-    out.push(`<text x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fs0 / 3}" font-size="${fs0}" text-anchor="middle" fill="#111">${esc(p.id)}</text>`);
+    out.push(`<text x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fs0 / 3}" font-size="${fs0}" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(p.id)}</text>`);
   }
   const legend = `${title ? `${esc(title)}　` : ''}${n1(W)} × ${n1(H)} mil　红：顶层走线　蓝：底层走线　绿点：GND 过孔　紫点：其他过孔　虚线：禁布`;
   out.push(`<text x="6" y="${h - 8}" font-size="11" fill="#333">${legend}</text>`);

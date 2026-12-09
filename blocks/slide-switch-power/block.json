@@ -83,29 +83,47 @@
     "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 4，平移 (-30, -30)"
   },
   "pcb": {
-    "place": { "SW1": [195, 200, 0], "C4": [255, 370, 0] },
+    "place": { "SW1": [195, 200, 0], "C4": [234.4, 370, 0] },
     "tracks": [
       {
         "net": "OUT",
         "layer": 1,
         "width": 20,
-        "points": [[200, 200], [200, 370]]
+        "points": [[200, 345], [200, 225]]
       },
       {
         "net": "OUT",
         "layer": 1,
         "width": 20,
-        "points": [[200, 370], [200, 460]]
+        "points": [[200, 460], [200, 445]]
       },
       {
         "net": "IN",
         "layer": 1,
         "width": 20,
-        "points": [[273.7, 200], [273.7, 280], [293.7, 300], [445, 300], [480, 335], [480, 460]]
+        "points": [[480, 460], [480, 445]]
+      },
+      {
+        "net": "OUT",
+        "layer": 1,
+        "width": 20,
+        "points": [[200, 345], [200, 445]]
+      },
+      {
+        "net": "IN",
+        "layer": 1,
+        "width": 20,
+        "points": [[480, 445], [480, 335], [445, 300], [315, 300], [280, 265], [280, 225]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[275, 345], [275, 325]]
       }
     ],
     "vias": [
-      { "net": "GND", "at": [294.4, 430], "diameter": 24, "drill": 12 }
+      { "net": "GND", "at": [275, 325], "diameter": 24, "drill": 12 }
     ],
     "bbox": [0, 0, 490, 470],
     "anchors": { "OUT": [200, 460], "IN": [480, 460] },
@@ -123,7 +141,17 @@
     ],
     "silk": [
       { "text": "ON/OFF", "near": "SW1", "kind": "operation", "note": "接通方向待确认" },
-      { "text": "POWER", "near": "SW1", "kind": "interface" }
+      { "text": "POWER", "near": "SW1", "kind": "interface" },
+      {
+        "kind": "designator",
+        "ref": "C4",
+        "near": "C4",
+        "text": "C4",
+        "side": "top",
+        "at": [234.4, 426.6],
+        "angle": 0,
+        "layer": 3
+      }
     ],
     "testPoints": [
       { "net": "IN", "pad": "SW1.3", "note": "通孔焊盘" },

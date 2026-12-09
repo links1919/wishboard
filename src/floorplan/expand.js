@@ -98,7 +98,17 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
       if (pcb.edge.note) c.note = pcb.edge.note;
       connectors.push(c);
     }
-    for (const s of pcb.silk || []) silk.push({ ...s, ...(s.near ? { near: x.mapRef(s.near) } : {}) });
+    for (const s of pcb.silk || []) {
+      const m = { ...s };
+      if (m.near) m.near = x.mapRef(m.near);
+      if (m.ref) m.ref = x.mapRef(m.ref);
+      if (m.pad && m.pad.includes('.')) { const [pr, pn] = m.pad.split('.'); m.pad = `${x.mapRef(pr)}.${pn}`; }
+      if (m.kind === 'designator' && m.ref) m.text = m.ref;
+      if (Array.isArray(m.at) && m.at.length === 2) m.at = T.pt(m.at);
+      if (m.side && sideDir(m.side)) m.side = G.NORMAL_EDGE[T.dir(sideDir(m.side))];
+      if (typeof m.angle === 'number') m.angle = T.angle(m.angle) % 180;
+      silk.push(m);
+    }
     for (const t of pcb.testPoints || []) testPoints.push({ net: x.mapNet(t.net), pad: `${x.mapRef(t.pad.split('.')[0])}.${t.pad.split('.')[1]}`, ...(t.note ? { note: t.note } : {}) });
     for (const r of pcb.throughHole || []) throughHole.push(r.includes('.') ? `${x.mapRef(r.split('.')[0])}.${r.split('.')[1]}` : x.mapRef(r));
     placed.push({ id: x.id, title: x.title, bbox: T.rect(pcb.bbox) });

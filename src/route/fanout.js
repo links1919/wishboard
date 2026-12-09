@@ -67,9 +67,12 @@ function placeFor(S, pad, net, w) {
   const padObs = S.fixedObs.find((o) => o.kind === 'pad' && o.ref === pad.ref && o.num === pad.num);
   if (!padObs) return null;
   const arms = S.arms(S.netCopper(net));
+  const sameVias = [...(S.design.pcb.vias || []).filter((v) => v.net === net), ...((S.auto.get(net) && S.auto.get(net).vias) || [])];
+  const minViaPitch = S.via.D + (Number(S.rules.clearance) || 10);
   let tries = 0;
   for (const s of spots) {
     if (tries >= 40) break;
+    if (sameVias.some((v) => G.dist(v.at, s.p) < minViaPitch - 1e-6)) continue;
     if (S.checkVia(net, s.p).length) continue;
     tries += 1;
     const tab = S.width(w).live;

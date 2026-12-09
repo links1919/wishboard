@@ -28,6 +28,7 @@ import { buildContext } from '../src/lint/context.js';
 import { inspectDiagonals } from '../src/lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
+import { tidyDesign, NEW_RULE_IDS } from '../src/tidy/index.js';
 import { previewSvg } from './preview-svg.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -69,12 +70,14 @@ export function sharpCount(tracks, pads = []) {
 function lintOf(design, geometry) {
   const rulesDoc = loadRules(DEFAULT_RULES);
   const rulesNo14 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-014') };
+  const rulesNoNew = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => !NEW_RULE_IDS.has(r.id)) };
   const rep = runLint({ design, geometry, rulesDoc });
   const repNo14 = runLint({ design, geometry, rulesDoc: rulesNo14 });
+  const repNoNew = runLint({ design, geometry, rulesDoc: rulesNoNew });
   const s = rep.summary;
   const cat = new Map(rulesDoc.rules.map((r) => [r.id, r]));
   return {
-    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, counts: s.counts,
+    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, passRateNoNew: repNoNew.summary.passRate, counts: s.counts,
     mustFail: rep.results.filter((r) => r.severity === 'must' && r.status === 'fail').map((r) => r.id),
     mustUnknown: rep.results.filter((r) => r.severity === 'must' && r.status === 'unknown').map((r) => r.id),
     status: Object.fromEntries(rep.results.map((r) => [r.id, r.status])),
@@ -132,6 +135,8 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     lint: {
       pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio,
       no14: { pass: lint.passRateNo14.pass, of: lint.passRateNo14.of, ratio: lint.passRateNo14.ratio },
+      noNew: { pass: lint.passRateNoNew.pass, of: lint.passRateNoNew.of, ratio: lint.passRateNoNew.ratio },
+      newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lint.status[id]])),
       mustFail: lint.mustFail, mustUnknown: lint.mustUnknown
     },
     elapsed_ms: elapsed,
@@ -146,6 +151,8 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
       lint: {
         pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio,
         no14: { pass: lintCmp.passRateNo14.pass, of: lintCmp.passRateNo14.of, ratio: lintCmp.passRateNo14.ratio },
+        noNew: { pass: lintCmp.passRateNoNew.pass, of: lintCmp.passRateNoNew.of, ratio: lintCmp.passRateNoNew.ratio },
+        newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lintCmp.status[id]])),
         mustFail: lintCmp.mustFail, mustUnknown: lintCmp.mustUnknown
       }
     },
@@ -245,17 +252,47 @@ export function benchB3() {
   }
 }
 
+/** T1：基线临时副本 → 补铺铜与线宽声明（同 B3）→ wish tidy 整理摆放 → 删全部走线后 wish route 从头重布。 */
+export function benchT1() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-bench-t1-'));
+  try {
+    for (const f of ['design.json', 'geometry-v2.json']) fs.copyFileSync(path.join(BASELINE, f), path.join(tmp, f));
+    const base = readJson(path.join(tmp, 'design.json'));
+    const geometry = readJson(path.join(tmp, 'geometry-v2.json'));
+    const cmp = prepB3(base);
+    const mine = prepB3(base);
+    const tTidy0 = Date.now();
+    const tidied = tidyDesign(mine.design, geometry, {});
+    const tidyMs = Date.now() - tTidy0;
+    const r = routeDesign(tidied.design, geometry, { stripTracks: true, stitch: true, context: 'standalone' });
+    const cmpThermal = inPadVias(cmp.design.pcb.vias, buildContext({ design: cmp.design, geometry }).pads).length;
+    const kept = inPadVias(r.design.pcb.vias, buildContext({ design: r.design, geometry }).pads).length;
+    const out = summary('T1', {
+      design: r.design, geometry, report: r.report, autoTracks: r.autoTracks, autoVias: r.autoVias,
+      cmp: { design: cmp.design, geometry }, cmpTracks: cmp.design.pcb.tracks, cmpVias: (cmp.design.pcb.vias || []).length - cmpThermal,
+      samePlacement: false,
+      elapsed: r.report.elapsed_ms,
+      note: `wish tidy ${(tidyMs / 1000).toFixed(2)} s（整理组 ${tidied.report.summary.groupsTotal}：采纳 ${tidied.report.summary.accepted}、未变 ${tidied.report.summary.unchanged}、放弃 ${tidied.report.summary.rejected}）+ wish route ${r.report.elapsed_ms} ms；焊盘里导热过孔保留（工具 ${kept} 个、基线 ${cmpThermal} 个），不计入过孔数`
+    });
+    out.tidy_ms = tidyMs;
+    out.tidyReport = tidied.report;
+    return out;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 const pct = (x) => (x === null ? '—' : `${(x * 100).toFixed(1)} %`);
 
 export function formatBench(list) {
   const L = [];
-  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-RTE-014） | must 不通过 / 无法判断 | 拆线重布 | 布线耗时 |');
+  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-PART-005～007） | must 不通过 / 无法判断 | 拆线重布 | 布线耗时 |');
   L.push('|---|---|---|---|---|---|---|---|---|---|---|');
   for (const b of list) {
     const d = b.diagonals;
     const dc = b.cmp.diagonals;
-    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.no14.pass}/${b.lint.no14.of}（${pct(b.lint.no14.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
-    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.no14.pass}/${b.cmp.lint.no14.of}（${pct(b.cmp.lint.no14.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
+    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.noNew.pass}/${b.lint.noNew.of}（${pct(b.lint.noNew.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
+    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.noNew.pass}/${b.cmp.lint.noNew.of}（${pct(b.cmp.lint.noNew.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
   }
   const foot = list.filter((b) => b.cmp.length_all_mil !== b.cmp.length_mil);
   if (foot.length) L.push('', `¹ 对比一栏的全部线长（含地网络的走线）：${foot.map((b) => `${b.name} ${b.cmp.length_all_mil} mil`).join('；')}。`);
@@ -278,19 +315,31 @@ export function formatBench(list) {
 }
 
 async function main(argv) {
-  const which = (argv.find((a) => !a.startsWith('--')) || 'B1,B2,B3').split(',').map((s) => s.trim().toUpperCase());
+  const which = (argv.find((a) => !a.startsWith('--')) || 'B1,B2,B3,T1').split(',').map((s) => s.trim().toUpperCase());
   const list = [];
+  const imgs = [];
   for (const id of which) {
     const t0 = Date.now();
-    const b = id === 'B1' ? await benchB1() : id === 'B2' ? benchB2() : id === 'B3' ? benchB3() : null;
-    if (!b) throw new Error(`没有基准 ${id}（可选 B1、B2、B3）`);
+    const b = id === 'B1' ? await benchB1() : id === 'B2' ? benchB2() : id === 'B3' ? benchB3() : id === 'T1' ? benchT1() : null;
+    if (!b) throw new Error(`没有基准 ${id}（可选 B1、B2、B3、T1）`);
     b.wall_ms = Date.now() - t0;
     list.push(b);
     if (!argv.includes('--no-img')) {
       const dir = path.join(ROOT, 'docs', 'img');
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `route-${id.toLowerCase()}.svg`), previewSvg({ design: b.design, geometry: b.geometry, scale: 0.5, title: `基准 ${id}：wish route 布线结果` }), 'utf8');
-      if (id === 'B3') fs.writeFileSync(path.join(dir, 'route-b3-baseline.svg'), previewSvg({ design: b.cmpDesign, geometry: b.geometry, scale: 0.5, title: '基准 B3 对比：基线的走线（官方工具 + 模型手工）' }), 'utf8');
+      if (id === 'T1') {
+        fs.writeFileSync(path.join(dir, 'tidy-t1-routed.svg'), previewSvg({ design: b.design, geometry: b.geometry, scale: 0.55, title: 'T1：wish tidy 整理摆放 + wish route 从头重布' }), 'utf8');
+        fs.writeFileSync(path.join(dir, 'tidy-t1-baseline.svg'), previewSvg({ design: b.cmpDesign, geometry: b.geometry, scale: 0.55, title: '基线原样（官方工具 + 模型手工）' }), 'utf8');
+        imgs.push('docs/img/tidy-t1-baseline.svg', 'docs/img/tidy-t1-routed.svg');
+      } else {
+        fs.writeFileSync(path.join(dir, `route-${id.toLowerCase()}.svg`), previewSvg({ design: b.design, geometry: b.geometry, scale: 0.5, title: `基准 ${id}：wish route 布线结果` }), 'utf8');
+        imgs.push(`docs/img/route-${id.toLowerCase()}.svg`);
+        if (id === 'B3') {
+          fs.writeFileSync(path.join(dir, 'route-b3-baseline.svg'), previewSvg({ design: b.cmpDesign, geometry: b.geometry, scale: 0.5, title: '基准 B3 对比：基线的走线（官方工具 + 模型手工）' }), 'utf8');
+          fs.writeFileSync(path.join(dir, 'tidy-t1-b3.svg'), previewSvg({ design: b.design, geometry: b.geometry, scale: 0.55, title: 'B3：基线原摆放 + wish route 只重布线' }), 'utf8');
+          imgs.push('docs/img/route-b3-baseline.svg', 'docs/img/tidy-t1-b3.svg');
+        }
+      }
     }
   }
   if (argv.includes('--json')) {
@@ -298,7 +347,7 @@ async function main(argv) {
   } else {
     process.stdout.write(`${formatBench(list)}\n`);
     for (const b of list) process.stdout.write(`${b.name} 总耗时（含准备、lint、对比）${(b.wall_ms / 1000).toFixed(1)} s\n`);
-    if (!argv.includes('--no-img')) process.stdout.write(`预览图：${which.map((id) => `docs/img/route-${id.toLowerCase()}.svg`).join('、')}${which.includes('B3') ? '、docs/img/route-b3-baseline.svg' : ''}\n`);
+    if (!argv.includes('--no-img')) process.stdout.write(`预览图：${imgs.join('、')}\n`);
   }
 }
 

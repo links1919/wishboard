@@ -155,65 +155,139 @@
   },
   "pcb": {
     "place": {
+      "R10": [205, 225, 0],
+      "C8": [205, 45, 0],
+      "R11": [205, 135, 0],
       "Q2": [355, 180, 270],
-      "R11": [215, 135, 0],
-      "R10": [85, 135, 0],
-      "C8": [190, 40, 0],
-      "D3": [415, 305, 0],
-      "R12": [430, 395, 0]
+      "R12": [370, 395, 0],
+      "D3": [370, 300, 0]
     },
     "tracks": [
       {
-        "net": "IN",
-        "layer": 1,
-        "width": 10,
-        "points": [[55.3, 135], [5, 135]]
-      },
-      {
-        "net": "BREATH",
-        "layer": 1,
-        "width": 10,
-        "points": [[114.7, 135], [185.3, 135]]
-      },
-      {
-        "net": "BREATH",
-        "layer": 1,
-        "width": 10,
-        "points": [[150, 135], [150, 40]]
-      },
-      {
         "net": "B",
         "layer": 1,
-        "width": 10,
-        "points": [[244.7, 135], [317.6, 135]]
+        "width": 8,
+        "points": [[310, 135], [250, 135]]
       },
       {
         "net": "K",
         "layer": 1,
-        "width": 10,
-        "points": [[360, 223.4], [360, 305]]
+        "width": 8,
+        "points": [[345, 280], [350, 275], [350, 240]]
       },
       {
         "net": "A",
         "layer": 1,
+        "width": 8,
+        "points": [[405, 320], [405, 380]]
+      },
+      {
+        "net": "BREATH",
+        "layer": 1,
+        "width": 8,
+        "points": [[170, 70], [170, 120]]
+      },
+      {
+        "net": "BREATH",
+        "layer": 1,
+        "width": 8,
+        "points": [[170, 120], [185, 135], [185, 175], [220, 210]]
+      },
+      {
+        "net": "IN",
+        "layer": 1,
         "width": 10,
-        "points": [[458.3, 305], [458.3, 395]]
+        "points": [[5, 135], [15, 135]]
       },
       {
         "net": "VCC",
         "layer": 1,
         "width": 20,
-        "points": [[400.3, 395], [155, 395]]
+        "points": [[155, 395], [170, 395]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[170, 395], [325, 395]]
+      },
+      {
+        "net": "IN",
+        "layer": 1,
+        "width": 8,
+        "points": [[15, 135], [20, 140], [20, 175], [55, 210], [160, 210]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[245, 70], [245, 90]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[385, 135], [360, 135]]
       }
     ],
     "vias": [
-      { "net": "GND", "at": [392.4, 80], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [285, 40], "diameter": 24, "drill": 12 }
+      { "net": "GND", "at": [245, 90], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [360, 135], "diameter": 24, "drill": 12 }
     ],
     "bbox": [0, 0, 500, 425],
     "anchors": { "IN": [5, 135], "VCC": [155, 395] },
     "silk": [
-      { "text": "LED", "near": "D3", "kind": "indicator" }
+      { "text": "LED", "near": "D3", "kind": "indicator" },
+      {
+        "kind": "designator",
+        "ref": "C8",
+        "near": "C8",
+        "text": "C8",
+        "side": "left",
+        "at": [106.7, 45],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R10",
+        "near": "R10",
+        "text": "R10",
+        "side": "left",
+        "at": [106.7, 225],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R11",
+        "near": "R11",
+        "text": "R11",
+        "side": "left",
+        "at": [106.7, 135],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "D3",
+        "near": "D3",
+        "text": "D3",
+        "side": "right",
+        "at": [471, 300],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R12",
+        "near": "R12",
+        "text": "R12",
+        "side": "right",
+        "at": [471, 395],
+        "angle": 0,
+        "layer": 3
+      }
     ],
     "testPoints": [
       { "net": "VCC", "pad": "R12.1" },

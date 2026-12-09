@@ -38,11 +38,14 @@ test('must 级规则：没有不通过，也没有无法判断', () => {
   assert.deepEqual(bad.map((x) => `${x.id} ${x.status}`), []);
 });
 
-test('lint 通过率 ≥ 80 %（基线 12/35）；should 级仅 WL-PART-002、WL-PWR-003 与待整理的 WL-PART-005、007 不通过（WL-RTE-014 通过）', () => {
+test('lint 通过率 ≥ 80 %（基线 12/35）；只剩两条 should 级不通过：WL-PART-002、WL-PWR-003（WL-RTE-014、WL-PART-005～007 均通过）', () => {
   const pr = summary.passRate;
   assert.ok(pr.ratio >= 0.8, `${pr.pass}/${pr.of}`);
-  assert.deepEqual([pr.pass, pr.of], [33, 37]);
-  assert.deepEqual(r.lint.results.filter((x) => x.status === 'fail').map((x) => x.id).sort(), ['WL-PART-002', 'WL-PART-005', 'WL-PART-007', 'WL-PWR-003']);
+  assert.deepEqual([pr.pass, pr.of], [36, 38]);
+  assert.deepEqual(r.lint.results.filter((x) => x.status === 'fail').map((x) => x.id).sort(), ['WL-PART-002', 'WL-PWR-003']);
+  for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007']) {
+    assert.equal(r.lint.results.find((x) => x.id === id).status, 'pass', id);
+  }
   assert.equal(summary.counts.unknown, 0);
   const diag = inspectDiagonals(r.expanded.design.pcb.tracks, [], { diagMax: 50, hasGeometry: false });
   assert.equal(diag.non45.length, 0);

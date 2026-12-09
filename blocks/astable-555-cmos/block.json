@@ -214,93 +214,135 @@
   "pcb": {
     "place": {
       "U3": [115, 180, 0],
-      "R8": [60, 370, 0],
-      "R9": [120, 465, 0],
-      "C6": [225, 380, 0],
-      "C7": [300, 270, 0],
-      "C5": [300, 90, 0]
+      "C5": [300, 77.6, 0],
+      "R8": [60, 380, 0],
+      "R9": [120, 470, 0],
+      "C6": [220, 380, 0],
+      "C7": [300, 282.4, 0]
     },
     "tracks": [
       {
         "net": "VCC",
         "layer": 1,
         "width": 20,
-        "points": [[190, 77.6], [190, 160], [170, 180], [60, 180], [40, 200], [40, 282.4]]
+        "points": [[260, 80], [200, 80]]
       },
       {
         "net": "VCC",
         "layer": 1,
         "width": 20,
-        "points": [[40, 282.4], [40, 370]]
+        "points": [[200, 80], [200, 105], [165, 140], [85, 140], [50, 175], [50, 250]]
       },
       {
         "net": "VCC",
         "layer": 1,
         "width": 20,
-        "points": [[190, 90], [272.4, 90]]
-      },
-      {
-        "net": "VCC",
-        "layer": 1,
-        "width": 20,
-        "points": [[40, 370], [40, 510]]
-      },
-      {
-        "net": "DIS",
-        "layer": 1,
-        "width": 10,
-        "points": [[90, 282.4], [90, 465]]
-      },
-      {
-        "net": "THR",
-        "layer": 1,
-        "width": 10,
-        "points": [[140, 282.4], [140, 465]]
-      },
-      {
-        "net": "THR",
-        "layer": 1,
-        "width": 10,
-        "points": [[140, 380], [185.6, 380]]
-      },
-      {
-        "net": "THR",
-        "layer": 1,
-        "width": 10,
-        "points": [[140, 282.4], [140, 225]]
-      },
-      {
-        "net": "THR",
-        "layer": 1,
-        "width": 10,
-        "points": [[90, 77.6], [90, 135]]
-      },
-      {
-        "net": "THR",
-        "layer": 2,
-        "width": 10,
-        "points": [[90, 135], [90, 165], [105, 180], [125, 180], [140, 195], [140, 225]]
+        "points": [[50, 250], [45, 255], [45, 365]]
       },
       {
         "net": "CV",
         "layer": 1,
-        "width": 10,
-        "points": [[190, 270], [272.4, 270]]
+        "width": 8,
+        "points": [[260, 280], [200, 280]]
+      },
+      {
+        "net": "DIS",
+        "layer": 1,
+        "width": 8,
+        "points": [[90, 365], [90, 315]]
+      },
+      {
+        "net": "DIS",
+        "layer": 1,
+        "width": 8,
+        "points": [[90, 365], [90, 455]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 8,
+        "points": [[160, 405], [160, 455]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 8,
+        "points": [[160, 405], [150, 395], [150, 315]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 8,
+        "points": [[150, 315], [117.5, 282.5], [117.5, 222.5], [85, 190]]
+      },
+      {
+        "net": "THR",
+        "layer": 2,
+        "width": 8,
+        "points": [[85, 190], [70, 190], [35, 155], [35, 140]]
+      },
+      {
+        "net": "THR",
+        "layer": 1,
+        "width": 8,
+        "points": [[35, 140], [50, 140], [80, 110]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[40, 510], [40, 495]]
       },
       {
         "net": "OUT",
         "layer": 1,
         "width": 10,
-        "points": [[140, 77.6], [140, 40], [160, 20], [365, 20]]
+        "points": [[365, 20], [350, 20]]
+      },
+      {
+        "net": "VCC",
+        "layer": 1,
+        "width": 20,
+        "points": [[45, 365], [40, 370], [40, 495]]
+      },
+      {
+        "net": "OUT",
+        "layer": 1,
+        "width": 8,
+        "points": [[350, 20], [175, 20], [150, 45]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[330, 90], [330, 115]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[260, 355], [260, 335]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[330, 270], [330, 245]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[30, 80], [10, 80]]
       }
     ],
     "vias": [
-      { "net": "THR", "at": [90, 135], "diameter": 24, "drill": 12 },
-      { "net": "THR", "at": [140, 225], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [40, 15], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [315, 380], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [327.6, 320], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [365, 90], "diameter": 24, "drill": 12 }
+      { "net": "THR", "at": [85, 190], "diameter": 24, "drill": 12 },
+      { "net": "THR", "at": [35, 140], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [330, 115], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [260, 335], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [330, 245], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [10, 80], "diameter": 24, "drill": 12 }
     ],
     "bbox": [0, 0, 380, 520],
     "anchors": { "VCC": [40, 510], "OUT": [365, 20] },
@@ -316,6 +358,58 @@
       "R8、R9 叠在芯片上方，DIS、THR 两条定时网络都从对应引脚直上，总长在 500 mil 内（WL-SIG-001）",
       "C5（100 nF）离 U3.4 约 83 mil（WL-PWR-001），C7 紧挨 CV 脚；块内无源件全部 0°",
       "VCC 从 R8 的 1 脚直上到块上沿的锚点，OUT 从 3 脚向下再折向右侧锚点（从 C5 地过孔下方经过），方便与右侧的 LED 块相接"
+    ],
+    "silk": [
+      {
+        "kind": "designator",
+        "ref": "C6",
+        "near": "C6",
+        "text": "C6",
+        "side": "top",
+        "at": [220, 428.6],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R8",
+        "near": "R8",
+        "text": "R8",
+        "side": "top",
+        "at": [60, 419],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R9",
+        "near": "R9",
+        "text": "R9",
+        "side": "top",
+        "at": [120, 509],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "C5",
+        "near": "C5",
+        "text": "C5",
+        "side": "top",
+        "at": [300, 128.6],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "C7",
+        "near": "C7",
+        "text": "C7",
+        "side": "top",
+        "at": [300, 333.4],
+        "angle": 0,
+        "layer": 3
+      }
     ]
   },
   "geometry": {

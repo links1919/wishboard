@@ -233,106 +233,128 @@
   "pcb": {
     "place": {
       "U1": [270, 300, 0],
-      "R3": [265, 95, 0],
-      "C1": [420, 100, 0],
+      "R3": [274.7, 100, 0],
+      "C1": [434.7, 100, 0],
       "C2": [500, 415, 0],
+      "R4": [275, 595, 0],
       "D1": [275, 510, 0],
-      "R4": [275, 590, 0],
-      "D2": [415, 510, 0],
-      "R5": [415, 590, 0]
+      "R5": [425, 595, 0],
+      "D2": [425, 510, 0]
     },
     "tracks": [
       {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[380, 100], [380, 30], [360, 10], [90, 10], [70, 30]]
-      },
-      {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[70, 30], [70, 395], [90, 415], [195, 415]]
-      },
-      {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[380, 100], [380, 135], [350, 165]]
-      },
-      {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[70, 260], [10, 260]]
-      },
-      {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[70, 395], [70, 570], [90, 590], [245, 590]]
-      },
-      {
-        "net": "VIN",
-        "layer": 1,
-        "width": 20,
-        "points": [[245, 590], [245, 635], [265, 655], [365, 655], [385, 635], [385, 590]]
-      },
-      {
-        "net": "BAT",
-        "layer": 1,
-        "width": 20,
-        "points": [[345, 415], [460, 415]]
-      },
-      {
-        "net": "BAT",
-        "layer": 1,
-        "width": 20,
-        "points": [[420, 415], [420, 370], [440, 350], [620, 350]]
-      },
-      {
-        "net": "PROG",
-        "layer": 1,
-        "width": 10,
-        "points": [[245, 185], [245, 95]]
-      },
-      {
-        "net": "CHRG",
-        "layer": 1,
-        "width": 10,
-        "points": [[245, 415], [245, 510]]
-      },
-      {
-        "net": "STDBY",
-        "layer": 1,
-        "width": 10,
-        "points": [[295, 415], [295, 445], [315, 465], [365, 465], [385, 485], [385, 510]]
-      },
-      {
         "net": "D1_A",
         "layer": 1,
-        "width": 10,
-        "points": [[304.5, 510], [304.5, 590]]
+        "width": 8,
+        "points": [[305, 525], [305, 580]]
       },
       {
         "net": "D2_A",
         "layer": 1,
-        "width": 10,
-        "points": [[444.5, 510], [444.5, 590]]
+        "width": 8,
+        "points": [[455, 525], [455, 580]]
+      },
+      {
+        "net": "PROG",
+        "layer": 1,
+        "width": 8,
+        "points": [[245, 115], [245, 165]]
+      },
+      {
+        "net": "CHRG",
+        "layer": 1,
+        "width": 8,
+        "points": [[245, 495], [245, 435]]
+      },
+      {
+        "net": "STDBY",
+        "layer": 1,
+        "width": 8,
+        "points": [[385, 495], [350, 460], [330, 460], [305, 435]]
+      },
+      {
+        "net": "BAT",
+        "layer": 1,
+        "width": 20,
+        "points": [[435, 415], [355, 415]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[370, 125], [370, 150], [355, 165]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[360, 160], [360, 355], [345, 370], [225, 370], [205, 390], [205, 395]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[205, 395], [205, 555], [230, 580]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[230, 580], [230, 600], [265, 635], [355, 635], [380, 610]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[10, 260], [20, 260]]
+      },
+      {
+        "net": "BAT",
+        "layer": 1,
+        "width": 20,
+        "points": [[620, 350], [605, 350]]
+      },
+      {
+        "net": "BAT",
+        "layer": 1,
+        "width": 20,
+        "points": [[435, 415], [435, 385], [470, 350], [605, 350]]
+      },
+      {
+        "net": "VIN",
+        "layer": 1,
+        "width": 20,
+        "points": [[205, 390], [60, 390], [25, 355], [25, 265], [20, 260]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[475, 75], [475, 55]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[540, 440], [540, 460]]
+      },
+      {
+        "net": "GND",
+        "layer": 1,
+        "width": 12,
+        "points": [[315, 100], [340, 100]]
       }
     ],
     "vias": [
-      { "net": "GND", "at": [195, 135], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [295, 135], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [295, 50], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [460, 50], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [540, 470], "diameter": 24, "drill": 12 },
       { "net": "GND", "at": [230, 275], "diameter": 24, "drill": 12 },
       { "net": "GND", "at": [270, 275], "diameter": 24, "drill": 12 },
       { "net": "GND", "at": [310, 275], "diameter": 24, "drill": 12 },
       { "net": "GND", "at": [230, 325], "diameter": 24, "drill": 12 },
       { "net": "GND", "at": [270, 325], "diameter": 24, "drill": 12 },
-      { "net": "GND", "at": [310, 325], "diameter": 24, "drill": 12 }
+      { "net": "GND", "at": [310, 325], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [475, 55], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [540, 460], "diameter": 24, "drill": 12 },
+      { "net": "GND", "at": [340, 100], "diameter": 24, "drill": 12 }
     ],
     "bbox": [0, 0, 630, 665],
     "anchors": { "VIN": [10, 260], "BAT": [620, 350] },
@@ -342,7 +364,77 @@
     ],
     "silk": [
       { "text": "CHG", "near": "D1", "kind": "indicator" },
-      { "text": "FULL", "near": "D2", "kind": "indicator" }
+      { "text": "FULL", "near": "D2", "kind": "indicator" },
+      {
+        "kind": "designator",
+        "ref": "D1",
+        "near": "D1",
+        "text": "D1",
+        "side": "top",
+        "at": [275, 552.6],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "D2",
+        "near": "D2",
+        "text": "D2",
+        "side": "top",
+        "at": [425, 552.7],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R4",
+        "near": "R4",
+        "text": "R4",
+        "side": "top",
+        "at": [275, 634],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R5",
+        "near": "R5",
+        "text": "R5",
+        "side": "top",
+        "at": [425, 634],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "C1",
+        "near": "C1",
+        "text": "C1",
+        "side": "bottom",
+        "at": [434.7, 43.4],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "R3",
+        "near": "R3",
+        "text": "R3",
+        "side": "bottom",
+        "at": [274.7, 43.4],
+        "angle": 0,
+        "layer": 3
+      },
+      {
+        "kind": "designator",
+        "ref": "C2",
+        "near": "C2",
+        "text": "C2",
+        "side": "top",
+        "at": [500, 471.6],
+        "angle": 0,
+        "layer": 3
+      }
     ],
     "testPoints": [
       { "net": "VIN", "pad": "C1.1" },
