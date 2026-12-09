@@ -137,6 +137,93 @@ test('WL-THM-001 不通过：外露焊盘内没有过孔', () => {
   expectStatus(makeBoard({ parts: [epIc] }), 'WL-THM-001', 'fail');
 });
 
+// ---------------------------------------------------------------- WL-PART-005
+// helpers 的 R0603 外框为 100 × 50 mil，中心即原点
+test('WL-PART-005 通过：同块内两颗相邻无源件严格对齐（Y 偏差 0）', () => {
+  const b = makeBoard({
+    parts: [R('R1', 400, 500), R('R2', 550, 500)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2'] }]
+  });
+  expectStatus(b, 'WL-PART-005', 'pass');
+});
+test('WL-PART-005 不通过：同块内相邻两颗无源件“差一点对齐”（Y 偏差 8 mil）', () => {
+  const b = makeBoard({
+    parts: [R('R1', 400, 500), R('R2', 550, 508)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2'] }]
+  });
+  const r = expectStatus(b, 'WL-PART-005', 'fail');
+  assert.match(r.evidence.join('\n'), /R1–R2/);
+  assert.match(r.evidence.join('\n'), /8\.0 mil/);
+});
+test('WL-PART-005 覆盖阈值：meta.layout.passiveAlign.nearAlignMax_mil = 5 时 8 mil 不再判差一点对齐', () => {
+  const b = makeBoard({
+    parts: [R('R1', 400, 500), R('R2', 550, 508)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2'] }],
+    meta: { layout: { passiveAlign: { nearAlignMax_mil: 5 } } }
+  });
+  const r = expectStatus(b, 'WL-PART-005', 'pass');
+  assert.match(r.evidence.join('\n'), /meta\.layout\.passiveAlign\.nearAlignMax_mil/);
+});
+
+// ---------------------------------------------------------------- WL-PART-006
+test('WL-PART-006 通过：同一列 3 颗无源件等间距（80 / 80 mil）且本体间隙 30 mil ≥ 20 mil', () => {
+  const b = makeBoard({
+    parts: [R('R1', 500, 400), R('R2', 500, 480), R('R3', 500, 560)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3'] }]
+  });
+  expectStatus(b, 'WL-PART-006', 'pass');
+});
+test('WL-PART-006 不通过：同一列 3 颗无源件间距不均（80 / 100 mil，差 20 mil > 2 mil）', () => {
+  const b = makeBoard({
+    parts: [R('R1', 500, 400), R('R2', 500, 480), R('R3', 500, 580)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3'] }]
+  });
+  const r = expectStatus(b, 'WL-PART-006', 'fail');
+  assert.match(r.evidence.join('\n'), /间距差 > 2 mil/);
+});
+test('WL-PART-006 不通过：同一列 3 颗无源件虽等间距但本体间隙 10 mil < 20 mil', () => {
+  const b = makeBoard({
+    parts: [R('R1', 500, 400), R('R2', 500, 460), R('R3', 500, 520)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3'] }]
+  });
+  const r = expectStatus(b, 'WL-PART-006', 'fail');
+  assert.match(r.evidence.join('\n'), /最小本体间隙 10\.0 mil < 20 mil/);
+});
+test('WL-PART-006 覆盖阈值：放宽 pitchTol_mil 与 minBodyGap_mil 后通过', () => {
+  const b = makeBoard({
+    parts: [R('R1', 500, 400), R('R2', 500, 460), R('R3', 500, 535)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3'] }],
+    meta: { layout: { passiveAlign: { pitchTol_mil: 20, minBodyGap_mil: 10 } } }
+  });
+  expectStatus(b, 'WL-PART-006', 'pass');
+});
+
+// ---------------------------------------------------------------- WL-PART-007
+test('WL-PART-007 通过：组内紧凑（填充率 ≥ 25%）且无掉队器件', () => {
+  const b = makeBoard({
+    parts: [R('R1', 500, 400), R('R2', 500, 480), R('R3', 620, 400), R('R4', 620, 480)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3', 'R4'] }]
+  });
+  expectStatus(b, 'WL-PART-007', 'pass');
+});
+test('WL-PART-007 不通过：填充率过低且存在掉队器件（> 150 mil）', () => {
+  const b = makeBoard({
+    parts: [R('R1', 300, 300), R('R2', 300, 380), R('R3', 900, 800)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2', 'R3'] }]
+  });
+  const r = expectStatus(b, 'WL-PART-007', 'fail');
+  assert.match(r.evidence.join('\n'), /掉队/);
+  assert.match(r.evidence.join('\n'), /R3/);
+});
+test('WL-PART-007 覆盖阈值：调整 minFillRatio 与 stragglerDist_mil 后通过', () => {
+  const b = makeBoard({
+    parts: [R('R1', 300, 300), R('R2', 560, 520)],
+    blocks: [{ title: 'A', parts: ['R1', 'R2'] }],
+    meta: { layout: { passiveAlign: { minFillRatio: 0.05, stragglerDist_mil: 300 } } }
+  });
+  expectStatus(b, 'WL-PART-007', 'pass');
+});
+
 // ---------------------------------------------------------------- WL-THM-002
 const hot = U('U1', 1000, 700, { 4: 'GND', 8: 'VCC' }, 'TP4056');
 const xtal = (x) => ({ id: 'X1', fp: 'XTAL', at: [x, 700, 0], pins: { 1: 'XIN', 3: 'XOUT', 2: 'GND', 4: 'GND' } });

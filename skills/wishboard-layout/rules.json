@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "skill": "wishboard-layout",
   "updated": "2026-12-08",
-  "status": "共 55 条规则，其中 check.auto = true 的 42 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 42 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
+  "status": "共 58 条规则，其中 check.auto = true 的 45 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 45 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
   "units": "长度单位 mil（1 mil = 0.0254 mm）。坐标约定与官方 design.json 相同：原点在板框左下角，Y 轴向上，角度逆时针。",
   "dataSources": {
     "design": "design.json：board、parts（pins、ic、polarity）、blocks、powers、nets、netClasses、expect、pcb.place、pcb.tracks、pcb.vias、pcb.rules、meta",
@@ -268,6 +268,60 @@
       },
       "source": "easyeda-agent pcb-layout-conventions.md §4.3 改写",
       "baselineFinding": null
+    },
+    {
+      "id": "WL-PART-005",
+      "title": "同组无源件成排对齐，不允许“差一点对齐”",
+      "category": "partition",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "功能块（blocks[]）内包含 ≥ 2 个两脚无源件或小器件（R、C、L、磁珠、二极管、LED、保险丝）",
+      "rationale": "同一功能块内邻近的电阻、电容、二极管如果只差几 mil 到十几 mil 没对齐，“差一点对齐”在视觉上比完全错开更难看，也容易让走线多出没必要的短折角。",
+      "howToApply": "同一功能块内彼此靠近的无源件排成一行或一列，中心落在同一条 X 或 Y 线上（偏差 ≤ 0.5 mil）；确实需要错开时，偏移应明显超过 15 mil，不要落在 (0.5, 15] mil 的尴尬区间。阈值均为 WishBoard 默认值（待校准），可在 meta.layout.passiveAlign（pairMaxDist_mil、alignTol_mil、nearAlignMax_mil）中覆盖。可用 wish tidy 自动整理。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：blocks[].parts（归属沿用 WL-PART-001）、pcb.place、--geometry bbox 与焊盘、meta.layout.passiveAlign。判定：同一功能块内、外框间距 ≤ pairMaxDist_mil（默认 150 mil，WishBoard 默认值，待校准）的两个两脚无源件（R、C、L、磁珠、二极管、LED、保险丝），取焊盘包络中心（避免 LED 丝印极性线造成 bbox 不对称偏移），若 X 或 Y 方向中心偏差落在 (alignTol_mil, nearAlignMax_mil]（默认 (0.5, 15] mil，WishBoard 默认值，待校准）之间，判为“差一点对齐”。证据列出器件对和偏差值。与 WL-DFM-002、WL-DFM-004 的分工：WL-DFM-002 只管朝向（横竖与 0°/90°），WL-DFM-004 只管单器件落 5 mil 网格或与相连焊盘对齐，本条只管同块内邻近无源件彼此之间的中心对齐，不重复计分。",
+        "limits": "外框间距和偏差区间均为 WishBoard 默认值，待实板与多用例校准"
+      },
+      "source": "作者布线经验 E10；pairMaxDist_mil = 150、alignTol_mil = 0.5、nearAlignMax_mil = 15 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线邻近无源件对的最小非零偏移为 20.0 mil（C5–R8），无 (0.5, 15] mil 的差一点对齐，本条通过（基线的问题集中在朝向、等距和组内紧凑，分别由 WL-DFM-002、WL-PART-006、WL-PART-007 检出）。"
+    },
+    {
+      "id": "WL-PART-006",
+      "title": "同一排等间距",
+      "category": "partition",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "功能块（blocks[]）内同一行或同一列连续排布 ≥ 3 个对齐的两脚无源件（R、C、L、磁珠、二极管、LED、保险丝）",
+      "rationale": "同一排器件中心间距相等、本体之间留足间隙，视觉规整，手工焊接和返修时烙铁头也进得去。",
+      "howToApply": "同一行或同一列连续 ≥ 3 个无源件保持等中心距（相邻中心间距极差 ≤ 2 mil），且相邻器件外框之间留 ≥ 20 mil 间隙；间距优先取最大本体宽度 + ≥ 20 mil 并落在 5 mil 网格上。阈值均为 WishBoard 默认值（待校准），可在 meta.layout.passiveAlign（pitchTol_mil、minBodyGap_mil、alignTol_mil、pairMaxDist_mil）中覆盖。可用 wish tidy 自动整理。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：blocks[].parts（归属沿用 WL-PART-001）、pcb.place、--geometry bbox 与焊盘、meta.layout.passiveAlign。判定：同一功能块内按焊盘包络中心对齐（偏差 ≤ alignTol_mil，默认 0.5 mil）归出同 X 列和同 Y 行，沿排列方向排序，遇到相邻外框间距 > pairMaxDist_mil（默认 150 mil）或中间隔着本块非无源件时拆段；对连续 ≥ 3 个无源件的行/列，相邻中心间距极差 > pitchTol_mil（默认 2 mil）或相邻本体外框间隙 < minBodyGap_mil（默认 20 mil），判为不通过。与 WL-DFM-001/002/004 的分工：WL-DFM-001 查全板一般制造下限（12 mil），WL-DFM-002 查朝向，WL-DFM-004 查网格，本条专查成排（≥ 3 颗）无源件的等间距与手焊间隙（20 mil），不重复计分。",
+        "limits": "pitchTol_mil = 2 mil、minBodyGap_mil = 20 mil 为 WishBoard 默认值，待校准；外框用 --geometry 的 bbox 近似本体，可能包含丝印框"
+      },
+      "source": "作者布线经验 E10；pitchTol_mil = 2、minBodyGap_mil = 20 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线 555 ASTABLE 块 X = 800.0 一列 [C6、R9、R8] 的中心间距为 140.0 / 120.0 mil（差 20.0 mil > 2 mil），本体间隙仅 2.2 / 4.9 mil（< 20 mil），不通过。"
+    },
+    {
+      "id": "WL-PART-007",
+      "title": "组内紧凑，没有掉队的器件",
+      "category": "partition",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "功能块（blocks[]）内包含 ≥ 2 个两脚无源件或小器件（R、C、L、磁珠、二极管、LED、保险丝）",
+      "rationale": "同一功能块的无源件如果散落在外接矩形的角落里，或者有单独掉队的器件，既浪费板面、拉长局部走线，也让模块边界松散不整齐。",
+      "howToApply": "把功能块内无源件紧凑集中摆放，使无源件外框面积之和 ÷ 它们外接矩形面积 ≥ 25 %（环绕中心 IC 布置时自然受 IC 占位限制，实测典型值 26 %～30 %，散乱块低于 24 %），且没有距本块所有其余无源件外框间距均 > 150 mil 的掉队器件。阈值均为 WishBoard 默认值（待校准），可在 meta.layout.passiveAlign（minFillRatio、stragglerDist_mil）中覆盖。可用 wish tidy 自动整理。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：blocks[].parts（归属沿用 WL-PART-001）、pcb.place、--geometry bbox、meta.layout.passiveAlign。判定：对每个包含 ≥ 2 个两脚无源件的功能块，计算“所有无源件外框面积之和 ÷ 它们外接矩形面积”（填充率）及每颗无源件到本块其余无源件的最小外框间距；填充率 < minFillRatio（默认 0.25，即 25 %，WishBoard 默认值，待校准）或存在最小外框间距 > stragglerDist_mil（默认 150 mil，WishBoard 默认值，待校准）的掉队器件时判为不通过。与 WL-PART-001/003、WL-DFM-002/004 的分工：WL-PART-001 查块间不重叠，WL-PART-003 查单件距 IC ≤ 250 mil，本条只查块内无源件群体自身的填充率与掉队器件，不重复计分。",
+        "limits": "当前填充率以无源件外接矩形总面积为分母，未扣除中心芯片占位面积：当无源件环绕大芯片多侧摆放时，芯片本身占据的空白会拉低纯无源件填充率。目前 0.25 作为 WishBoard 默认值（待校准）先启用，待用例 2（ESP32-C3）等功能块样本积累后，再决定是否改为扣除芯片面积后的有效填充率。"
+      },
+      "source": "作者布线经验 E10；minFillRatio = 0.25、stragglerDist_mil = 150 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线 LI-ION CHARGER TP4056 块填充率仅 15.8 % 且 R3、C2 掉队（距其余无源件 174.3 mil > 150 mil）；BATTERY + PROTECTION 块填充率 19.7 % < 25 %，不通过。"
     },
     {
       "id": "WL-PWR-001",

@@ -12,7 +12,7 @@
 | ISO 273、ISO 7089、ISO 7045 | 紧固件间隙孔、平垫圈、盘头螺钉尺寸 | 安装孔孔径与禁布半径（WL-MECH-002、003） |
 | IEC 62368-1 | 音视频与信息技术设备安全标准 | 只在高压提醒（WL-PWR-006）中作为参考标准举例 |
 | 基线运行 | runs/2026-12-06_opus-5.5_555（RUN.md、design.json、截图） | 由人工发现的 6 个问题归纳出原创规则；用作示例；`wish lint-pcb` 的校准对象 |
-| WishBoard 作者经验 | 项目负责人的布线经验 E1–E9，限定条件经讨论确定 | 见第 5 节 |
+| WishBoard 作者经验 | 项目负责人的布线经验 E1–E10，限定条件经讨论确定 | 见第 5 节 |
 | 无线模组手册 | 例如乐鑫 ESP32 系列模组技术规格书中的 PCB 天线布局建议 | 天线净空（WL-SIG-005）；具体尺寸以所用模组手册为准，本 Skill 没有抄录尺寸 |
 | DC-DC 芯片手册 | 各降压、升压芯片的 Layout Guidelines 一节 | 开关电源热回路（WL-PWR-007），属于行业通用原则 |
 | 行业通用做法 | 电流采样电阻的四线（Kelvin）接法；45° 走线的版面习惯；两层板“一层横、一层竖”的布线方向；地缝合过孔 | WL-RTE-011、WL-RTE-010、routing.md 第 8.5 节、WL-RTE-012 |
@@ -57,6 +57,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-PART-002 | conventions §4.4、§5.5 | 输入 → 转换 → 负载单调排布 | 用 `blocks[]` 顺序或 `meta.layout.flow` 表达流向；判据改为块中心折线不自交 |
 | WL-PART-003 | conventions §2.4、§4.1 | IC 外扩 250 mil 范围、CC 电阻距接口 ≤ 150 mil | 判据改为用 `blocks[]` 和 bbox 计算 |
 | WL-PART-004 | conventions §4.3 | 100 mil 与 250 mil 间隔、单一地不割地 | 小板上少见，降为 advisory |
+| WL-PART-005 | 作者经验 E10 | — | 同功能块内邻近（外框间距 ≤ 150 mil）的两脚无源件不允许 (0.5, 15] mil 的“差一点对齐”；沿用 WL-PART-001 的分块与焊盘包络中心，与 WL-DFM-002/004 分工不重复计分 |
+| WL-PART-006 | 作者经验 E10 | — | 同一行或同一列连续 ≥ 3 个对齐无源件的相邻中心间距差 ≤ 2 mil、本体间隙 ≥ 20 mil；与 WL-DFM-001/002/004 分工不重复计分 |
+| WL-PART-007 | 作者经验 E10 | — | 块内无源件外框面积填充率 ≥ 25 %（按基线、L1 与 7 个功能块实测分布定默认值）且无距其余无源件 > 150 mil 的掉队器件 |
 | WL-PWR-001 | conventions §5.1、§5.2、§5.5；作者经验 E5 印证 | 两层板 50–100 mil 目标、150 mil 上限、同层、地过孔 100 mil 内、储能电容 500 mil 内、不强求一脚一电容 | 明确与官方 W002、I002 的分工（官方查有没有，本规则查近不近） |
 | WL-PWR-002 | WishBoard 原创 | — | 基于官方 `nets`、`netClasses` 和 D002；由基线问题 #3 归纳 |
 | WL-PWR-003 | conventions §4.4、§5.4、§5.5 | 主干单调成线 | 增加绕行比 1.3（WishBoard 默认值）和 `meta.layout.powerPaths`；开关电源热回路移到 WL-PWR-007 |
@@ -101,9 +104,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 
 表中 conventions 指 pcb-layout-conventions.md，design-rules 指 pcb-design-rules.md。
 
-## 5. 作者经验（E1–E9）
+## 5. 作者经验（E1–E10）
 
-下面 9 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”。
+下面 10 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10”。
 “限定条件”一列是与项目负责人讨论后确定的，照写，没有放宽。
 
 | # | 经验 | 落到的规则 | 限定条件 |
@@ -117,6 +120,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | E7 | 晶振和电感下方禁止铺铜 | WL-SIG-006（新增）：正下方任何层都不走信号线；晶振和非屏蔽电感全层禁铺，屏蔽电感保留地 | rationale 中如实写明：业内另有“晶振下一层保留完整地作屏蔽”的做法，WishBoard 选择全层禁铺，手册明确要求时让位于手册。禁铺区四周仍按 WL-SIG-002 用地铜包围、多打地过孔 |
 | E8 | 按钮、开关、接口等要靠近板边 | WL-MECH-001、WL-MECH-006（`source` 补“作者经验印证”；WL-MECH-006 的适用范围明确包括按键） | — |
 | E9 | 长距离只走水平或竖直；斜线只在改变方向时用一小段，起倒角作用 | WL-RTE-014（新增，P7 should）：45° 斜线长度 ≤ `diagMax`（默认 50 mil，WishBoard 默认值，待校准，可在 `meta.layout.diagMax` 覆盖）；非 45° 任意角度斜线一律不通过 | 从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免（细间距引脚的引出线）；与 WL-RTE-010 分工（WL-RTE-010 查拐点夹角，WL-RTE-014 查斜线角度与长度），不重复计分 |
+| E10 | 无源件成排成列严格对齐、等间距（本体留 ≥ 20 mil）、朝向一致、对着引脚放、组内紧凑无掉队、丝印同侧 | WL-PART-005（差一点对齐）、WL-PART-006（同一排等间距与手焊间隙）、WL-PART-007（填充率与掉队器件），均为 P7 should；朝向与焊盘对齐已有 WL-DFM-002/004、丝印已有 WL-SILK-005 | 所有阈值均为 WishBoard 默认值（待校准），可在 `meta.layout.passiveAlign` 覆盖；功能块归属沿用 WL-PART-001；整齐让位于 P0–P6（如去耦距离 WL-PWR-001、支撑距离 WL-PART-003），不与 WL-DFM-001/002/004 重复计分 |
 
 这些经验转成阈值时用的数字（200 mil 网格、6–8 个过孔、外扩 20 mil、1 A 分界等）都是 WishBoard 默认值，没有经过实板校准。
 

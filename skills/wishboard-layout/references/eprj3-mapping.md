@@ -144,6 +144,7 @@
 | `throughHole` | WL-RTE-007、WL-MECH-004 | 确实是通孔的焊盘（`位号.脚号`）或器件（`位号`）。官方 `--geometry` 对库器件不输出钻孔，lint 靠这里区分通孔和贴片。这是临时做法：以后打算从构建好的工程中自动提取钻孔信息（任务 03），到时这个字段只用来覆盖自动结果 |
 | `sameNetViaToPad_mil` | WL-RTE-007 | 同网络过孔边缘到焊盘边缘的下限，默认 6 mil（阻焊开窗约 2 mil 加阻焊桥约 4 mil；WishBoard 默认值，待按嘉立创工艺核实）。风险是焊锡被吸进过孔，不是短路，所以不用电气间距 |
 | `diagMax`（兼容 `diagMax_mil`） | WL-RTE-014、`wish route` | 45° 斜线段长度上限，默认 50 mil（WishBoard 默认值，待校准）。从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免；非 45° 任意角度斜线一律不通过 |
+| `passiveAlign` | WL-PART-005～007、`wish tidy` | 无源件整齐摆放阈值（全部为 WishBoard 默认值，待校准）：`pairMaxDist_mil`（150）、`alignTol_mil`（0.5）、`nearAlignMax_mil`（15）、`pitchTol_mil`（2）、`minBodyGap_mil`（20）、`minFillRatio`（0.25）、`stragglerDist_mil`（150） |
 | `thermalVias` | WL-THM-001 | 位号 → 芯片手册推荐的外露焊盘导热过孔数；省略时按 ≥ 2 |
 | `testPoints[]` | WL-DFM-005 | 兼作测试点的焊盘：`{net, pad}` |
 | `silk[]` | WL-SILK-001～004 | 丝印计划，供人工评审和以后重放 `add-pcb-text.js`；lint 目前不读取 |

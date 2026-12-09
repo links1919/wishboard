@@ -18,7 +18,7 @@ description: WishBoard 的 PCB 布局质量子 Skill。用官方 easyeda-eprj3 S
 |---|---|---|
 | 目标 | 画对：工程能生成，连通、间距、钻孔等满足制造下限 | 画好：结构能装、电源回路合理、能生产、能看懂 |
 | 写入 | design.json → .eprj3 工程；客户端脚本 | 不写任何新格式，全部通过官方字段和脚本落地 |
-| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（55 条），其中 42 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
+| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（58 条），其中 45 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
 
 规则到官方字段和脚本的对应关系见 [references/eprj3-mapping.md](references/eprj3-mapping.md)。
 
@@ -42,7 +42,7 @@ priority 决定冲突时谁让步；severity 决定违反后能不能交付。
 | P4 | 热 | 充电芯片的导热焊盘打过孔；热源远离电池和电解电容 |
 | P5 | 功能分区与信号流 | 按 blocks[] 分区，按“输入 → 充电 → 电池 → 负载”排布 |
 | P6 | 可制造与可使用 | 器件间距、离板边距离、极性和操作丝印、板名版本 |
-| P7 | 整齐 | 无源件朝向统一、网格对齐、位号朝向、走线 45° 倒角 |
+| P7 | 整齐 | 无源件朝向统一、网格对齐、成排对齐/等距/组内紧凑、位号朝向、走线 45° 倒角与横平竖直 |
 
 几条具体约定：
 
@@ -83,7 +83,7 @@ node scripts/build.js --design design.json --dir <project> --geometry
   晶振、电感下方的禁铺区写进 `meta.layout.keepouts`（WL-SIG-006）；噪声源与敏感电路分开（WL-PART-004）。
 - 每个 IC 四周留出所有焊盘同时引出的通道（references/routing.md 第 8.1 节）。
 - 导热焊盘与过孔、热源间距（WL-THM-001、WL-THM-002）。
-- 器件间距、离板边距离、朝向、网格（WL-DFM-001～004、WL-OUT-003）。
+- 器件间距、离板边距离、朝向、网格（WL-DFM-001～004、WL-OUT-003）；同组无源件成排对齐、等间距、组内紧凑（WL-PART-005～007，可用 `wish tidy` 自动整理）。
 
 **第 6 步：按电流定线宽并布线。**
 - **必做：在 `meta.layout.powerPaths` 中声明每条电源主干的起止焊盘和持续电流**（格式见 references/eprj3-mapping.md 第 4 节）。
@@ -156,7 +156,7 @@ node scripts/netcheck.js --dir <project> --design design.json
 
 分区与电源
 - [ ] 功能块不重叠、按流向排布、支撑器件贴近芯片（WL-PART-001、WL-PART-002、WL-PART-003）
-- [ ] 噪声源与敏感电路分开（WL-PART-004）
+- [ ] 噪声源与敏感电路分开（WL-PART-004）；同组无源件成排对齐（无差一点对齐）、等间距（本体间隙 ≥ 20 mil）、组内紧凑无掉队（WL-PART-005～007）
 - [ ] 去耦电容到电源脚 ≤ 150 mil（WL-PWR-001）
 - [ ] 电源网络在 `nets`、`netClasses` 中声明了线宽（WL-PWR-002）
 - [ ] 电源主干不折返、电池保护回路紧凑、保护器件紧贴接口（WL-PWR-003、WL-PWR-004、WL-PWR-005）
@@ -193,13 +193,13 @@ node scripts/netcheck.js --dir <project> --design design.json
 目前只用一块基线板（555 呼吸灯）校准过：lint 对它的通过率为 10 / 31（不计“不适用”和“人工检查”），
 与人工评审逐条对照的结果见 runs/2026-12-06_opus-5.5_555/review/lint-vs-manual.md。
 
-**已经自动检查的规则（42 条，`check.implemented = true`）**
+**已经自动检查的规则（45 条，`check.implemented = true`）**
 - 只需要 design.json 和 `--geometry`（18 条）：WL-MECH-004，WL-OUT-002，WL-PART-001、003，WL-PWR-001、004，WL-THM-001，
   WL-SIG-002、003，WL-RTE-003、004、005、009、010，WL-DFM-001～004。
-- 还要用到 `meta.layout` 中的布局意图（24 条；没有声明时按网络名、位号推断，用默认值或给出“无法判断”）：
+- 还要用到 `meta.layout` 中的布局意图（27 条；没有声明时按网络名、位号推断，用默认值或给出“无法判断”）：
   WL-MECH-001、005、006、WL-OUT-003（连接器朝向），WL-MECH-002、003、007（安装孔规格和类型），
   WL-PWR-002、003，WL-RTE-001、002、008、013（电源路径和电流、铺铜），WL-PART-002（流向），
-  WL-PART-004、WL-THM-002、WL-PWR-005（器件分类），WL-SIG-001（敏感网络），
+  WL-PART-004、WL-THM-002、WL-PWR-005（器件分类），WL-PART-005～007（无源件对齐、等距与紧凑度阈值 `passiveAlign`），WL-SIG-001（敏感网络），
   WL-SIG-005、006（禁布区），WL-RTE-007（通孔焊盘、铺铜层），WL-RTE-012（缝合间距、禁布区），WL-RTE-014（斜段长度上限 `diagMax`），WL-DFM-005（测试点）。
 
 **只能人工检查或在客户端检查的规则（13 条，`check.auto = false`）**：WL-OUT-001、WL-PWR-006、WL-PWR-007、WL-SIG-004、
@@ -230,12 +230,12 @@ WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工�
 
 | 文件 | 内容 |
 |---|---|
-| [rules.json](rules.json) | 规则目录，共 55 条（42 条已由 `wish lint-pcb` 自动检查） |
+| [rules.json](rules.json) | 规则目录，共 58 条（45 条已由 `wish lint-pcb` 自动检查） |
 | [references/placement.md](references/placement.md) | 布局：机械与连接器 → 分区 → 电源与去耦 → 热 → 信号 → DFM → 对齐 |
 | [references/routing.md](references/routing.md) | 布线：按电流定线宽、回流路径、地过孔、过孔、铺铜、走线离板边的距离、走线形状、差分对、布线方法 |
 | [references/silkscreen.md](references/silkscreen.md) | 丝印：位号、极性、操作标识、接口名、板名、版本、日期 |
 | [references/board-outline.md](references/board-outline.md) | 板框、圆角、安装孔、板边净空、连接器插口方向 |
 | [references/eprj3-mapping.md](references/eprj3-mapping.md) | 规则在 design.json 字段或客户端脚本中的实现；`meta.layout` 格式；官方限制 |
-| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E9 |
+| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E10 |
 
 部分布局知识改写自 easyeda-agent（MIT 许可），详见仓库根目录的 NOTICE 和 [references/sources.md](references/sources.md)。

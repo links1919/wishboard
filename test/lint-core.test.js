@@ -27,9 +27,9 @@ test('rules.json 与实现一一对应：auto = true 的规则都有实现，imp
   }
 });
 
-test('规则总数 55 条，其中 auto = true 42 条', () => {
-  assert.equal(RULES.rules.length, 55);
-  assert.equal(RULES.rules.filter((r) => r.check.auto).length, 42);
+test('规则总数 58 条，其中 auto = true 45 条', () => {
+  assert.equal(RULES.rules.length, 58);
+  assert.equal(RULES.rules.filter((r) => r.check.auto).length, 45);
 });
 
 test('rules.json 中 auto = true 的规则没有实现时，启动时给出警告', () => {
@@ -93,7 +93,7 @@ test('--only 中有不存在的规则 ID 时报输入错误', () => {
 test('确定性：同样的输入两次输出完全相同；不修改输入对象', () => {
   const b = sample();
   const before = JSON.stringify(b);
-  const meta = { version: 'test', command: 'x', inputs: { design: 'd', geometry: 'g', rules: 'r', rulesUpdated: null, rulesCount: 55 } };
+  const meta = { version: 'test', command: 'x', inputs: { design: 'd', geometry: 'g', rules: 'r', rulesUpdated: null, rulesCount: 58 } };
   const r1 = runLint({ ...b, rulesDoc: RULES });
   const r2 = runLint({ ...b, rulesDoc: RULES });
   assert.equal(toJson(r1, meta), toJson(r2, meta));

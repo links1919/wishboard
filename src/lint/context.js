@@ -105,6 +105,27 @@ function normLayout(meta) {
     diagMax: Number(L.diagMax) > 0 ? Number(L.diagMax) : (Number(L.diagMax_mil) > 0 ? Number(L.diagMax_mil) : 50),
     diagMaxDeclared: Number(L.diagMax) > 0 || Number(L.diagMax_mil) > 0,
     diagMaxKey: Number(L.diagMax) > 0 ? 'meta.layout.diagMax' : (Number(L.diagMax_mil) > 0 ? 'meta.layout.diagMax_mil' : null),
+    // 无源件整齐摆放阈值（WL-PART-005～007，作者布线经验 E10）。全部为 WishBoard 默认值，待校准；支持 meta.layout.passiveAlign.*（或 meta.layout.*）覆盖。
+    passiveAlign: (() => {
+      const pa = isObj(L.passiveAlign) ? L.passiveAlign : {};
+      const opt = (k1, k2, def, allowZero = false) => {
+        const ok = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && (allowZero ? Number(v) >= 0 : Number(v) > 0);
+        for (const [obj, pre] of [[pa, 'meta.layout.passiveAlign'], [L, 'meta.layout']]) {
+          if (ok(obj[k1])) return { v: Number(obj[k1]), declared: true, key: `${pre}.${k1}` };
+          if (k2 && ok(obj[k2])) return { v: Number(obj[k2]), declared: true, key: `${pre}.${k2}` };
+        }
+        return { v: def, declared: false, key: null };
+      };
+      return {
+        pairMaxDist: opt('pairMaxDist_mil', 'pairMaxDist', 150),
+        alignTol: opt('alignTol_mil', 'alignTol', 0.5, true),
+        nearAlignMax: opt('nearAlignMax_mil', 'nearAlignMax', 15),
+        pitchTol: opt('pitchTol_mil', 'pitchTol', 2, true),
+        minBodyGap: opt('minBodyGap_mil', 'minBodyGap', 20, true),
+        minFillRatio: opt('minFillRatio', 'minFill', 0.25),
+        stragglerDist: opt('stragglerDist_mil', 'stragglerDist', 150)
+      };
+    })(),
     throughHole: list(L.throughHole),
     testPoints: Array.isArray(L.testPoints) ? L.testPoints.filter((t) => isObj(t) && t.net) : []
   };

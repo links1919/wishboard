@@ -4,13 +4,13 @@
   "geometry": "test/fixtures/555-baseline/geometry-v2.json（复制自 runs/2026-12-06_opus-5.5_555/design/geometry-v2.json）",
   "summary": {
     "counts": {
-      "pass": 11,
-      "fail": 18,
+      "pass": 12,
+      "fail": 20,
       "unknown": 3,
       "na": 10,
       "manual": 13
     },
-    "passRate": "11 / 32"
+    "passRate": "12 / 35"
   },
   "status": {
     "WL-MECH-001": "unknown",
@@ -27,6 +27,9 @@
     "WL-PART-002": "pass",
     "WL-PART-003": "fail",
     "WL-PART-004": "na",
+    "WL-PART-005": "pass",
+    "WL-PART-006": "fail",
+    "WL-PART-007": "fail",
     "WL-PWR-001": "fail",
     "WL-PWR-002": "fail",
     "WL-PWR-003": "unknown",

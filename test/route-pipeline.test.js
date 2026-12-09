@@ -176,8 +176,8 @@ for (const [name, fn] of [['B1', benchB1], ['B2', benchB2]]) {
     assert.deepEqual(b.lint.mustFail, []);
     assert.deepEqual(b.lint.mustUnknown, []);
     assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.pass >= 33 && b.lint.of === 35, `含 WL-RTE-014 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.no14.pass >= 32 && b.lint.no14.of === 34, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
+    assert.ok(b.lint.pass >= 33 && b.lint.of === 37, `含 WL-RTE-014 通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.no14.pass >= 32 && b.lint.no14.of === 36, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);
     assert.equal(b.corners_90, 0);
     assert.equal(b.diagonals.non45, 0);

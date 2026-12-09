@@ -1,8 +1,24 @@
-// 功能分区类规则：WL-PART-001～004。
+// 功能分区类规则：WL-PART-001～007。
 import * as G from '../geom/index.js';
 import { pass, fail, na, unknown, needGeometry, combine, listText, f1, pt, PASS, FAIL } from './common.js';
 
-function blockRects(ctx) {
+/** 两脚无源件与小器件（R、C、L、磁珠、二极管、LED、保险丝等），供 WL-PART-005～007 与 wish tidy 共用。 */
+export const PASSIVE_TWO_PIN_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
+
+export function isTwoPinPassive(p) {
+  return !!(p && p.bbox && p.place && PASSIVE_TWO_PIN_KINDS.has(p.kind) && p.pads.length === 2);
+}
+
+/**
+ * 无源件的对齐中心：优先用焊盘包络中心（避免二极管/LED 丝印极性线导致 bbox 不对称偏移），
+ * 四舍五入到 0.01 mil 消除库封装焊盘 ±0.004 mil 级别的导出误差。
+ */
+export function passiveCenter(p) {
+  const raw = p.padEnv ? G.rectCenter(p.padEnv) : [p.place[0], p.place[1]];
+  return [Math.round(raw[0] * 100) / 100, Math.round(raw[1] * 100) / 100];
+}
+
+export function blockRects(ctx) {
   return ctx.blocks.map((b) => {
     const members = b.parts.map((id) => ctx.parts.get(id)).filter((p) => p && p.bbox);
     return { ...b, members, rect: G.unionRect(members.map((p) => p.bbox)) };
@@ -166,4 +182,206 @@ function part004(ctx) {
   return pass(ev.concat(`最近的是 ${min.a.id} 与 ${min.b.id} ${f1(min.d)} mil ≥ ${LIMIT} mil`));
 }
 
-export const rules = { 'WL-PART-001': part001, 'WL-PART-002': part002, 'WL-PART-003': part003, 'WL-PART-004': part004 };
+const optHow = (opt) => (opt.declared ? opt.key : 'WishBoard 默认值，待校准');
+
+/** 每个功能块内的两脚无源件（归属与 WL-PART-001 一致，来自 blocks[].parts）。 */
+export function blockPassives(ctx) {
+  return blockRects(ctx).map((b) => ({
+    ...b,
+    passives: b.members.filter(isTwoPinPassive),
+    nonPassives: b.members.filter((p) => !isTwoPinPassive(p))
+  }));
+}
+
+/**
+ * 找出一个功能块内对齐的连续行（同 Y）和列（同 X）。
+ * 同轴中心差 ≤ alignTol 归为同一条线；沿线按坐标排序，相邻外框间距 > breakGap 或中间隔着本块非无源件时拆成两段。
+ */
+export function alignedLines(block, { alignTol = 0.5, breakGap = 150 } = {}) {
+  const list = block.passives.map((p) => ({ p, c: passiveCenter(p) }));
+  const lines = [];
+  for (const axis of ['row', 'col']) {
+    const k = axis === 'row' ? 1 : 0; // 对齐坐标轴（row 看 Y，col 看 X）
+    const along = axis === 'row' ? 0 : 1; // 排列方向轴（row 沿 X，col 沿 Y）
+    const sorted = [...list].sort((a, b) => a.c[k] - b.c[k] || a.c[along] - b.c[along] || a.p.id.localeCompare(b.p.id));
+    const groups = [];
+    for (const item of sorted) {
+      const last = groups[groups.length - 1];
+      if (last && Math.abs(item.c[k] - last[0].c[k]) <= alignTol + 1e-6) last.push(item);
+      else groups.push([item]);
+    }
+    for (const grp of groups) {
+      if (grp.length < 2) continue;
+      grp.sort((a, b) => a.c[along] - b.c[along] || a.p.id.localeCompare(b.p.id));
+      const runs = [[grp[0]]];
+      for (let i = 1; i < grp.length; i += 1) {
+        const prev = grp[i - 1];
+        const curr = grp[i];
+        const gap = G.rectGap(prev.p.bbox, curr.p.bbox);
+        const blocked = block.nonPassives.some((o) => G.segmentLengthInRect(prev.c, curr.c, o.bbox) > 1e-6);
+        if (gap > breakGap + 1e-6 || blocked) runs.push([curr]);
+        else runs[runs.length - 1].push(curr);
+      }
+      for (const run of runs) {
+        if (run.length < 2) continue;
+        const pitches = [];
+        const gaps = [];
+        for (let i = 1; i < run.length; i += 1) {
+          pitches.push(run[i].c[along] - run[i - 1].c[along]);
+          gaps.push(G.rectGap(run[i - 1].p.bbox, run[i].p.bbox));
+        }
+        const coord = run.reduce((s, x) => s + x.c[k], 0) / run.length;
+        lines.push({ axis, coord, parts: run.map((x) => x.p), centers: run.map((x) => x.c), pitches, gaps });
+      }
+    }
+  }
+  return lines;
+}
+
+/** WL-PART-005 同组无源件成排对齐，不允许“差一点对齐”（作者布线经验 E10） */
+function part005(ctx) {
+  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const g = needGeometry(ctx);
+  if (g) return g;
+  const pa = ctx.layout.passiveAlign;
+  const pairMax = pa.pairMaxDist.v;
+  const alignTol = pa.alignTol.v;
+  const nearMax = pa.nearAlignMax.v;
+  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  if (!blocks.length) return na(['没有包含 ≥ 2 个两脚无源件的功能块']);
+  const bad = [];
+  let pairs = 0;
+  for (const b of blocks) {
+    const ms = b.passives;
+    for (let i = 0; i < ms.length; i += 1) {
+      for (let j = i + 1; j < ms.length; j += 1) {
+        const a = ms[i];
+        const c = ms[j];
+        const gap = G.rectGap(a.bbox, c.bbox);
+        if (gap > pairMax + 1e-6) continue;
+        pairs += 1;
+        const ca = passiveCenter(a);
+        const cc = passiveCenter(c);
+        const dx = Math.abs(ca[0] - cc[0]);
+        const dy = Math.abs(ca[1] - cc[1]);
+        const issues = [];
+        if (dx > alignTol + 1e-6 && dx <= nearMax + 1e-6) issues.push(`X 偏差 ${f1(dx)} mil`);
+        if (dy > alignTol + 1e-6 && dy <= nearMax + 1e-6) issues.push(`Y 偏差 ${f1(dy)} mil`);
+        if (issues.length) {
+          bad.push({
+            dev: Math.min(dx > alignTol + 1e-6 ? dx : Infinity, dy > alignTol + 1e-6 ? dy : Infinity),
+            text: `${b.title}：${a.id}–${c.id} ${issues.join('、')}（外框间距 ${f1(gap)} mil）`
+          });
+        }
+      }
+    }
+  }
+  const ev = [
+    `检查 ${blocks.length} 个功能块内、外框间距 ≤ ${pairMax} mil（${optHow(pa.pairMaxDist)}）的两脚无源件共 ${pairs} 对；中心取焊盘包络中心，不允许偏差落在 (${alignTol}, ${nearMax}] mil（${optHow(pa.nearAlignMax)}）`
+  ];
+  if (bad.length) {
+    bad.sort((a, b) => a.dev - b.dev || a.text.localeCompare(b.text));
+    ev.push(`“差一点对齐”共 ${bad.length} 对：${listText(bad.map((x) => x.text), 12)}`);
+    return fail(ev, `把差一点对齐的无源件中心对齐到同一条 X 或 Y 轴（偏差 ≤ ${alignTol} mil），或拉开明确间距；可用 wish tidy 自动整理`);
+  }
+  return pass(ev.concat(`没有中心偏差落在 (${alignTol}, ${nearMax}] mil 的无源件对`));
+}
+
+/** WL-PART-006 同一排等间距（作者布线经验 E10） */
+function part006(ctx) {
+  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const g = needGeometry(ctx);
+  if (g) return g;
+  const pa = ctx.layout.passiveAlign;
+  const alignTol = pa.alignTol.v;
+  const breakGap = pa.pairMaxDist.v;
+  const pitchTol = pa.pitchTol.v;
+  const minGap = pa.minBodyGap.v;
+  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  const rows3 = [];
+  for (const b of blocks) {
+    for (const line of alignedLines(b, { alignTol, breakGap })) {
+      if (line.parts.length >= 3) rows3.push({ block: b, line });
+    }
+  }
+  if (!rows3.length) return na(['没有包含 ≥ 3 个对齐两脚无源件的连续行或列']);
+  const items = [];
+  for (const { block, line } of rows3) {
+    const spread = Math.max(...line.pitches) - Math.min(...line.pitches);
+    const minFound = Math.min(...line.gaps);
+    const label = `${block.title} ${line.axis === 'row' ? '行 Y=' : '列 X='}${f1(line.coord)} [${line.parts.map((p) => p.id).join('、')}]`;
+    const detail = `中心间距 ${line.pitches.map(f1).join(' / ')} mil（差 ${f1(spread)} mil），本体间隙 ${line.gaps.map(f1).join(' / ')} mil`;
+    const errs = [];
+    if (spread > pitchTol + 1e-6) errs.push(`间距差 > ${pitchTol} mil`);
+    if (minFound < minGap - 1e-6) errs.push(`最小本体间隙 ${f1(minFound)} mil < ${minGap} mil`);
+    items.push(errs.length ? [FAIL, `${label}：${detail}（${errs.join('；')}）`] : [PASS, `${label}：${detail}，通过`]);
+  }
+  const ev = [
+    `检查 ≥ 3 个无源件的连续对齐行/列共 ${rows3.length} 排；要求相邻中心间距差 ≤ ${pitchTol} mil（${optHow(pa.pitchTol)}），相邻本体外框间隙 ≥ ${minGap} mil（${optHow(pa.minBodyGap)}）`,
+    ...items.map((x) => x[1])
+  ];
+  const status = combine(items.map((x) => x[0]));
+  return {
+    status,
+    evidence: ev,
+    fix: status === PASS ? null : `调整同一排无源件的坐标使相邻中心间距差 ≤ ${pitchTol} mil，且本体外框间隙 ≥ ${minGap} mil（便于手工焊接）；可用 wish tidy 自动整理`
+  };
+}
+
+/** WL-PART-007 组内紧凑，没有掉队的器件（作者布线经验 E10） */
+function part007(ctx) {
+  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const g = needGeometry(ctx);
+  if (g) return g;
+  const pa = ctx.layout.passiveAlign;
+  const minFill = pa.minFillRatio.v;
+  const stragglerMax = pa.stragglerDist.v;
+  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  if (!blocks.length) return na(['没有包含 ≥ 2 个两脚无源件的功能块']);
+  const items = [];
+  for (const b of blocks) {
+    const ms = b.passives;
+    const sumArea = ms.reduce((s, p) => s + G.rectArea(p.bbox), 0);
+    const env = G.unionRect(ms.map((p) => p.bbox));
+    const envArea = G.rectArea(env);
+    const fill = envArea > 0 ? sumArea / envArea : 1;
+    const stragglers = [];
+    let maxNearest = 0;
+    for (const p of ms) {
+      let best = null;
+      for (const q of ms) {
+        if (q === p) continue;
+        const d = G.rectGap(p.bbox, q.bbox);
+        if (!best || d < best.d) best = { q, d };
+      }
+      if (best.d > maxNearest) maxNearest = best.d;
+      if (best.d > stragglerMax + 1e-6) stragglers.push(`${p.id}（距本块最近无源件 ${best.q.id} ${f1(best.d)} mil）`);
+    }
+    const pct = `${(fill * 100).toFixed(1)}%`;
+    const errs = [];
+    if (fill < minFill - 1e-9) errs.push(`填充率 ${pct} < ${(minFill * 100).toFixed(1)}%`);
+    if (stragglers.length) errs.push(`掉队器件（距其余无源件均 > ${stragglerMax} mil）：${stragglers.join('、')}`);
+    const base = `${b.title}（${ms.length} 颗无源件）：填充率 ${pct}（外框面积和 ${Math.round(sumArea)} / 外接矩形 ${Math.round(envArea)} mil²），最大邻近间隙 ${f1(maxNearest)} mil`;
+    items.push(errs.length ? [FAIL, `${base}；${errs.join('；')}`] : [PASS, base]);
+  }
+  const ev = [
+    `检查 ${blocks.length} 个功能块内两脚无源件的紧凑度：填充率 ≥ ${(minFill * 100).toFixed(1)}%（${optHow(pa.minFillRatio)}），且无距本块其余无源件均 > ${stragglerMax} mil（${optHow(pa.stragglerDist)}）的掉队器件`,
+    ...items.map((x) => x[1])
+  ];
+  const status = combine(items.map((x) => x[0]));
+  return {
+    status,
+    evidence: ev,
+    fix: status === PASS ? null : `收紧松散功能块内无源件的外接矩形（填充率 ≥ ${(minFill * 100).toFixed(1)}%），把掉队的无源件靠拢到本块其余无源件 ${stragglerMax} mil 内；可用 wish tidy 自动整理`
+  };
+}
+
+export const rules = {
+  'WL-PART-001': part001,
+  'WL-PART-002': part002,
+  'WL-PART-003': part003,
+  'WL-PART-004': part004,
+  'WL-PART-005': part005,
+  'WL-PART-006': part006,
+  'WL-PART-007': part007
+};

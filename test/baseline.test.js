@@ -20,7 +20,7 @@ test('基线：每条规则的结论与 expected-status.json 一致', () => {
   assert.deepEqual(actual, expected.status);
 });
 
-test('基线：汇总 通过 11、不通过 18、无法判断 3、不适用 10、人工检查 13，通过率 11/32', () => {
+test('基线：汇总 通过 12、不通过 20、无法判断 3、不适用 10、人工检查 13，通过率 12/35', () => {
   assert.deepEqual(report.summary.counts, expected.summary.counts);
   assert.equal(`${report.summary.passRate.pass} / ${report.summary.passRate.of}`, expected.summary.passRate);
   assert.deepEqual(report.warnings, []);
