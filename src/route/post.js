@@ -7,10 +7,13 @@
 //   4. 正交化（WL-RTE-014，作者经验 E9）：找出长度超过 diagMax 的斜线段，尝试换成横平竖直为主、倒角 ≤ diagMax 的形状
 //      （L 形、Z 形、“短斜 + 直线 + 短斜”、以及窄斜向通道里的两段阶梯），每个候选都用 querySegment 按真实几何复核
 //      （间距、板边、禁布区、不新增过孔、不与其他走线交叉、无 90° 拐角），选规则代价最低的；都不合格则保留原斜线并记为例外；
-//   5. 收窄引出段：进入小焊盘的那一段单独成一条走线，线宽用收窄宽度（位置记进 meta.wishboard.routing.necks）。
+//   5. 少弯拉直（03g，WL-RTE-016 / 作者经验 E12）：对连续 2～6 段尝试换成弯最少的合法形状（直线、1 弯、倒角 L、倒角 Z），
+//      用 querySegment 按真实几何复核，不新增过孔、不新增 T 形接头、不新增超长斜线和高优先级罚分，按弯数优先再看长度选择；
+//   6. 收窄引出段：进入小焊盘的那一段单独成一条走线，线宽用收窄宽度（位置记进 meta.wishboard.routing.necks）。
 import * as G from '../geom/index.js';
-import { dirOf } from './space.js';
-import { costFactor } from './astar.js';
+import { dirOf, insidePad } from './space.js';
+import { costFactor, cellPenalties } from './astar.js';
+import { logicalBends, simpleShapeCandidates } from '../lint/routing-beauty.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -380,6 +383,253 @@ export function orthogonalize(S, pts0, o) {
   return { points: pts, exceptions };
 }
 
+/** 计算一条折线在板边、连接器固定脚/本体、别的块等高优先级区内的罚分总和（用于保证少弯拉直不引入高优先级退化）。 */
+function zonePenaltyOf(S, penOf, L, pts) {
+  const g = S.grid;
+  let penSum = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1]; const b = pts[i];
+    const d = segDir(a, b);
+    const len = G.dist(a, b);
+    if (len < 1e-9) continue;
+    // WL-RTE-003 的 80 mil 平行板边限制仅适用于长度 ≥ 300 mil 的走线段；短段只计 edgeNear（40 mil）
+    const countPar = len >= 300 - 1e-6;
+    const n = Math.max(1, Math.round(len / (d & 1 ? g.step * Math.SQRT2 : g.step)));
+    const dl = len / n;
+    for (let k = 1; k <= n; k += 1) {
+      const x = a[0] + ((b[0] - a[0]) * k) / n;
+      const y = a[1] + ((b[1] - a[1]) * k) / n;
+      const ii = Math.min(g.nx - 1, Math.max(0, Math.round(x / g.step)));
+      const jj = Math.min(g.ny - 1, Math.max(0, Math.round(y / g.step)));
+      const p = penOf(g.cell(ii, jj), L, d >= 0 ? d : 0);
+      penSum += dl * (p.edgeNear + (countPar ? p.edgeParallel : 0) + p.connectorFix + p.connectorBody + p.otherBlock);
+    }
+  }
+  return penSum;
+}
+
+/**
+ * 少弯拉直后处理（03g 第 3.3 节）：
+ * 对连续 2～6 段尝试换成弯最少的形状（直线、1 弯 45°+正交、倒角 L 形、倒角 Z 形），
+ * 并尝试在焊盘内缩范围内微调起止端点以直线进入焊盘：
+ *   - 用 querySegment（S.check）按真实几何复核合法；
+ *   - 不新增过孔、不新增 T 形接头、不与同层同网络走线交叉；
+ *   - 保留正交化约束（不新增 > diagMax 的斜段）、不新增高优先级区罚分；
+ *   - 比较时先看逻辑弯数量，再看顶点数，再看长度，再看规则代价。
+ * @param {import('./space.js').Space} S
+ * @param {number[][]} pts0
+ * @param {{net, w, L, factor, penOf?, startMask?, endMask?, diagMax?, sameNetSegs?, startPad?, endPad?}} o
+ */
+export function simplifyBends(S, pts0, o) {
+  let pts = mergeCollinear(pts0);
+  if (pts.length < 3) return pts;
+  const diagMax = o.diagMax !== undefined ? o.diagMax : S.p.diagMax;
+  const startMask = o.startMask !== undefined ? o.startMask : 0xff;
+  const endMask = o.endMask !== undefined ? o.endMask : 0xff;
+  const sameNetSegs = o.sameNetSegs || [];
+  const penOf = o.penOf || null;
+  const step = S.grid.step;
+  const netPads = S.ctx.pads.filter((p) => p.net === o.net && p.layers.includes(o.L));
+  const netVias = S.ctx.vias.filter((v) => v.net === o.net);
+  const inPad = (p) => netPads.some((pd) => G.pointInRect(p, pd.rect, 0.01));
+  const onVia = (p) => netVias.some((v) => G.dist(p, v.at) <= (v.diameter || S.via.D) / 2 + 0.01);
+
+  // 检查新子段是否与同层同网络已有走线交叉或新增 T 形接头
+  const hitsSameNet = (sub) => {
+    if (!sameNetSegs.length) return false;
+    for (let k = 1; k < sub.length; k += 1) {
+      const a = sub[k - 1]; const b = sub[k];
+      for (const [sa, sb] of sameNetSegs) {
+        if (G.segmentsCrossProper(a, b, sa, sb)) return true;
+        if (G.pointOnSegmentInterior(sa, a, b, 0.5) && !inPad(sa) && !onVia(sa)) return true;
+        if (G.pointOnSegmentInterior(sb, a, b, 0.5) && !inPad(sb) && !onVia(sb)) return true;
+        if (k < sub.length - 1 && G.pointSegDist(b, sa, sb) <= 0.5 && !inPad(b) && !onVia(b)) return true;
+      }
+    }
+    return false;
+  };
+
+  const checkCandidate = (cand, subToCheck, origLong, localLo, localHi, origLocalPen) => {
+    if (cand.length < 2) return false;
+    if (diagMax > 0 && countLongDiags(cand, diagMax) > origLong) return false;
+    if (!polylineOk(cand, startMask, endMask)) return false;
+    if (selfIntersects(cand)) return false;
+    if (hitsSameNet(subToCheck)) return false;
+    if (penOf) {
+      const localCand = mergeCollinear([...pts.slice(localLo, iCur), ...subToCheck, ...pts.slice(jCur + 1, localHi + 1)]);
+      if (zonePenaltyOf(S, penOf, o.L, localCand) > origLocalPen + 1e-6) return false;
+    }
+    for (let k = 1; k < subToCheck.length; k += 1) {
+      if (S.check(o.net, o.L, subToCheck[k - 1], subToCheck[k], o.w).length) return false;
+    }
+    return true;
+  };
+
+  const quickScore = (cand) => ({
+    cand,
+    bends: logicalBends(cand).length,
+    verts: cand.length,
+    len: G.polylineLength(cand),
+    cost: null,
+    key: cand.map((p) => `${p[0]},${p[1]}`).join(';')
+  });
+
+  const costOf = (s) => {
+    if (s.cost === null) s.cost = polylineCost(S, o.factor, o.L, s.cand);
+    return s.cost;
+  };
+
+  const isStrictlyWorseThanBest = (a, b) => {
+    if (!b) return false;
+    if (a.bends !== b.bends) return a.bends > b.bends;
+    if (a.verts !== b.verts) return a.verts > b.verts;
+    if (a.len > b.len + 1e-6) return true;
+    return false;
+  };
+
+  const isBetter = (a, b) => a.bends < b.bends
+    || (a.bends === b.bends && (a.verts < b.verts
+      || (a.verts === b.verts && (a.len < b.len - 1e-6
+        || (Math.abs(a.len - b.len) <= 1e-6 && (costOf(a) < costOf(b) - 1e-6
+          || (Math.abs(costOf(a) - costOf(b)) <= 1e-6 && a.key < b.key)))))));
+
+  // 焊盘内缩微调：若起止端点落在允许全宽进入的同网络焊盘内，尝试把端点平移到与下一段对齐的焊盘内缩点上以消掉末尾小拐弯
+  const padAlignCandidates = (curPts, isStart, padObs) => {
+    if (!padObs || curPts.length < 3) return [];
+    const narrow = Math.min(padObs.w, padObs.h);
+    if (o.w > narrow + 1e-9) return [];
+    const inset = Math.max(0.5, o.w / 2);
+    const out = [];
+    const anchor = isStart ? curPts[2] : curPts[curPts.length - 3];
+    const endP = isStart ? curPts[0] : curPts[curPts.length - 1];
+    // 尝试把端点沿 X 或 Y 对齐到 anchor（仅需在焊盘内缩范围内）
+    for (const q of [pt([endP[0], anchor[1]]), pt([anchor[0], endP[1]])]) {
+      if (!insidePad(q, padObs.shape, inset)) continue;
+      if (same(q, endP)) continue;
+      const cand = isStart
+        ? mergeCollinear([q, ...curPts.slice(2)])
+        : mergeCollinear([...curPts.slice(0, -2), q]);
+      out.push({ cand, sub: isStart ? [q, anchor] : [anchor, q], i: isStart ? 0 : curPts.length - 3, j: isStart ? 2 : curPts.length - 1 });
+    }
+    return out;
+  };
+
+  let iCur = 0;
+  let jCur = 0;
+  for (let guard = 0; guard < 100; guard += 1) {
+    const cur = quickScore(pts);
+    if (cur.bends === 0) break;
+    const origLong = diagMax > 0 ? countLongDiags(pts, diagMax) : 0;
+    const seen = new Set([cur.key]);
+    let best = null;
+
+    // A. 起止焊盘内缩直进微调
+    for (const { cand, sub, i, j } of [
+      ...padAlignCandidates(pts, true, o.startPad),
+      ...padAlignCandidates(pts, false, o.endPad)
+    ]) {
+      const s = quickScore(cand);
+      if (seen.has(s.key)) continue;
+      seen.add(s.key);
+      if (s.bends >= cur.bends) continue;
+      if (isStrictlyWorseThanBest(s, best)) continue;
+      iCur = i; jCur = j;
+      const lo = Math.max(0, i - 1); const hi = Math.min(pts.length - 1, j + 1);
+      const origLocalPen = penOf ? zonePenaltyOf(S, penOf, o.L, pts.slice(lo, hi + 1)) : 0;
+      if (!checkCandidate(cand, sub, origLong, lo, hi, origLocalPen)) continue;
+      if (!best || isBetter(s, best)) best = s;
+    }
+
+    // B. 连续 2～6 段窗口替换（直线、1 弯 45°+正交、倒角 L、倒角 Z）
+    const m = pts.length - 1;
+    for (let i = 0; i < m - 1; i += 1) {
+      const maxJ = Math.min(m, i + 6);
+      for (let j = i + 2; j <= maxJ; j += 1) {
+        const winBends = logicalBends(pts.slice(i, j + 1)).length;
+        const maxBends = Math.min(2, Math.max(1, winBends));
+        const subs = simpleShapeCandidates(pts[i], pts[j], diagMax, maxBends, step);
+        const lo = Math.max(0, i - 1); const hi = Math.min(pts.length - 1, j + 1);
+        let origLocalPen = null;
+        iCur = i; jCur = j;
+        for (const rawSub of subs) {
+          const sub = mergeCollinear(rawSub);
+          const cand = mergeCollinear([...pts.slice(0, i), ...sub, ...pts.slice(j + 1)]);
+          const s = quickScore(cand);
+          if (seen.has(s.key)) continue;
+          seen.add(s.key);
+          // 必须严格减少弯数，或弯数相同但顶点数更少且不更长，或弯数和顶点数相同但长度显著更短
+          const improved = s.bends < cur.bends
+            || (s.bends === cur.bends && s.verts < cur.verts && s.len <= cur.len + 1e-6)
+            || (s.bends === cur.bends && s.verts <= cur.verts && s.len < cur.len - 0.5 && costOf(s) <= costOf(cur) + 1e-6);
+          if (!improved) continue;
+          if (isStrictlyWorseThanBest(s, best)) continue;
+          if (penOf && origLocalPen === null) origLocalPen = zonePenaltyOf(S, penOf, o.L, pts.slice(lo, hi + 1));
+          if (!checkCandidate(cand, sub, origLong, lo, hi, origLocalPen || 0)) continue;
+          if (!best || isBetter(s, best)) best = s;
+        }
+      }
+    }
+
+    if (!best) break;
+    pts = best.cand;
+  }
+
+  // 若仍有避障造成的不可避免小错位且挤在端角附近形成锯齿（zigzagWindow 内 ≥ zigzagTurns 个弯），
+  // 尝试把该 45° 错位沿同向长直段滑动到空旷中段，保持弯数与线长不变的同时消除锯齿
+  const rb = S.ctx.layout && S.ctx.layout.routeBeauty;
+  const zzWin = rb ? rb.zigzagWindow.v : 150;
+  const zzTurns = rb ? rb.zigzagTurns.v : 3;
+  const countZigzags = (poly) => {
+    const bs = logicalBends(poly);
+    let cnt = 0;
+    let idx = 0;
+    while (idx + zzTurns - 1 < bs.length) {
+      let end = idx;
+      while (end + 1 < bs.length && bs[end + 1].s - bs[idx].s <= zzWin + 1e-6) end += 1;
+      if (end - idx + 1 >= zzTurns) { cnt += 1; idx = end + 1; } else { idx += 1; }
+    }
+    return cnt;
+  };
+  let curZz = countZigzags(pts);
+  if (curZz > 0 && pts.length >= 4) {
+    const origLong = diagMax > 0 ? countLongDiags(pts, diagMax) : 0;
+    for (let guard = 0; guard < 10 && curZz > 0; guard += 1) {
+      let bestSlide = null;
+      const m = pts.length - 1;
+      for (let i = 0; i + 2 < m; i += 1) {
+        const a = pts[i]; const b = pts[i + 1]; const c = pts[i + 2]; const d = pts[i + 3];
+        const d1 = segDir(a, b); const d2 = segDir(b, c); const d3 = segDir(c, d);
+        if (d1 < 0 || d1 !== d3 || (d1 & 1) !== 0 || d2 < 0 || (d2 & 1) !== 1) continue;
+        const isH = d1 === 0 || d1 === 4;
+        const axisDir = isH ? Math.sign(b[0] - a[0]) : Math.sign(b[1] - a[1]);
+        const jogSpan = isH ? Math.abs(c[0] - b[0]) : Math.abs(c[1] - b[1]);
+        const totalSpan = isH ? Math.abs(d[0] - a[0]) : Math.abs(d[1] - a[1]);
+        const avail = totalSpan - jogSpan;
+        if (avail <= step * 2) continue;
+        const lo = Math.max(0, i - 1); const hi = Math.min(pts.length - 1, i + 4);
+        const origLocalPen = penOf ? zonePenaltyOf(S, penOf, o.L, pts.slice(lo, hi + 1)) : 0;
+        iCur = i; jCur = i + 3;
+        for (const frac of [0.5, 0.33, 0.67, 0.25, 0.75]) {
+          const off = Math.round((avail * frac) / step) * step;
+          if (off <= 1e-6 || off >= avail - 1e-6) continue;
+          const nb = isH ? pt([a[0] + axisDir * off, a[1]]) : pt([a[0], a[1] + axisDir * off]);
+          const nc = isH ? pt([nb[0] + (c[0] - b[0]), d[1]]) : pt([d[0], nb[1] + (c[1] - b[1])]);
+          const sub = [a, nb, nc, d];
+          const cand = mergeCollinear([...pts.slice(0, i), ...sub, ...pts.slice(i + 4)]);
+          const zz = countZigzags(cand);
+          if (zz >= curZz) continue;
+          if (!checkCandidate(cand, sub, origLong, lo, hi, origLocalPen)) continue;
+          if (!bestSlide || zz < bestSlide.zz) bestSlide = { cand, zz };
+        }
+      }
+      if (!bestSlide) break;
+      pts = bestSlide.cand;
+      curZz = bestSlide.zz;
+    }
+  }
+  return pts;
+}
+
 /**
  * 把一次搜索的结果变成铜：同层的连续一段是一条走线，换层处是过孔，收窄引出段单独一条。
  * @returns {{tracks: object[], vias: object[], necks: object[], diagExceptions: object[], length: number, start: number[], end: number[]}}
@@ -425,20 +675,40 @@ export function buildPieces(S, P, res, opts = {}) {
     if (!changed) break;
   }
 
-  // 正交化（第 3.1 节）：仅在非诊断/非软搜索模式下记录例外，或对所有 strict 路径把 > diagMax 的斜线换成横平竖直为主
+  // 正交化（第 3.1 节）与少弯拉直（03g 第 3.3 节）：仅在 strict 模式下执行
   const diagExceptions = [];
-  if (diagMax > 0 && P.mode !== 'soft' && P.mode !== 'diag') {
+  if (P.mode !== 'soft' && P.mode !== 'diag') {
     const sameNetByLayer = opts.sameNetByLayer || { 1: [], 2: [] };
+    const penOf = cellPenalties(S, P);
+    const findPadObs = (label) => {
+      if (!label) return null;
+      const dot = label.indexOf('.');
+      if (dot < 0) return null;
+      const ref = label.slice(0, dot); const num = label.slice(dot + 1);
+      return S.fixedObs.find((x) => x.kind === 'pad' && x.ref === ref && x.num === num) || null;
+    };
+    const startPad = !src.stub ? findPadObs(src.pad) : null;
+    const endPad = !tgt.stub ? findPadObs(tgt.pad) : null;
+
     runs.forEach((r, k) => {
-      const resO = orthogonalize(S, r.pts, {
-        net: P.net, w: P.w, L: r.L, factor,
-        startMask: k === 0 ? startMask : 0xff,
-        endMask: k === runs.length - 1 ? endMask : 0xff,
-        diagMax,
-        sameNetSegs: sameNetByLayer[r.L] || []
+      const sm = k === 0 ? startMask : 0xff;
+      const em = k === runs.length - 1 ? endMask : 0xff;
+      if (diagMax > 0) {
+        const resO = orthogonalize(S, r.pts, {
+          net: P.net, w: P.w, L: r.L, factor,
+          startMask: sm, endMask: em, diagMax,
+          sameNetSegs: sameNetByLayer[r.L] || []
+        });
+        r.pts = resO.points;
+        diagExceptions.push(...resO.exceptions);
+      }
+      r.pts = simplifyBends(S, r.pts, {
+        net: P.net, w: P.w, L: r.L, factor, penOf,
+        startMask: sm, endMask: em, diagMax,
+        sameNetSegs: sameNetByLayer[r.L] || [],
+        startPad: k === 0 ? startPad : null,
+        endPad: k === runs.length - 1 ? endPad : null
       });
-      r.pts = resO.points;
-      diagExceptions.push(...resO.exceptions);
     });
   }
 

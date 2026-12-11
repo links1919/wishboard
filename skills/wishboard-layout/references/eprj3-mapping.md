@@ -42,7 +42,7 @@
 | 热（WL-THM-*） | `pcb.vias` 放在外露焊盘内；`pcb.place` 控制间距 | 铺铜后检查散热铜面积 | 无 |
 | 信号（WL-SIG-001～004） | `pcb.place`、`pcb.tracks`；差分对用 `expect.pairs`；晶振包地过孔写进 `pcb.vias` | 差分走线也可以在客户端完成 | I003、I006 |
 | 天线净空、晶振和电感下方（WL-SIG-005、006） | 禁布区写进 `meta.layout.keepouts`；`pcb.tracks`、`pcb.vias` 避开 | `add-region.js` 画禁布区，避免铺铜进入（重建会丢失） | 无 |
-| 走线与过孔（WL-RTE-003～005、007～010、014） | `pcb.tracks`、`pcb.vias`、`pcb.rules.edgeClearance`；通孔焊盘写进 `meta.layout.throughHole`；斜段上限写进 `meta.layout.diagMax` | 无 | D001、D003、D008～D010、D012 |
+| 走线与过孔（WL-RTE-003～005、007～010、014～018） | `pcb.tracks`、`pcb.vias`、`pcb.rules.edgeClearance`；通孔焊盘写进 `meta.layout.throughHole`；斜段上限写进 `meta.layout.diagMax`；短跳线上限写进 `meta.layout.jumpMax`；多余弯折与泪滴容差写进 `meta.layout.routeBeauty`；剩余 T 形接头声明写进 `meta.layout.teardrops` | 泪滴由任务 04 在客户端按 `meta.layout.teardrops` 生成 | D001、D003、D008～D010、D012 |
 | 地缝合过孔（WL-RTE-012） | `pcb.vias`（`net: "GND"`）；间距写进 `meta.layout.stitching.pitch_mil` | 无 | 无 |
 | 铺铜（WL-RTE-006、013） | 参数写进 `meta.layout.pours`，供重建后重放 | `eda.js pour` | D004、D006 |
 | Kelvin 采样（WL-RTE-011） | `pcb.tracks` | 无 | 无（人工检查） |
@@ -145,6 +145,8 @@
 | `sameNetViaToPad_mil` | WL-RTE-007 | 同网络过孔边缘到焊盘边缘的下限，默认 6 mil（阻焊开窗约 2 mil 加阻焊桥约 4 mil；WishBoard 默认值，待按嘉立创工艺核实）。风险是焊锡被吸进过孔，不是短路，所以不用电气间距 |
 | `diagMax`（兼容 `diagMax_mil`） | WL-RTE-014、`wish route` | 45° 斜线段长度上限，默认 50 mil（WishBoard 默认值，待校准）。从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免；非 45° 任意角度斜线一律不通过 |
 | `jumpMax`（兼容 `jumpMax_mil`） | WL-RTE-015 | 短跳线换层长度上限，默认 300 mil（WishBoard 默认值，待校准）。同一网络两个换层过孔之间在另一层走的跳线长度 ≤ `jumpMax` 判为可疑（豁免 GND 扇出/缝合过孔、导热过孔、穿越禁布区或安装孔禁布圆的必要换层） |
+| `routeBeauty` | WL-RTE-016、017、`wish route` | 布线美观阈值（全部为 WishBoard 默认值，待校准）：`stepMax`（30 mil，小台阶最大错开）、`zigzagWindow`（150 mil，锯齿窗口）、`zigzagTurns`（3，锯齿转向次数）、`teardropTol`（2 mil，T 形接头与泪滴坐标匹配容差） |
+| `teardrops[]` | WL-RTE-017、`wish route` | 无法避免的走线中段 T 形接头泪滴声明（见 `schemas/teardrops.schema.json`、`wish schema teardrops`）：`{ at: [x, y], net, layer, trunkWidth, branchWidth, note }`。**泪滴由任务 04 在客户端生成**，design.json 中只保存声明 |
 | `passiveAlign` | WL-PART-005～007、`wish tidy` | 无源件整齐摆放阈值（全部为 WishBoard 默认值，待校准）：`pairMaxDist_mil`（150）、`alignTol_mil`（0.5）、`nearAlignMax_mil`（15）、`pitchTol_mil`（2）、`minBodyGap_mil`（20）、`minFillRatio`（0.25）、`stragglerDist_mil`（150） |
 | `thermalVias` | WL-THM-001 | 位号 → 芯片手册推荐的外露焊盘导热过孔数；省略时按 ≥ 2 |
 | `testPoints[]` | WL-DFM-005 | 兼作测试点的焊盘：`{net, pad}` |

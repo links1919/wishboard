@@ -130,6 +130,33 @@ function normLayout(meta) {
         stragglerDist: opt('stragglerDist_mil', 'stragglerDist', 150)
       };
     })(),
+    // 布线美观阈值（WL-RTE-016、WL-RTE-017，作者布线经验 E12、E13）。全部为 WishBoard 默认值，待校准；支持 meta.layout.* 或 meta.layout.routeBeauty.* 覆盖。
+    routeBeauty: (() => {
+      const rb = isObj(L.routeBeauty) ? L.routeBeauty : {};
+      const opt = (keys, def, allowZero = false) => {
+        const ok = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && (allowZero ? Number(v) >= 0 : Number(v) > 0);
+        for (const [obj, pre] of [[rb, 'meta.layout.routeBeauty'], [L, 'meta.layout']]) {
+          for (const k of keys) if (ok(obj[k])) return { v: Number(obj[k]), declared: true, key: `${pre}.${k}` };
+        }
+        return { v: def, declared: false, key: null };
+      };
+      return {
+        stepMax: opt(['stepMax_mil', 'stepMax'], 30),
+        zigzagWindow: opt(['zigzagWindow_mil', 'zigzagWindow'], 150),
+        zigzagTurns: opt(['zigzagTurns'], 3),
+        teardropTol: opt(['teardropTol_mil', 'teardropTol'], 2, true)
+      };
+    })(),
+    teardrops: (Array.isArray(L.teardrops) ? L.teardrops : [])
+      .filter((t) => isObj(t) && Array.isArray(t.at) && t.at.length === 2 && t.at.every((v) => Number.isFinite(Number(v))) && t.net)
+      .map((t) => ({
+        at: [Number(t.at[0]), Number(t.at[1])],
+        net: String(t.net),
+        layer: Number(t.layer) === 2 ? 2 : 1,
+        trunkWidth: Number(t.trunkWidth) > 0 ? Number(t.trunkWidth) : null,
+        branchWidth: Number(t.branchWidth) > 0 ? Number(t.branchWidth) : null,
+        note: t.note ? String(t.note) : null
+      })),
     throughHole: list(L.throughHole),
     testPoints: Array.isArray(L.testPoints) ? L.testPoints.filter((t) => isObj(t) && t.net) : []
   };

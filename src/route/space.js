@@ -267,6 +267,17 @@ export class Space {
     this._paintEntryInto(entry, code);
   }
 
+  /** 返回指定已布网络在给定线宽下占用的走线格与过孔格（含 MULTI 重叠格），供二次拆线软搜索严格避开该网络。 */
+  avoidSetsFor(net, w) {
+    const cu = this.auto.get(net);
+    if (!cu) return null;
+    this.width(w);
+    const entry = this._netPaintEntry(net, cu);
+    const wKey = Math.round(w * 1000);
+    if (!entry.byWidth.has(wKey) || !entry.viaCells) this._paintEntryInto(entry, this.codeOf(net));
+    return { track: new Set(entry.byWidth.get(wKey) || []), via: new Set(entry.viaCells || []) };
+  }
+
   paintVia(o, code) {
     const g = this.grid;
     const R = this.clearance + this.via.D / 2;
@@ -367,16 +378,13 @@ export class Space {
 
   /**
    * 一组铜（一个或多个岛）上可以作为起点 / 终点的格子。
+   * 焊盘与过孔优先于走线中段；落在走线中段（形成 T 形接头）按 o.teeCost 加罚。
    * @param {object[]} copper 同网络的铜（障碍物格式）
-   * @param {{net, w, wn, layers: number[], role, neckAll: boolean, arms, cost}} o
-   * @returns {Array<{L, c, mask, cost, stub: null|{T, P, d, len, width, pad}, pad?, at}>}
+   * @param {{net, w, wn, layers: number[], role, neckAll: boolean, arms, teeCost?: number}} o
+   * @returns {Array<{L, c, mask, cost, stub: null|{T, P, d, len, width, pad}, pad?, isTee?: boolean, at}>}
    */
   terminals(copper, o) {
-    // 已经接了同网络走线或过孔的焊盘，焊盘内部不作端点：lint 的连接图（netgraph.js）不允许路径穿过别的焊盘中心，
-    // 新走线落在这种焊盘里，lint 就认为两边不连通。先不用这些焊盘；整组一个端点都没有时才用上
-    const busy = this.attachedPads(copper);
-    const first = this.terminalsOf(copper, o, busy);
-    return first.length || !busy.size ? first : this.terminalsOf(copper, o, new Set());
+    return this.terminalsOf(copper, o, new Set());
   }
 
   /** copper 中已有同网络走线端点或过孔落在里面的焊盘（"位号.焊盘号"）。 */
@@ -394,77 +402,115 @@ export class Space {
     return out;
   }
 
-  terminalsOf(copper, o, busy) {
+  terminalsOf(copper, o, busy = new Set()) {
     const g = this.grid;
     const code = this.codeOf(o.net);
     const ground = this.isGround(o.net);
     const tab = this.width(o.w).live;
-    const out = [];
-    const seen = new Set();
+    const teeCost = Number(o.teeCost) > 0 ? Number(o.teeCost) : 0;
+    const byKey = new Map();
     const pads = copper.filter((x) => x.kind === 'pad');
+    const vias = copper.filter((x) => x.kind === 'via');
+    const tracks = copper.filter((x) => x.kind === 'track');
     const padRefs = pads.map((x) => this.ctx.parts.get(x.ref)?.pads.find((p) => p.num === x.num)).filter(Boolean);
+    const allNetPads = this.ctx.pads.filter((q) => q.net === o.net);
     // 落在比线窄的同网络焊盘里的点（收窄段在焊盘里的那一头、焊盘里的导热过孔）不作端点：
     // 从这里以全宽出线，走线端点就落在窄焊盘里（WL-RTE-009）。窄焊盘只能经收窄引出段进出
-    const narrowPads = this.ctx.pads.filter((q) => q.net === o.net && Math.min(q.w, q.h) < o.w - 1e-9);
+    const narrowPads = allNetPads.filter((q) => Math.min(q.w, q.h) < o.w - 1e-9);
     const inNarrow = (L, p) => narrowPads.some((q) => q.layers.includes(L) && G.pointInRect(p, q.rect, 0.01));
+    const inAnyPad = (L, p) => allNetPads.some((q) => q.layers.includes(L) && G.pointInRect(p, q.rect, 0.01));
+    const onAnyVia = (p) => vias.some((v) => G.dist(p, v.shape.c) <= (v.diameter || this.via.D) / 2 + 0.01);
     const push = (t) => {
       const k = `${t.L}:${t.c}`;
-      if (seen.has(k)) return;
-      seen.add(k);
-      out.push(t);
+      const prev = byKey.get(k);
+      if (!prev || t.cost < prev.cost - 1e-9 || (Math.abs(t.cost - prev.cost) <= 1e-9 && !t.isTee && prev.isTee)) {
+        byKey.set(k, t);
+      }
     };
-    for (const x of copper) {
+
+    // 1. 焊盘端点优先（焊盘向内缩进半个线宽的区域均可作为落点，偏差在范围内时直线进焊盘；无格点时退回 0.5 mil）
+    for (const x of pads) {
+      const narrow = Math.min(x.w, x.h);
+      if (o.w > narrow + 1e-9 || busy.has(`${x.ref}.${x.num}`)) continue;
+      const b = shapeBBox(x.shape);
+      const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
+      const ctr = x.center || shapeCenterOf(x.shape);
+      for (const L of x.layers) {
+        if (!o.layers.includes(L)) continue;
+        const off = (L - 1) * g.N;
+        const inset = Math.max(0.5, o.w / 2);
+        const widePts = [];
+        const edgePts = [];
+        for (let j = j1; j <= j2; j += 1) {
+          for (let i = i1; i <= i2; i += 1) {
+            const c = g.cell(i, j);
+            const p = [i * g.step, j * g.step];
+            const inWide = insidePad(p, x.shape, inset);
+            if (!inWide && !insidePad(p, x.shape, 0.5)) continue;
+            if (!passable(tab[off + c], code, ground)) continue;
+            if (inWide) widePts.push({ c, p, edge: false });
+            else edgePts.push({ c, p, edge: true });
+          }
+        }
+        // 优先把“焊盘向内缩进半个线宽”的格点作为终点（偏差在范围内直线进焊盘、铜皮不出界）；
+        // 仅在 0.5 mil 内缘的格点保留作紧密封装出线兜底（加足够高的边缘偏置 40，宽裕焊盘不会为省十几 mil 而挂到焊盘角上）
+        const chosen = widePts.length ? [...widePts, ...edgePts] : edgePts;
+        for (const { c, p, edge } of chosen) {
+          push({ L, c, mask: 0xff, cost: (edge && widePts.length ? 40 : 0) + 0.01 * G.dist(p, ctr), stub: null, at: p, pad: `${x.ref}.${x.num}`, isTee: false });
+        }
+      }
+    }
+
+    // 2. 过孔端点（不在焊盘内、不算走线中段 T 形接头）
+    for (const x of vias) {
       for (const L of x.layers) {
         if (!o.layers.includes(L)) continue;
         const off = (L - 1) * g.N;
         const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
-        if (x.kind === 'pad') {
-          const narrow = Math.min(x.w, x.h);
-          if (o.w <= narrow + 1e-9 && !busy.has(`${x.ref}.${x.num}`)) {
-            const b = shapeBBox(x.shape);
-            const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
-            for (let j = j1; j <= j2; j += 1) {
-              for (let i = i1; i <= i2; i += 1) {
-                const c = g.cell(i, j);
-                const p = [i * g.step, j * g.step];
-                if (!insidePad(p, x.shape, 0.5)) continue;
-                if (!passable(tab[off + c], code, ground)) continue;
-                // 偏离焊盘中心每 mil 加 0.2：同样长的路，优先从焊盘中心线进出（好看，也和 lint 的路径一致）
-                const ctr = x.center || shapeCenterOf(x.shape);
-                push({ L, c, mask: 0xff, cost: 0.2 * G.dist(p, ctr), stub: null, at: p, pad: `${x.ref}.${x.num}` });
-              }
-            }
+        const c = g.cellAt(x.shape.c, 0.25);
+        if (c < 0 || !passable(tab[off + c], code, ground) || inNarrow(L, x.shape.c)) continue;
+        push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, x.shape.c, o.role), cost: 0, stub: null, at: x.shape.c, isTee: false });
+      }
+    }
+
+    // 3. 走线端点与中段：开放端头（例如功能块端口锚点，仅 1 条臂且不在其他段中段）不加 T 罚分；走线中段或已有拐点处加罚 teeCost
+    for (const x of tracks) {
+      for (const L of x.layers) {
+        if (!o.layers.includes(L)) continue;
+        const off = (L - 1) * g.N;
+        const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
+        const { a, b } = x.shape;
+        const bb = G.rectOfPoints([a, b]);
+        const { i1, i2, j1, j2 } = g.range(bb.x1 - 0.3, bb.y1 - 0.3, bb.x2 + 0.3, bb.y2 + 0.3);
+        for (let j = j1; j <= j2; j += 1) {
+          for (let i = i1; i <= i2; i += 1) {
+            const p = [i * g.step, j * g.step];
+            if (G.pointSegDist(p, a, b) > 0.25) continue;
+            if (inNarrow(L, p)) continue;
+            const c = g.cell(i, j);
+            if (!passable(tab[off + c], code, ground)) continue;
+            const armList = o.arms && o.arms.get(`${L}|${p[0].toFixed(3)},${p[1].toFixed(3)}`);
+            const atSegEnd = G.dist(p, a) <= 0.25 || G.dist(p, b) <= 0.25;
+            const isOpenEnd = atSegEnd && armList && armList.length === 1
+              && !tracks.some((other) => other !== x && other.layers.includes(L) && G.pointOnSegmentInterior(p, other.shape.a, other.shape.b, 0.5));
+            const isTee = !isOpenEnd && !inAnyPad(L, p) && !onAnyVia(p);
+            push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, p, o.role), cost: isTee ? teeCost : 0, stub: null, at: p, isTee });
           }
-        } else if (x.kind === 'track') {
-          const { a, b } = x.shape;
-          const bb = G.rectOfPoints([a, b]);
-          const { i1, i2, j1, j2 } = g.range(bb.x1 - 0.3, bb.y1 - 0.3, bb.x2 + 0.3, bb.y2 + 0.3);
-          for (let j = j1; j <= j2; j += 1) {
-            for (let i = i1; i <= i2; i += 1) {
-              const p = [i * g.step, j * g.step];
-              if (G.pointSegDist(p, a, b) > 0.25) continue;
-              if (inNarrow(L, p)) continue;
-              const c = g.cell(i, j);
-              if (!passable(tab[off + c], code, ground)) continue;
-              push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, p, o.role), cost: 0, stub: null, at: p });
-            }
-          }
-        } else if (x.kind === 'via') {
-          const c = g.cellAt(x.shape.c, 0.25);
-          if (c < 0 || !passable(tab[off + c], code, ground) || inNarrow(L, x.shape.c)) continue;
-          push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, x.shape.c, o.role), cost: 0, stub: null, at: x.shape.c });
         }
       }
     }
-    // 收窄引出段：焊盘比线窄（WL-RTE-009），或焊盘里没有能以全宽走的格子，或调用方要求全部焊盘都试
+
+    // 4. 收窄引出段：焊盘比线窄（WL-RTE-009），或焊盘里没有能以全宽走的格子，或调用方要求全部焊盘都试
+    const out = [...byKey.values()];
     if (o.wn && o.wn < o.w) {
       const direct = new Set(out.filter((t) => t.pad).map((t) => t.pad));
       for (const x of pads) {
         const narrow = Math.min(x.w, x.h);
         if (busy.has(`${x.ref}.${x.num}`)) continue;
         if (!o.neckAll && o.w <= narrow + 1e-9 && direct.has(`${x.ref}.${x.num}`)) continue;
-        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: s.len * (1 + this.p.cost.neck), stub: s, at: s.P });
+        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
       }
+      return [...byKey.values()];
     }
     return out;
   }
@@ -483,14 +529,23 @@ export class Space {
     const res = new Map();
     const b = shapeBBox(x.shape);
     const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
+    const inset = Math.max(0.5, o.wn / 2);
     for (const L of x.layers) {
       if (!o.layers.includes(L)) continue;
       const off = (L - 1) * g.N;
-      for (let j = j1; j <= j2; j += 1) {
-        for (let i = i1; i <= i2; i += 1) {
-          const T = [i * g.step, j * g.step];
-          if (!insidePad(T, x.shape, 0.5)) continue;
-          if (!passable(narrowTab[off + g.cell(i, j)], code, ground)) continue;
+      const padCells = [];
+      for (const ins of [inset, 0.5]) {
+        for (let j = j1; j <= j2; j += 1) {
+          for (let i = i1; i <= i2; i += 1) {
+            const T = [i * g.step, j * g.step];
+            if (!insidePad(T, x.shape, ins)) continue;
+            if (!passable(narrowTab[off + g.cell(i, j)], code, ground)) continue;
+            padCells.push([i, j, T]);
+          }
+        }
+        if (padCells.length > 0 || ins <= 0.5 + 1e-9) break;
+      }
+      for (const [i, j, T] of padCells) {
           for (let d = 0; d < 8; d += 1) {
             const stepLen = d & 1 ? g.step * Math.SQRT2 : g.step;
             for (let k = 1; k * stepLen <= Lmax + 1e-9; k += 1) {
@@ -514,7 +569,6 @@ export class Space {
               break;
             }
           }
-        }
       }
     }
     return [...res.values()];

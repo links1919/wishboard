@@ -1,17 +1,4 @@
 {
   "version": 1,
-  "tracks": [
-    { "net": "VBUS", "layer": 1, "width": 20, "from": "usb.VBUS", "to": "chg.VIN", "note": "USB 块右侧锚点与充电块左侧锚点同高，直连 70 mil" },
-    { "net": "VBAT", "layer": 1, "width": 20, "from": "chg.BAT", "to": [1795, 515],
-      "via": [[1275, 980], [1295, 960], [1295, 535], [1315, 515]],
-      "note": "充电输出沿充电块与保护块之间的通道下行，再从保护块下方横向接到电池主干（T 形接在下一条线上）" },
-    { "net": "VBAT", "layer": 1, "width": 20, "from": "sw.IN", "to": "prot.BAT", "note": "电池主干：开关输入与保护块 BAT 锚点上下对齐，一条竖线" },
-    { "net": "VSYS", "layer": 1, "width": 20, "from": "sw.OUT", "to": "osc.VCC",
-      "via": [[1495, 480], [760, 480], [740, 500], [740, 575], [720, 595], [395, 595], [375, 575]],
-      "note": "开关输出从 LED 块上方向左，经 555 块与 LED 块之间的缝隙上到 555 块上方，再下到 VCC 锚点" },
-    { "net": "VSYS", "layer": 1, "width": 20, "from": "led.VCC", "to": [900, 480], "via": [[900, 455]], "note": "LED 块 VCC 锚点向左上 45° 引出再直上，T 形接到 VSYS（避免在锚点处形成直角）" },
-    { "net": "TMR_OUT", "layer": 1, "width": 10, "from": "osc.OUT", "to": "led.IN",
-      "via": [[715, 70], [740, 95], [740, 155], [760, 175]],
-      "note": "555 输出在两块之间的缝隙里折到 LED 块左侧的输入锚点" }
-  ]
+  "tracks": []
 }

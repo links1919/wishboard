@@ -16,7 +16,7 @@ test('退出码 1：基线有 must 级别的不通过（默认 --fail-on must）
   const r = run(['lint-pcb', '--design', DESIGN, '--geometry', GEOMETRY]);
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /\[不通过\] WL-MECH-002/);
-  assert.match(r.stdout, /通过率（不计不适用和人工检查）：13 \/ 36/);
+  assert.match(r.stdout, /通过率（不计不适用和人工检查）：13 \/ 39/);
   assert.equal(r.stderr, '', '规则与实现一一对应时不应有警告');
 });
 
@@ -61,7 +61,7 @@ test('退出码 2：输入错误（文件缺失、JSON 解析失败、未知参�
 test('--format json 可解析；--format md --out 写文件并只在终端打印一行摘要', () => {
   const j = run(['lint-pcb', '--design', DESIGN, '--geometry', GEOMETRY, '--format', 'json', '--fail-on', 'none']);
   const data = JSON.parse(j.stdout);
-  assert.equal(data.results.length, 59);
+  assert.equal(data.results.length, 62);
   assert.equal(data.summary.counts.pass, 13);
   assert.equal(data.inputs.design, 'test/fixtures/555-baseline/design.json', '报告中的路径统一用正斜杠');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-md-'));
@@ -69,10 +69,10 @@ test('--format json 可解析；--format md --out 写文件并只在终端打印
     const out = path.join(tmp, 'sub', 'report.md');
     const r = run(['lint-pcb', '--design', DESIGN, '--geometry', GEOMETRY, '--format', 'md', '--out', out]);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /^已写入 .*通过 13，不通过 20，无法判断 3，不适用 10，人工检查 13\s*$/);
+    assert.match(r.stdout, /^已写入 .*通过 13，不通过 23，无法判断 3，不适用 10，人工检查 13\s*$/);
     const md = fs.readFileSync(out, 'utf8');
     assert.match(md, /^# wish lint-pcb 布局检查报告/);
-    assert.match(md, /通过率（不计“不适用”和“人工检查”）：13 \/ 36/);
+    assert.match(md, /通过率（不计“不适用”和“人工检查”）：13 \/ 39/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

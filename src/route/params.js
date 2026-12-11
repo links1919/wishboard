@@ -23,7 +23,9 @@ export const DEFAULTS = Object.freeze({
   cost: Object.freeze({
     via: 300, // 一个过孔折合多少 mil 走线（由 B1～B3 与 T1 校准选定，避免短跳线式换层）
     viaHighCurrent: 1200, // 持续电流 ≥ 500 mA 的网络（按 4× 同比例调整，WL-RTE-008 要求换层用 2 个过孔，尽量不换层）
-    turn: 5, // 每转 45° 加罚，少拐弯、少锯齿
+    turn: 20, // 每转 45° 加罚，少拐弯、少台阶、少锯齿（由 B1～B3、L1、T1 校准选定）
+    tee: 120, // 信号网络在走线中段分叉（形成 T 形接头）加罚：优先焊盘到焊盘连接，同时不因躲 T 形接头而宁可打一对换层过孔（由基准校准选定）
+    teePower: 80, // 电源网络在走线中段分叉加罚（比信号网络轻；地网络不布线不受影响）
     diagonal: 1.35, // 斜走的长度按几倍算（八方向距离是 1）：配合后处理正交化（post.js），由基准 B1～B3 实测选定（docs/route-bench.md）
     bottom: 3, // WL-RTE-005：底层每 mil 加罚（底层走线代价是顶层的 4 倍）
     edgeNear: 2, // WL-RTE-003：铜边离板边 < 40 mil
@@ -44,7 +46,18 @@ export function resolveParams(o = {}) {
   const p = { ...DEFAULTS, cost: { ...DEFAULTS.cost }, via: { ...DEFAULTS.via } };
   for (const [k, v] of Object.entries(o || {})) {
     if (v === undefined || v === null) continue;
-    if (k === 'cost' && typeof v === 'object') Object.assign(p.cost, v);
+    if (k === 'cost' && typeof v === 'object') {
+      const { tee, ...rest } = v;
+      Object.assign(p.cost, rest);
+      if (tee !== undefined && tee !== null) {
+        if (typeof tee === 'object') {
+          if (Number.isFinite(Number(tee.signal))) p.cost.tee = Number(tee.signal);
+          if (Number.isFinite(Number(tee.power))) p.cost.teePower = Number(tee.power);
+        } else if (Number.isFinite(Number(tee))) {
+          p.cost.tee = Number(tee);
+        }
+      }
+    }
     else if (k === 'via' && typeof v === 'object') Object.assign(p.via, v);
     else p[k] = v;
   }

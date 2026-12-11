@@ -5,12 +5,12 @@
   "summary": {
     "counts": {
       "pass": 13,
-      "fail": 20,
+      "fail": 23,
       "unknown": 3,
       "na": 10,
       "manual": 13
     },
-    "passRate": "13 / 36"
+    "passRate": "13 / 39"
   },
   "status": {
     "WL-MECH-001": "unknown",
@@ -60,6 +60,9 @@
     "WL-RTE-013": "na",
     "WL-RTE-014": "pass",
     "WL-RTE-015": "pass",
+    "WL-RTE-016": "fail",
+    "WL-RTE-017": "fail",
+    "WL-RTE-018": "fail",
     "WL-DFM-001": "fail",
     "WL-DFM-002": "fail",
     "WL-DFM-003": "fail",

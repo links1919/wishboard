@@ -1,18 +1,18 @@
 // 第 7 步 route：
-//   L1（工具）：板模板的块间走线在第 6 步已经合并，这里确认整板完全连通；
+//   L1（工具）：先保留板模板 routes.json 中可能的手工走线（当前 555-breathing-typec 为空），再由 wish route 自动布齐块间网络并补缝合过孔；
 //   L2（工具）：wish route 自动布线；
 //   L3（模型写 routes.json）：先校验并合并模型写的走线，再由 wish route 补齐其余网络（模型写的走线不动）。
-// L2、L3 的流程：
-//   1. 读 routes.json 里模型写的条目（没有 "auto": true 的；L2 通常没有），展开，不补缝合过孔；
+// L1～L3 的流程：
+//   1. 读 routes.json 里非自动条目（没有 "auto": true 的；L1 首次运行取板模板的 routes.json，L2 通常为空），展开，不补缝合过孔；
 //   2. wish route 布其余网络、打 GND 扇出过孔；布不通 → 每个网络一条 RTE-R01，附失败诊断和 2～4 个选项，
 //      只写 reports/route.json，不动 design.json（改了 floorplan.json 再 check，状态机回到第 5 步）；
-//   3. 布通 → routes.json = 模型条目 + 工具条目（"auto": true），按它重新展开、补缝合过孔，写 design.json、geometry.json；
+//   3. 布通 → routes.json = 手工/模型条目 + 工具条目（"auto": true），按它重新展开、补缝合过孔，写 design.json、geometry.json；
 //   4. 复核：drc-lite 没有间距错误、整板完全连通。
 import fs from 'node:fs';
 import path from 'node:path';
 import { issue } from '../issues.js';
 import { readJsonFile } from '../files.js';
-import { writeWorkJson } from '../work.js';
+import { writeWorkJson, composeWork, boardFor } from '../work.js';
 import { connectivity, runDrcLite } from '../../drc-lite/check.js';
 import { validateWith } from '../../schema/index.js';
 import { routeDesign, setPath } from '../../route/router.js';
@@ -37,26 +37,53 @@ export function failureIssue(f) {
 
 /** 工具走线 → routes.json 的条目（端点写板坐标）。 */
 export function autoRoutes(r) {
+  const teardrops = (r.autoTeardrops || []).map((t) => ({ ...t, auto: true }));
   return {
     tracks: r.autoTracks.map((t) => ({ net: t.net, layer: t.layer, width: t.width, from: t.points[0], to: t.points[t.points.length - 1], ...(t.points.length > 2 ? { via: t.points.slice(1, -1) } : {}), auto: true })),
-    vias: r.autoVias.map((v) => ({ net: v.net, at: v.at, diameter: v.diameter, drill: v.drill, auto: true }))
+    vias: r.autoVias.map((v) => ({ net: v.net, at: v.at, diameter: v.diameter, drill: v.drill, auto: true })),
+    ...(teardrops.length ? { teardrops } : {})
   };
 }
 
-/** routes.json 里模型写的条目（去掉上次工具写的）。 */
+/**
+ * 清理死头之后，把结果写进布线报告：每个剪掉的死头、T 形接头和泪滴声明清理前后的数量。
+ * 报告里的 stats.tees / teardrops 是布线器在清理之前数的，这里改成最终板上的数字。
+ */
+export function writeTrimReport(report, design, trim) {
+  if (!trim) return;
+  report.trim = { deadEnds: trim.deadEnds, trimmed: trim.trimmed, skipped: trim.skipped, tees: trim.tees, teardrops: trim.teardrops };
+  report.stats.tees = trim.tees.after;
+  report.stats.teardrops = trim.teardrops.after;
+  report.teardrops = (design.meta.layout && design.meta.layout.teardrops) || [];
+}
+
+/** routes.json 里非自动条目（去掉上次工具写的；L1 首次运行时取板模板 routes.json）。 */
 function modelRoutes(ctx) {
   const file = path.join(ctx.work, 'routes.json');
   if (!fs.existsSync(file)) {
     if (ctx.level === 'L3') return { issues: [issue('RTE-F01', 'error', 'routes.json', '缺少 routes.json', '按步骤卡写 routes.json（只写你要亲自定的走线，其余由 wish route 补齐；一条都不写就是 {"version": 1, "tracks": []}）')] };
+    if (ctx.level === 'L1') {
+      const w = composeWork(ctx);
+      if (w.composed) {
+        const b = boardFor(w.blocksDoc);
+        if (b.board && b.board.routes) {
+          const tracks = (b.board.routes.tracks || []).filter((t) => !t.auto);
+          const vias = (b.board.routes.vias || []).filter((v) => !v.auto);
+          const teardrops = (b.board.routes.teardrops || []).filter((t) => !t.auto);
+          return { issues: [], routes: { version: 1, tracks, vias, ...(teardrops.length ? { teardrops } : {}) }, model: tracks.length + vias.length };
+        }
+      }
+    }
     return { issues: [], routes: { version: 1, tracks: [], vias: [] }, model: 0 };
   }
   const r = readJsonFile(file);
-  if (!r.ok) return { issues: [issue('RTE-F01', 'error', 'routes.json', r.parse ? `不是合法的 JSON（第 ${r.parse.line} 行第 ${r.parse.col} 列：${r.parse.msg}）` : '读不到 routes.json', ctx.level === 'L3' ? '改成合法的 JSON' : '删掉 routes.json 再运行 check（L2 的 routes.json 由工具生成）')] };
+  if (!r.ok) return { issues: [issue('RTE-F01', 'error', 'routes.json', r.parse ? `不是合法的 JSON（第 ${r.parse.line} 行第 ${r.parse.col} 列：${r.parse.msg}）` : '读不到 routes.json', ctx.level === 'L3' ? '改成合法的 JSON' : `删掉 routes.json 再运行 check（${ctx.level} 的 routes.json 由工具生成）`)] };
   const errs = validateWith('routes', r.data);
   if (errs.length) return { issues: errs.map((e) => issue('RTE-S01', 'error', `routes.json → ${e.path || '（根）'}`, e.msg, e.fix || '照 wish schema routes 改')) };
   const tracks = r.data.tracks.filter((t) => !t.auto);
   const vias = (r.data.vias || []).filter((v) => !v.auto);
-  return { issues: [], routes: { version: 1, tracks, vias }, model: tracks.length + vias.length };
+  const teardrops = (r.data.teardrops || []).filter((t) => !t.auto);
+  return { issues: [], routes: { version: 1, tracks, vias, ...(teardrops.length ? { teardrops } : {}) }, model: tracks.length + vias.length };
 }
 
 function routeWithTool(ctx) {
@@ -99,15 +126,22 @@ function routeWithTool(ctx) {
   }
   // 3. routes.json = 模型条目 + 工具条目；重新展开并补缝合过孔
   const auto = autoRoutes(r);
-  const routes = { version: 1, tracks: [...m.routes.tracks, ...auto.tracks], vias: [...m.routes.vias, ...auto.vias] };
-  const ex2 = expandWork(ctx, { routes, stitch: true, write: false, composed: ex1.composed });
+  const allTd = [...(m.routes.teardrops || []), ...(auto.teardrops || [])];
+  const routes = {
+    version: 1,
+    tracks: [...m.routes.tracks, ...auto.tracks],
+    vias: [...m.routes.vias, ...auto.vias],
+    ...(allTd.length ? { teardrops: allTd } : {})
+  };
+  const ex2 = expandWork(ctx, { routes, stitch: true, write: false, composed: ex1.composed, trim: true, routingMeta: r.meta });
   if (!ex2.ok) return { ok: false, issues: ex2.issues, notes: [...notes, ...ex2.notes] };
   const design = ex2.expanded.design;
-  design.meta.wishboard.routing = r.meta;
+  writeTrimReport(r.report, design, ex2.expanded.trim);
+  writeWorkJson(ctx.work, 'reports/route.json', r.report);
   writeWorkJson(ctx.work, 'routes.json', routes);
   writeWorkJson(ctx.work, 'design.json', design);
   writeWorkJson(ctx.work, 'geometry.json', ex2.expanded.geometry);
-  notes.push(...ex2.notes.filter((n) => /缝合过孔|合并 routes/.test(n)));
+  notes.push(...ex2.notes.filter((n) => /缝合过孔|合并 routes|清理死头/.test(n)));
   notes.push(`已写入 routes.json（模型 ${m.routes.tracks.length} 条 + 工具 ${auto.tracks.length} 条走线，工具 ${auto.vias.length} 个过孔）、design.json、geometry.json`);
   // 4. 复核
   const drc = runDrcLite(design, ex2.expanded.geometry);
@@ -121,11 +155,5 @@ function routeWithTool(ctx) {
 }
 
 export function run(ctx) {
-  if (ctx.level === 'L1') {
-    const d = readJsonFile(path.join(ctx.work, 'design.json'));
-    const g = readJsonFile(path.join(ctx.work, 'geometry.json'));
-    if (!d.ok || !g.ok) return { ok: false, issues: [issue('RTE-F02', 'error', 'design.json', '读不到 design.json 或 geometry.json', '回到第 6 步')] };
-    return connIssues(d.data, g.data, '在 routes.json 里补一条走线，把各组连起来（端点写“实例.端口”）');
-  }
   return routeWithTool(ctx);
 }

@@ -55,7 +55,7 @@ function expandCmd(argv, io) {
     floorplan = readJson(a.floorplan, 'floorplan.json');
   }
   if (a.routes) routes = readJson(a.routes, 'routes.json');
-  const fp = checkFloorplan({ floorplan, composed, library, spec, boardId: a.board || null });
+  const fp = checkFloorplan({ floorplan, composed, library, spec, boardId: a.board || null, routeBeauty: intent });
   if (fp.issues.length) io.stdout(formatIssues(fp.issues));
   if (fp.issues.some((i) => i.level === 'error')) return 1;
   const now = a.date ? new Date(`${a.date}T00:00:00Z`) : new Date();

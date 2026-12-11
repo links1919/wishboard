@@ -22,7 +22,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 | 命令 | 作用 | 退出码 |
 |---|---|---|
-| `wish schema <spec\|blocks\|block\|floorplan\|routes> [--json]` | 打印文件格式的字段表；`--json` 打印完整 JSON Schema | 0；2 格式名写错 |
+| `wish schema <spec\|blocks\|block\|floorplan\|routes\|teardrops> [--json]` | 打印文件格式的字段表；`--json` 打印完整 JSON Schema | 0；2 格式名写错 |
 | `wish blocks list` / `wish blocks show <块 id> [--json]` | 列出功能块库；查看一个块的参数、端口和实例模板（第 3 步用）。查找目录见环境变量 `WISH_BLOCKS_PATH` | 0；2 块 id 不存在 |
 | `wish calc <种类> …` | 指标计算，种类：`555`、`rprog`、`led`、`rc`、`ldo`、`battery`、`series`（E 系列取值）、`trace-width`。详见 `docs/metrics.md` | 0；1 结果超出器件极限；2 参数错误 |
 | `wish verify …` | 校验汇总（第 9 步），见 `docs/verify.md` | 0 通过；1 不通过；2 |
@@ -50,7 +50,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | 4 | compose | 工具 | `design.json`、`geometry.json`、`bom.json` | 已实现（任务 03b） |
 | 5 | floorplan | 模型 | `floorplan.json` | 已实现（任务 03b）；L1 跳过，用板模板 |
 | 6 | expand | 工具 | `design.json` 的坐标 | 已实现（任务 03b） |
-| 7 | route | L1 工具（板模板）／L2 工具（wish route）／L3 模型写 `routes.json` + 工具补齐 | `routes.json`、`design.json`、`geometry.json` | 已实现：L1（任务 03b）；L2、L3 由离线布线器 `wish route` 布线（任务 03c） |
+| 7 | route | L1 工具（保留板模板少量人工走线 + `wish route`）／L2 工具（`wish route`）／L3 模型写 `routes.json` + 工具补齐 | `routes.json`、`design.json`、`geometry.json` | 已实现：L1～L3 均由离线布线器 `wish route` 自动布线或补齐（任务 03c～03g） |
 | 8 | build | 工具（需要嘉立创EDA客户端） | `.eprj3` 工程 | 未实现（任务 04） |
 | 9 | verify | 工具 | `reports/verify.json`、`verify.md` | 已实现（任务 03） |
 | 10 | export | 工具（需要客户端） | Gerber、BOM | 未实现（任务 04） |
@@ -66,12 +66,12 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 （第 7 步 route 在 L2 档位以前也是这样停下、等客户端自动布线；任务 03c 起由离线布线器完成，不再停下。）
 
-### 2.1 第 7 步 route（任务 03c）
+### 2.1 第 7 步 route（任务 03c～03g）
 
 | 档位 | `wish check` 做什么 | 模型做什么 |
 |---|---|---|
-| L1 | 板模板的块间走线在第 6 步已经合并，这里确认整板完全连通 | 什么都不用写 |
-| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），然后打 GND 扇出过孔、补缝合过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
+| L1 | 保留板模板 `routes.json` 中显式声明的人工走线（如有），其余块间网络由 `wish route` 自动布线、清理块模板里没被布线用到的死头（记入 `meta.wishboard.routing.trimmed`，WL-RTE-018）、按清理后的实际 T 形接头写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、补 GND 扇出与缝合过孔并复核 | 什么都不用写 |
+| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），清理死头、写泪滴声明、打 GND 扇出过孔、补缝合过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
 | L3 | 先校验 `routes.json` 里模型写的走线（没有 `"auto": true` 的条目），合并；再由 `wish route` 补齐其余网络 | 只写要亲自定的走线，其余交给工具 |
 
 - 布通：`routes.json` = 模型写的条目 + 工具条目（带 `"auto": true`）；按它重新展开，再补 GND 缝合过孔（L2、L3 的缝合过孔从第 6 步挪到这里，

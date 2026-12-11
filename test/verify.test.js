@@ -82,7 +82,7 @@ test('verify 不带 --project：官方检查跳过；规格达标通过；布局
   assert.equal(r.schema, 'wishboard-verify/1');
   assert.deepEqual(r.gates.map((g) => [g.id, g.verdict]), [['pipeline', 'skip'], ['spec', 'pass'], ['layout', 'fail'], ['official', 'skip']]);
   assert.match(gate(r, 'official').summary, /没有提供工程/);
-  assert.match(gate(r, 'layout').summary, /质量分（通过率）13\/36（36\.1 %）；must 级不通过 4 条、无法判断 1 条（都算不通过）；should 级不通过 14 条、无法判断 2 条（不卡关，只计入通过率）/);
+  assert.match(gate(r, 'layout').summary, /质量分（通过率）13\/39（33\.3 %）；must 级不通过 4 条、无法判断 1 条（都算不通过）；should 级不通过 17 条、无法判断 2 条（不卡关，只计入通过率）/);
   assert.equal(r.verdict, 'fail');
   assert.equal(r.top.length, 5);
   assert.ok(r.top.every((t) => t.gate === 'layout'));

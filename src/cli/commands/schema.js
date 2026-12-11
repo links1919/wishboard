@@ -17,8 +17,8 @@ export const command = {
   name: 'schema',
   order: 6,
   summary: '打印某个文件格式的字段表（写文件前先看，不要凭记忆写字段）',
-  usage: ['node bin/wish.js schema <spec|blocks|floorplan|routes|block> [--json]'],
-  options: ['spec|blocks|block|floorplan|routes  格式名：规格、功能块选择、单个功能块、布局、走线', '--json              打印完整的 JSON Schema（默认打印字段表）'],
+  usage: ['node bin/wish.js schema <spec|blocks|floorplan|routes|teardrops|block> [--json]'],
+  options: ['spec|blocks|block|floorplan|routes|teardrops  格式名：规格、功能块、布局、走线、泪滴声明', '--json              打印完整的 JSON Schema（默认打印字段表）'],
   examples: ['node bin/wish.js schema spec'],
   exit: '0；2 格式名写错',
   run: schema

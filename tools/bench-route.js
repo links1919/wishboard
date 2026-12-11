@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// 布线基准（任务 03c 第 7 节）：B1、B2、B3。结果写进 docs/route-bench.md（文字分析人工写，数字由本脚本给出）。
+// 布线基准（任务 03c～03g）：B1、B2、B3、T1。结果写进 docs/route-bench.md（文字分析人工写，数字由本脚本给出）。
 //   B1：用例 01 的 L2 回放（golden/floorplan.json，55 × 40 mm，与 L1 模板的平面布局不同），第 7 步由 wish route 布 4 个块间网络；
-//       对比 L1 板模板（54 × 37 mm）的人工块间走线。两边器件位置不同，lint 的差异同时来自布局和走线；
-//   B2：L1 板模板的平面布局，不要 routes.json 的人工走线，由 wish route 重布；对比同一布局下的人工走线；
+//       对比 L1 板模板（54 × 37 mm，自 03g 起也由 wish route 布块间走线）。两边器件位置不同，lint 的差异同时来自布局和走线；
+//   B2：L1 板模板的平面布局，去掉人工走线由 wish route 布块间走线（自 03g 起与 L1 一致）；
 //   B3：基线 runs/2026-12-06_opus-5.5_555/design/ 复制到临时目录 → 删掉全部走线和过孔 → 补两面 GND 铺铜声明 →
 //       trace-width 生成线宽 → 从头布全部网络（保留焊盘里的导热过孔；声明了地铜，布完补 GND 缝合过孔）；
 //       对比基线（同样补铺铜和线宽声明后再 lint），两边器件位置完全相同。
+//   T1：基线临时副本 → 补铺铜与线宽声明（同 B3）→ wish tidy 整理无源件摆放 → 删全部走线后 wish route 从头重布。
 //   总线长两边按同一组网络算：不含地网络（工具不给 GND 走线，靠铺铜和扇出连通）；对比一栏的全部线长写在脚注里。
-// 用法：node tools/bench-route.js [B1,B2,B3] [--no-img] [--json] [--md]
-//   默认三个都跑，预览图写到 docs/img/route-b*.svg。B1、B2 也在 npm test 里跑（test/route-pipeline.test.js，带阈值断言）。
+// 用法：node tools/bench-route.js [B1,B2,B3,T1] [--no-img] [--json] [--md]
+//   默认四个都跑，预览图写到 docs/img/。B1～B3、T1 也在 npm test 里跑（test/route-pipeline.test.js，带阈值断言）。
 // 不修改基线目录里的任何文件。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,7 +26,7 @@ import { replayCase } from '../src/cases/replay.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { runLint } from '../src/lint/index.js';
 import { buildContext } from '../src/lint/context.js';
-import { inspectDiagonals, inspectShortJumpers } from '../src/lint/routing.js';
+import { inspectDiagonals, inspectShortJumpers, inspectRouteBends, inspectTeeJunctions, inspectDeadEnds } from '../src/lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
 import { tidyDesign, NEW_RULE_IDS } from '../src/tidy/index.js';
@@ -36,6 +37,7 @@ const BOARD = '555-breathing-typec';
 const SPEC = path.join(ROOT, 'cases', '01-555-breathing-typec', 'golden', 'spec.json');
 const BASELINE = path.join(ROOT, 'runs', '2026-12-06_opus-5.5_555', 'design');
 const NOW = new Date('2026-12-08T00:00:00Z');
+const BEAUTY_RULE_IDS = new Set(['WL-RTE-016', 'WL-RTE-017', 'WL-RTE-018']);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const r1 = (v) => Math.round(v * 10) / 10;
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -71,15 +73,22 @@ function lintOf(design, geometry) {
   const rulesDoc = loadRules(DEFAULT_RULES);
   const rulesNo14 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-014') };
   const rulesNo15 = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => r.id !== 'WL-RTE-015') };
+  const rulesNoBeauty = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => !BEAUTY_RULE_IDS.has(r.id)) };
   const rulesNoNew = { ...rulesDoc, rules: rulesDoc.rules.filter((r) => !NEW_RULE_IDS.has(r.id)) };
   const rep = runLint({ design, geometry, rulesDoc });
   const repNo14 = runLint({ design, geometry, rulesDoc: rulesNo14 });
   const repNo15 = runLint({ design, geometry, rulesDoc: rulesNo15 });
+  const repNoBeauty = runLint({ design, geometry, rulesDoc: rulesNoBeauty });
   const repNoNew = runLint({ design, geometry, rulesDoc: rulesNoNew });
   const s = rep.summary;
   const cat = new Map(rulesDoc.rules.map((r) => [r.id, r]));
   return {
-    passRate: s.passRate, passRateNo14: repNo14.summary.passRate, passRateNo15: repNo15.summary.passRate, passRateNoNew: repNoNew.summary.passRate, counts: s.counts,
+    passRate: s.passRate,
+    passRateNo14: repNo14.summary.passRate,
+    passRateNo15: repNo15.summary.passRate,
+    passRateNoBeauty: repNoBeauty.summary.passRate,
+    passRateNoNew: repNoNew.summary.passRate,
+    counts: s.counts,
     mustFail: rep.results.filter((r) => r.severity === 'must' && r.status === 'fail').map((r) => r.id),
     mustUnknown: rep.results.filter((r) => r.severity === 'must' && r.status === 'unknown').map((r) => r.id),
     status: Object.fromEntries(rep.results.map((r) => [r.id, r.status])),
@@ -109,7 +118,29 @@ function inPadVias(vias, pads) {
   return (vias || []).filter((v) => Array.isArray(v.at) && pads.some((q) => q.net && q.net === v.net && G.pointInRect(v.at, q.rect, -(Number(v.diameter) || 24) / 2)));
 }
 
-function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cmpTracks, cmpVias, elapsed, note, samePlacement = true, stitchVias = null }) {
+function beautyStats(ctx) {
+  const b = inspectRouteBends(ctx);
+  const t = inspectTeeJunctions(ctx);
+  return {
+    beauty: { bends: b.totalBends, smallSteps: b.smallSteps.length, zigzags: b.zigzags.length, simplifiable: b.simplifiable.length },
+    tees: { total: t.tees.length, covered: t.covered.length, missing: t.uncovered.length }
+  };
+}
+
+/** 死头、T 形接头和泪滴声明的“清理前 → 清理后”：做过清理（expand 的 trim）的板用清理时记下的数字，没做过的两头相同。 */
+function trimStats(t, ctx) {
+  const dead = inspectDeadEnds(ctx).deadEnds.length;
+  const tees = inspectTeeJunctions(ctx).tees.length;
+  const declared = (ctx.layout.teardrops || []).length;
+  return {
+    deadEnds: t ? t.deadEnds : { before: dead, after: dead },
+    tees: t ? t.tees : { before: tees, after: tees },
+    teardrops: t ? t.teardrops : { before: declared, after: declared },
+    trimmed: t ? t.trimmed : []
+  };
+}
+
+function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cmpTracks, cmpVias, elapsed, note, samePlacement = true, stitchVias = null, trim = null, cmpTrim = null }) {
   const drc = runDrcLite(design, geometry);
   const conn = connectivity(design, geometry);
   const lint = lintOf(design, geometry);
@@ -127,6 +158,8 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
   const dCmp = inspectDiagonals(cmpTracks, cmpPads, { diagMax });
   const jAuto = inspectShortJumpers(ctx);
   const jCmp = inspectShortJumpers(cmpCtx);
+  const bAuto = beautyStats(ctx);
+  const bCmp = beautyStats(cmpCtx);
   const allNonGndVias = ctx.vias.filter((v) => v.net && !ctx.isGround(v.net) && !inPadVias([v], pads).length).length;
   return {
     name, note,
@@ -143,11 +176,15 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     shortJumperList: jAuto.suspicious.map((j) => ({ net: j.net, length: r1(j.length), v1: j.v1.at, v2: j.v2.at })),
     corners_90: sharpCount(routeT, pads),
     diagonals: { count: dAuto.diagCount, max_mil: r1(dAuto.maxDiag), over_diagMax: dAuto.tooLong.length, non45: dAuto.non45.length, diagMax, exceptions: report.diagExceptions || [] },
+    beauty: bAuto.beauty,
+    tees: bAuto.tees,
+    trim: trimStats(trim, ctx),
     drc_errors: drc.errors.length,
     lint: {
       pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio,
       no14: { pass: lint.passRateNo14.pass, of: lint.passRateNo14.of, ratio: lint.passRateNo14.ratio },
       no15: { pass: lint.passRateNo15.pass, of: lint.passRateNo15.of, ratio: lint.passRateNo15.ratio },
+      noBeauty: { pass: lint.passRateNoBeauty.pass, of: lint.passRateNoBeauty.of, ratio: lint.passRateNoBeauty.ratio },
       noNew: { pass: lint.passRateNoNew.pass, of: lint.passRateNoNew.of, ratio: lint.passRateNoNew.ratio },
       newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lint.status[id]])),
       status: lint.status,
@@ -162,11 +199,15 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
       length_mil: len(cmpSame), length_all_mil: len(cmpTracks),
       vias: cmpVias, shortJumpers: jCmp.suspicious.length, corners_90: sharpCount(cmpTracks, cmpPads),
       diagonals: { count: dCmp.diagCount, max_mil: r1(dCmp.maxDiag), over_diagMax: dCmp.tooLong.length, non45: dCmp.non45.length, diagMax },
+      beauty: bCmp.beauty,
+      tees: bCmp.tees,
+      trim: trimStats(cmpTrim, cmpCtx),
       drc_errors: runDrcLite(cmp.design, cmp.geometry).errors.length,
       lint: {
         pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio,
         no14: { pass: lintCmp.passRateNo14.pass, of: lintCmp.passRateNo14.of, ratio: lintCmp.passRateNo14.ratio },
         no15: { pass: lintCmp.passRateNo15.pass, of: lintCmp.passRateNo15.of, ratio: lintCmp.passRateNo15.ratio },
+        noBeauty: { pass: lintCmp.passRateNoBeauty.pass, of: lintCmp.passRateNoBeauty.of, ratio: lintCmp.passRateNoBeauty.ratio },
         noNew: { pass: lintCmp.passRateNoNew.pass, of: lintCmp.passRateNoNew.of, ratio: lintCmp.passRateNoNew.ratio },
         newRules: Object.fromEntries([...NEW_RULE_IDS].map((id) => [id, lintCmp.status[id]])),
         mustFail: lintCmp.mustFail, mustUnknown: lintCmp.mustUnknown
@@ -178,17 +219,40 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
   };
 }
 
-/** L1 板模板（人工块间走线）展开后的设计，以及 routes.json 里人工走线的折线。 */
+/** L1 板模板展开后的设计（若板模板 routes.json 为空则由 wish route 自动布线），以及块间走线的折线。 */
 export function humanBoard() {
   const spec = readJson(SPEC);
   const library = loadLibrary();
   const b = loadBoard(BOARD);
   const composed = compose({ spec, blocksDoc: b.blocks, library });
-  const ex = expand({ composed, floorplan: b.floorplan, routes: b.routes, intent: b.intent, library, spec, now: NOW });
-  const anchors = ex.design.meta.wishboard.anchors;
-  const end = (e) => (Array.isArray(e) ? e : anchors[e]);
-  const tracks = b.routes.tracks.map((t) => ({ net: t.net, layer: t.layer, width: t.width, points: [end(t.from), ...(t.via || []), end(t.to)] }));
-  return { design: ex.design, geometry: ex.geometry, tracks, vias: (b.routes.vias || []).length, spec, library, board: b, composed };
+  const baseTracks = (b.routes && b.routes.tracks ? b.routes.tracks : []).filter((t) => !t.auto);
+  const baseVias = (b.routes && b.routes.vias ? b.routes.vias : []).filter((v) => !v.auto);
+  const baseTds = (b.routes && b.routes.teardrops ? b.routes.teardrops : []).filter((t) => !t.auto);
+  const baseRoutes = { version: 1, tracks: baseTracks, vias: baseVias, ...(baseTds.length ? { teardrops: baseTds } : {}) };
+  let ex = expand({ composed, floorplan: b.floorplan, routes: baseRoutes, intent: b.intent, library, spec, now: NOW, stitch: false });
+  let tracks;
+  let vias;
+  if (ex.pending.length > 0) {
+    const r = routeDesign(ex.design, ex.geometry, { floorplan: b.floorplan, spec, context: 'pipeline' });
+    const auto = autoRoutes(r);
+    const allTds = [...baseTds, ...(auto.teardrops || [])];
+    const merged = {
+      version: 1,
+      tracks: [...baseTracks, ...auto.tracks],
+      vias: [...baseVias, ...auto.vias],
+      ...(allTds.length ? { teardrops: allTds } : {})
+    };
+    ex = expand({ composed, floorplan: b.floorplan, routes: merged, intent: b.intent, library, spec, now: NOW, stitch: true, trim: true, routingMeta: r.meta });
+    tracks = r.autoTracks.filter((t) => t.kind !== 'fanout');
+    vias = r.autoVias.filter((v) => v.kind !== 'fanout' && v.kind !== 'stitch').length;
+  } else {
+    ex = expand({ composed, floorplan: b.floorplan, routes: baseRoutes, intent: b.intent, library, spec, now: NOW, stitch: true, trim: true });
+    const anchors = ex.design.meta.wishboard.anchors;
+    const end = (e) => (Array.isArray(e) ? e : anchors[e]);
+    tracks = baseTracks.map((t) => ({ net: t.net, layer: t.layer, width: t.width, points: [end(t.from), ...(t.via || []), end(t.to)] }));
+    vias = baseVias.length;
+  }
+  return { design: ex.design, geometry: ex.geometry, tracks, vias, spec, library, board: b, composed, trim: ex.trim };
 }
 
 /** B1：用例 01 的 L2 回放，第 7 步由 wish route 布线。 */
@@ -206,29 +270,28 @@ export async function benchB1() {
     const h = humanBoard();
     const fp = design.meta.wishboard.floorplan;
     return summary('B1', {
-      design, geometry, report, autoTracks, autoVias, cmp: h, cmpTracks: h.tracks, cmpVias: h.vias, samePlacement: false,
+      design, geometry, report, autoTracks, autoVias, cmp: h, cmpTracks: h.tracks, cmpVias: h.vias, samePlacement: false, trim: report.trim || null, cmpTrim: h.trim,
       stitchVias: design.pcb.vias.length - (a.vias.from + a.vias.count),
       elapsed: report.elapsed_ms,
-      note: `平面布局 golden/floorplan.json：板子 ${r1(design.board.width / 39.37)} × ${r1(design.board.height / 39.37)} mm，${Object.entries(fp.blocks).map(([k, v]) => `${k} (${v.x}, ${v.y})${v.rot ? ` rot ${v.rot}` : ''}`).join('、')}；对比的人工走线在 L1 模板的平面布局上（54 × 37 mm），两边器件位置不同。L2 回放全程 ${Date.now() - t0} ms（第 1～7 步），其中布线 ${report.elapsed_ms} ms`
+      note: `平面布局 golden/floorplan.json：板子 ${r1(design.board.width / 39.37)} × ${r1(design.board.height / 39.37)} mm，${Object.entries(fp.blocks).map(([k, v]) => `${k} (${v.x}, ${v.y})${v.rot ? ` rot ${v.rot}` : ''}`).join('、')}；对比对象为 L1 板模板（54 × 37 mm，自 03g 起同样由 wish route 自动布线）。L2 回放全程 ${Date.now() - t0} ms（第 1～7 步），其中布线 ${report.elapsed_ms} ms`
     });
   } finally {
     fs.rmSync(path.dirname(r.work), { recursive: true, force: true });
   }
 }
 
-/** B2：L1 板模板的平面布局，去掉人工块间走线，由 wish route 重布。 */
+/** B2：L1 板模板的平面布局，由 wish route 布块间走线（自 03g 起与 L1 模板一致）。 */
 export function benchB2() {
   const h = humanBoard();
   const { spec, library, board: b, composed } = h;
   const ex1 = expand({ composed, floorplan: b.floorplan, routes: null, intent: b.intent, library, spec, now: NOW, stitch: false });
   const r = routeDesign(ex1.design, ex1.geometry, { floorplan: b.floorplan, spec, context: 'pipeline' });
   const auto = autoRoutes(r);
-  const ex2 = expand({ composed, floorplan: b.floorplan, routes: { version: 1, ...auto }, intent: b.intent, library, spec, now: NOW, stitch: true });
-  ex2.design.meta.wishboard.routing = r.meta;
+  const ex2 = expand({ composed, floorplan: b.floorplan, routes: { version: 1, ...auto }, intent: b.intent, library, spec, now: NOW, stitch: true, trim: true, routingMeta: r.meta });
   return summary('B2', {
     design: ex2.design, geometry: ex2.geometry, report: r.report, autoTracks: r.autoTracks, autoVias: r.autoVias,
     stitchVias: ex2.design.pcb.vias.length - ex1.design.pcb.vias.length - r.autoVias.length,
-    cmp: h, cmpTracks: h.tracks, cmpVias: h.vias, elapsed: r.report.elapsed_ms, note: `布线 ${r.report.elapsed_ms} ms`
+    cmp: h, cmpTracks: h.tracks, cmpVias: h.vias, trim: ex2.trim, cmpTrim: h.trim, elapsed: r.report.elapsed_ms, note: `布线 ${r.report.elapsed_ms} ms`
   });
 }
 
@@ -302,22 +365,27 @@ const pct = (x) => (x === null ? '—' : `${(x * 100).toFixed(1)} %`);
 
 export function formatBench(list) {
   const L = [];
-  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地网络） | 过孔（换层 + 扇出 + 缝合） | 短跳线 | 斜段数 / 最长 mil / 超 diagMax（例外） | 90° 拐角 | drc-lite 错误 | lint（含 / 不含 WL-RTE-015） | must 不通过 / 无法判断 | 拆线重布 / 优化 | 布线耗时 |');
-  L.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
+  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地） | 非地过孔（换层 + 扇出 + 缝合） | 总弯数（小台阶 / 锯齿 / 可简化） | 死头（清理前 → 后） | T 形接头（泪滴声明）清理前 → 后 | 斜段数 / 最长 / 超限 | 90° | drc | lint（62 条 / 不含 016～018） | must 失败/未知 | 拆线 / 优化 | 布线耗时 |');
+  L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  const deadTxt = (t) => `${t.deadEnds.before} → ${t.deadEnds.after}`;
+  const teeTxt = (t) => `${t.tees.before}（${t.teardrops.before}）→ ${t.tees.after}（${t.teardrops.after}）`;
   for (const b of list) {
     const d = b.diagonals;
     const dc = b.cmp.diagonals;
+    const bt = b.beauty;
+    const btc = b.cmp.beauty;
     const optTxt = b.optimization ? `${b.optimization.totalImprovements} 次（省 ${b.optimization.viasSaved} 孔）` : '0 次';
-    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch} | ${b.shortJumpers} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.no15.pass}/${b.lint.no15.of}（${pct(b.lint.no15.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 / ${optTxt} | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
-    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${b.cmp.shortJumpers} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.no15.pass}/${b.cmp.lint.no15.of}（${pct(b.cmp.lint.no15.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
+    L.push(`| ${b.name} 工具 | ${b.nets.routed} / ${b.nets.need} | ${b.length_mil} | ${b.vias.nonGndTotal}（${b.vias.route} + ${b.vias.fanout} + ${b.vias.stitch}） | ${bt.bends}（${bt.smallSteps} / ${bt.zigzags} / ${bt.simplifiable}） | ${deadTxt(b.trim)} | ${teeTxt(b.trim)} | ${d.count} / ${d.max_mil} / ${d.over_diagMax}（${d.exceptions.length}） | ${b.corners_90} | ${b.drc_errors} | ${b.lint.pass}/${b.lint.of}（${pct(b.lint.ratio)}） / ${b.lint.noBeauty.pass}/${b.lint.noBeauty.of}（${pct(b.lint.noBeauty.ratio)}） | ${b.lint.mustFail.length} / ${b.lint.mustUnknown.length} | ${b.ripups} 轮 / ${optTxt} | ${(b.elapsed_ms / 1000).toFixed(2)} s |`);
+    L.push(`| ${b.name} 对比 | — | ${b.cmp.length_mil}${b.cmp.length_all_mil !== b.cmp.length_mil ? '¹' : ''} | ${b.cmp.vias} | ${btc.bends}（${btc.smallSteps} / ${btc.zigzags} / ${btc.simplifiable}） | ${deadTxt(b.cmp.trim)} | ${teeTxt(b.cmp.trim)} | ${dc.count} / ${dc.max_mil} / ${dc.over_diagMax} | ${b.cmp.corners_90} | ${b.cmp.drc_errors} | ${b.cmp.lint.pass}/${b.cmp.lint.of}（${pct(b.cmp.lint.ratio)}） / ${b.cmp.lint.noBeauty.pass}/${b.cmp.lint.noBeauty.of}（${pct(b.cmp.lint.noBeauty.ratio)}） | ${b.cmp.lint.mustFail.length} / ${b.cmp.lint.mustUnknown.length} | — | — |`);
   }
   const foot = list.filter((b) => b.cmp.length_all_mil !== b.cmp.length_mil);
   if (foot.length) L.push('', `¹ 对比一栏的全部线长（含地网络的走线）：${foot.map((b) => `${b.name} ${b.cmp.length_all_mil} mil`).join('；')}。`);
-  L.push('', 'B1、B2 的缝合过孔由流水线第 7 步在布线之后补（wish expand），对比的人工模板展开时同样会补，对比一栏只数块间走线的过孔；斜段统计按工具走线（对比按块间人工走线 / 基线全部走线）计。');
+  L.push('', 'B1、B2 的缝合过孔由流水线第 7 步在布线之后补（wish expand），对比对象展开时同样会补，对比一栏只数块间走线的过孔；总弯数与 T 形接头数按整板非地走线计。');
   for (const b of list) {
     L.push('');
     L.push(`${b.name}：${b.note}`);
     if (b.nets.unconnected.length) L.push(`  整板仍未连通：${b.nets.unconnected.join('、')}`);
+    if (b.trim.trimmed.length) L.push(`  清理死头 ${b.trim.trimmed.length} 处（块内锚点引线没被布线用到）：${b.trim.trimmed.map((e) => `${e.net}${e.block ? `（${e.block} 块）` : ''}@(${e.at.join(', ')}) 第 ${e.pass} 轮 剪掉 ${e.removed_mil} mil${e.whole ? '（整条删除）' : ''}`).join('；')}`);
     if (b.detours.length) L.push(`  绕远：${b.detours.map((d) => `${d.net} ${d.ratio}`).join('、')}`);
     if (b.diagonals.exceptions.length) {
       L.push(`  斜线正交化例外（> ${b.diagonals.diagMax} mil）：${b.diagonals.exceptions.map((e) => `${e.net} 层 ${e.layer} (${e.from.join(', ')})→(${e.to.join(', ')}) ${e.length} mil（${e.reason}）`).join('；')}`);

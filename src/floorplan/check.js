@@ -1,7 +1,9 @@
 // wish check --step floorplan：展开前的快速检查。每条错误都给出具体的修改建议（往哪个方向移多少 mil，或改 rot）。
 //   FP-S01 格式；FP-B01/B02 实例缺位置或多写；FP-D01/D02 板子尺寸没取整或超出 spec 上限；
 //   FP-O01 块出板框；FP-G01 块外框重叠或间隙不足；FP-E01/E02 必须贴边的块没贴边或朝外的一侧没对着板边；
-//   FP-M01 占用安装孔禁布圆；FP-K01 进入禁布区（天线净空等）；FP-W01 坐标不在 5 mil 网格（提醒）。
+//   FP-M01 占用安装孔禁布圆；FP-K01 进入禁布区（天线净空等）；FP-W01 坐标不在 5 mil 网格（提醒）；
+//   FP-A01（只是提示，不阻断）同网络锚点差一点没对齐：两个块的同网络锚点在一个方向上只差 0～stepMax（默认 30 mil），布线器只能拐一个小台阶；
+//   给出“哪个块向哪个方向移多少 mil”两种挪法，每种都先在副本上跑一遍本检查，只列不会引出其他 FP 问题、也不会弄歪别的对齐的挪法。
 import * as G from '../geom/index.js';
 import { issue } from '../pipeline/issues.js';
 import { validateWith } from '../schema/index.js';
@@ -44,8 +46,10 @@ export function templateTooBig(boardId, floorplan, spec) {
 /**
  * @param {object} o
  * @param {string|null} [o.boardId] L1：布局来自这个板模板（尺寸超限时的建议不同）
+ * @param {object|null} [o.routeBeauty] meta.layout 形状的对象（L1 板模板的 layout-intent.json），FP-A01 读其中的 routeBeauty.stepMax_mil 覆盖值；默认 30 mil
+ * @param {boolean} [o.hints] false：不生成 FP-A01 提示（FP-A01 在副本上试挪法时自己用，避免递归）
  */
-export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null }) {
+export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null, routeBeauty = null, hints = true }) {
   const issues = [];
   const notes = [];
   const schemaErrors = validateWith('floorplan', floorplan);
@@ -176,7 +180,98 @@ export function checkFloorplan({ floorplan, composed, library, spec = null, boar
     }
   }
   notes.push(`板子 ${floorplan.board.width_mm} × ${floorplan.board.height_mm} mm（${W} × ${H} mil），${placed.length} 个块，安装孔：${mount.type === 'none' ? '不打' : `${mount.screw} ${mount.type === 'grounded' ? '接地' : '绝缘'} × 4`}`);
+  if (hints && !issues.some((i) => i.level === 'error')) {
+    const a01 = alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline: issues });
+    issues.push(...a01.issues);
+    notes.push(...a01.notes);
+  }
   return { issues, notes, placed };
+}
+
+/** FP-A01 用的步长上限：meta.layout.routeBeauty.stepMax_mil（或 meta.layout.stepMax_mil）覆盖，默认 30 mil（WishBoard 默认值，待校准）。 */
+export function stepMaxOf(layoutLike) {
+  const l = layoutLike && typeof layoutLike === 'object' ? layoutLike : {};
+  const rb = l.routeBeauty && typeof l.routeBeauty === 'object' ? l.routeBeauty : {};
+  for (const o of [rb, l]) for (const k of ['stepMax_mil', 'stepMax']) if (Number(o[k]) > 0) return Number(o[k]);
+  return 30;
+}
+
+/** 各块锚点的板坐标：[{ inst, port, net, at }]。 */
+function anchorList(placed) {
+  const out = [];
+  for (const p of placed) {
+    for (const [port, a] of Object.entries(p.x.inst.pcb.anchors || {})) {
+      const net = p.x.it.ports[port];
+      if (net) out.push({ inst: p.x.id, port, net, at: p.T.pt(a) });
+    }
+  }
+  return out;
+}
+
+/** 同网络、不同块的锚点对中“差一点没对齐”的：一个方向相差 0 < d ≤ stepMax，另一个方向相距大于 d。 */
+export function nearMisses(placed, stepMax) {
+  const list = anchorList(placed);
+  const out = [];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i]; const b = list[j];
+      if (a.net !== b.net || a.inst === b.inst) continue;
+      const dx = Math.abs(a.at[0] - b.at[0]); const dy = Math.abs(a.at[1] - b.at[1]);
+      for (const [axis, d, other, k] of [['x', dx, dy, 0], ['y', dy, dx, 1]]) {
+        if (d > 1e-6 && d <= stepMax + 1e-9 && other > d + 1e-9) {
+          out.push({ key: `${a.net}|${a.inst}.${a.port}|${b.inst}.${b.port}|${axis}`, net: a.net, axis, k, d, other, a, b });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const f1 = (v) => String(Math.round(v * 10) / 10);
+const DIR_TEXT = { x: ['x+', 'x−'], y: ['y+', 'y−'] };
+
+/**
+ * FP-A01：同网络锚点差一点没对齐。
+ * 每个“差一点”有两种挪法：让 b 所在的块移 d 对齐到 a，或让 a 所在的块移 d 对齐到 b。
+ * 每种挪法都在 floorplan 的副本上重新跑 checkFloorplan，只有不引出新的 FP 问题（重叠、出板、禁布、坐标不在网格等）、
+ * 也不制造新的“差一点没对齐”的挪法才列出；两种都不行就不提示。
+ */
+function alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline }) {
+  const stepMax = stepMaxOf(routeBeauty);
+  const misses = nearMisses(placed, stepMax);
+  if (!misses.length) return { issues: [], notes: [] };
+  const missKeys = new Set(misses.map((m) => m.key));
+  const baseKeys = new Set(baseline.map((i) => `${i.code}|${i.where}`));
+  const group = new Map();
+  for (const m of misses) {
+    const delta = m.a.at[m.k] - m.b.at[m.k]; // b 所在的块移动 delta 就对齐到 a
+    const gk = `${m.a.inst}|${m.b.inst}|${m.axis}|${f1(delta)}`;
+    if (!group.has(gk)) group.set(gk, { ...m, delta, nets: [] });
+    group.get(gk).nets.push(m.net);
+  }
+  const issues = [];
+  for (const g of group.values()) {
+    const options = [];
+    for (const [inst, delta] of [[g.b.inst, g.delta], [g.a.inst, -g.delta]]) {
+      const copy = JSON.parse(JSON.stringify(floorplan));
+      const key = g.axis === 'x' ? 'x' : 'y';
+      const from = copy.blocks[inst][key];
+      copy.blocks[inst][key] = from + delta;
+      const r = checkFloorplan({ floorplan: copy, composed, library, spec, boardId, hints: false });
+      const fresh = r.issues.filter((i) => !baseKeys.has(`${i.code}|${i.where}`));
+      if (fresh.length) continue;
+      if (nearMisses(r.placed, stepMax).some((m) => !missKeys.has(m.key))) continue;
+      options.push({ inst, delta, key, from, to: from + delta });
+    }
+    if (!options.length) continue;
+    const d = Math.abs(g.delta);
+    const dirText = (o) => `${o.inst} 向 ${DIR_TEXT[g.axis][o.delta > 0 ? 0 : 1]} 移 ${f1(Math.abs(o.delta))} mil（${o.key} ${f1(o.from)} → ${f1(o.to)}）`;
+    const nets = [...new Set(g.nets)].join('、');
+    issues.push(issue('FP-A01', 'info', `floorplan.blocks.${g.a.inst} / ${g.b.inst}`,
+      `${g.a.inst} 与 ${g.b.inst} 的 ${nets} 锚点在 ${g.axis} 方向只差 ${f1(d)} mil（另一方向相距 ${f1(g.other)} mil）：布线器只能拐一个小台阶（WL-RTE-016），平面布局挪一下就能对齐`,
+      `选一个：${options.map((o, i) => `${'ABC'[i]}. ${dirText(o)}`).join('；')}，${nets} 两端锚点即可对齐，省掉一个小台阶；${'ABC'[options.length]}. 不改（接受这个小台阶）。选 ${options.map((_, i) => 'ABC'[i]).join('、')} 要改 floorplan.json 并重新运行 check`));
+  }
+  return { issues, notes: issues.length ? [`FP-A01：${issues.length} 处同网络锚点差一点没对齐（只是提示，不阻断；阈值 stepMax = ${stepMax} mil）`] : [] };
 }
 
 function opp(d) {

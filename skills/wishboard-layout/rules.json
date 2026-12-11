@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "skill": "wishboard-layout",
-  "updated": "2026-12-09",
-  "status": "共 59 条规则，其中 check.auto = true 的 46 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 46 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
+  "updated": "2026-12-11",
+  "status": "共 62 条规则，其中 check.auto = true 的 49 条已由 wish lint-pcb（src/lint/）实现，check.implemented = true 的共 49 条；check.auto = false 的 13 条只能人工检查，lint 只把它们列为“人工检查”。lint 能判断到什么程度以每条规则的 check.method 和 check.limits 为准；缺少 meta.layout 时部分规则按网络名推断、按整板电流推断（没有 powerPaths 时，证据中标明）或给出“无法判断”。所有阈值都没有经过实板校准，标注“WishBoard 默认值”的是策略值。",
   "units": "长度单位 mil（1 mil = 0.0254 mm）。坐标约定与官方 design.json 相同：原点在板框左下角，Y 轴向上，角度逆时针。",
   "dataSources": {
     "design": "design.json：board、parts（pins、ic、polarity）、blocks、powers、nets、netClasses、expect、pcb.place、pcb.tracks、pcb.vias、pcb.rules、meta",
@@ -846,6 +846,60 @@
       },
       "source": "WishBoard 作者经验（E11）；jumpMax 默认 300 mil 为 WishBoard 默认值，待校准",
       "baselineFinding": "基线只有 GND 过孔（15 个地过孔 + U1 外露焊盘内 4 个导热过孔），无非地换层过孔，本条通过。"
+    },
+    {
+      "id": "WL-RTE-016",
+      "title": "走线不做多余的弯",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "pcb.tracks 中写入的所有走线",
+      "rationale": "不必要的细碎小台阶、密集锯齿或明明可以拉直却多拐几个弯的走线，会让版面凌乱、占掉相邻走线通道，且在块位置微调后容易出现“过期拐点”。进焊盘时只要偏差落在焊盘铜皮范围内，就应直线进入；走线在满足间距和避让的前提下应尽量少弯。与 WL-RTE-010 同属版面习惯，定为 P7 should。",
+      "howToApply": "不画错开 < 30 mil 的小台阶（偏差落在焊盘内缩范围内时直接直线进焊盘，否则用单段 45° + 正交代替中段台阶）；避免 150 mil 范围内连续转向 ≥ 3 次的锯齿；能用直线、倒角 L 形或倒角 Z 形合法替代且弯更少的连续 2～6 段应拉直。所有阈值（stepMax = 30 mil、zigzagWindow = 150 mil、zigzagTurns = 3）均为 WishBoard 默认值，待校准，可在 meta.layout 或 meta.layout.routeBeauty 中覆盖。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：pcb.tracks、--geometry 焊盘、meta.layout（stepMax / zigzagWindow / zigzagTurns，均标 WishBoard 默认值，待校准）。判定：把同网络同层经度为 2 且不在焊盘/过孔处的连续线段拼成链（45° 倒角 L 弯计 1 个逻辑弯、倒角 Z 弯计 2 个逻辑弯）：① 小台阶：两段同向平行正交线错开 < stepMax（默认 30 mil），中间用短斜线、短直线或短倒角 Z 相接；② 锯齿：zigzagWindow（默认 150 mil）弧长范围内逻辑弯 ≥ zigzagTurns（默认 3）；③ 可简化：用 drc-lite 真实几何（querySegment）检查连续 2～6 段，若可换成合法（不违规、不新增 90°/锐角、不超 diagMax、不交叉/新增 T 形接头、不新增板边/连接器违规）且逻辑弯严格更少的直线、1 弯、倒角 L 或倒角 Z，则判不通过并在修改建议中给出更简单的坐标。与 WL-RTE-004/010/014 分工：WL-RTE-004 管宏观绕路比，WL-RTE-010 管 90°/锐角拐角，WL-RTE-014 管单段非 45°/超长斜线，本条只管多余弯折（小台阶、锯齿、可减少弯数的折线），不重复计分。",
+        "limits": "没有 --geometry 时跳过第 ③ 项真实几何可简化判断；stepMax、zigzagWindow、zigzagTurns 为 WishBoard 默认值，待校准"
+      },
+      "source": "WishBoard 作者经验（E12）；stepMax = 30 mil、zigzagWindow = 150 mil、zigzagTurns = 3 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线走线存在多处小台阶、锯齿及可减少弯数的折线，本条不通过。"
+    },
+    {
+      "id": "WL-RTE-017",
+      "title": "焊盘到焊盘，少用 T 形接头；T 形接头要有泪滴",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "pcb.tracks 中写入的所有走线",
+      "rationale": "多端网络优先从焊盘逐个串珠连接到焊盘，不在走线中段随意分叉，版面更规整、返修时也更清晰。实在避免不了的 T 形接头在酸蚀和热应力下容易在尖角处变细或开裂，需要加泪滴过渡；design.json 没有泪滴图元，因此在 meta.layout.teardrops 中登记声明，由任务 04 在客户端生成泪滴。与 WL-RTE-010 同为 P7 should。",
+      "howToApply": "多端网络尽量做到焊盘到焊盘连接；实在避免不了的走线中段 T 形接头，必须在 meta.layout.teardrops 中写一条声明（at、net、layer、trunkWidth、branchWidth、note），由任务 04 在客户端生成泪滴。匹配容差 teardropTol 默认 2 mil（WishBoard 默认值，待校准，可在 meta.layout.teardropTol 覆盖）。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：pcb.tracks、pcb.vias、--geometry 焊盘、meta.layout.teardrops、meta.layout.teardropTol（默认 2 mil，WishBoard 默认值，待校准）。判定：找出所有走线中段的 T 形接头（某段走线的端点落在同网络同层另一段走线中段，或 ≥ 3 个不同方向的线段相交，且交点不在同网络焊盘内也不在同网络过孔上）。每个 T 形接头在 meta.layout.teardrops 中匹配同网络、同层且距离 ≤ teardropTol 的泪滴声明；有未声明的判不通过；全部已声明或 0 处 T 形接头判通过，并在证据中列出 T 形接头及已声明泪滴的数量。",
+        "limits": "泪滴本身由任务 04 在客户端生成，lint 只核对 meta.layout.teardrops 声明是否覆盖全部 T 形接头；teardropTol 默认 2 mil 为 WishBoard 默认值，待校准"
+      },
+      "source": "WishBoard 作者经验（E13）；teardropTol 默认 2 mil 为 WishBoard 默认值，待校准",
+      "baselineFinding": "基线走线存在多处未声明泪滴的走线中段 T 形接头，本条不通过。"
+    },
+    {
+      "id": "WL-RTE-018",
+      "title": "走线不留死头",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "pcb.tracks 中写入的所有走线（所有网络，含 GND）",
+      "rationale": "一头悬空的走线段（死头）不连任何东西，却占着板面和间距，看上去像没布完，高速或高阻节点上还相当于一根天线，也给返修时判断“这段线接不接”添麻烦。功能块模板为了把端口引到块边上的锚点，会带一小段固定引线；布线器优先接焊盘，常常不走锚点，这段引线就成了死头。它是作者经验 E13（焊盘到焊盘）的延伸：每条走线的两头都应落在焊盘、过孔或另一条走线上。",
+      "howToApply": "走线的每个端点都要落在同网络、同层的焊盘铜皮内，或同网络过孔环内，或同层同网络另一条走线上（容差为半个线宽）。有悬空端点时，从端点沿走线往回剪到最近一个仍接着同网络铜的点，整条都悬空就整条删掉；功能块模板里的锚点引线不动，布线之后由工具在每块板上清理（流水线第 7 步、板模板展开），清理记录写在 design.json 的 meta.wishboard.routing.trimmed。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "数据：pcb.tracks、pcb.vias、--geometry 焊盘。判定：逐条走线（含 GND，没有网络名的走线不判断）检查两个端点；端点必须落在同网络、同层焊盘铜皮内（容差 0.5 mil），或同网络过孔环内（容差 0.5 mil），或同层同网络另一条走线的线段上（容差为半个线宽，至少 0.5 mil）；三者都不是就是死头，有死头判不通过，消息里写出网络、层、端点坐标和走线编号。没有 --geometry 时无法判断。与 WL-RTE-017 的分工：WL-RTE-017 管走线中段的分叉（T 形接头），本条管走线端点悬空，互不重复计分。",
+        "limits": "只看端点，不判断一整条走线所连的两端是否都有器件；没有 --geometry 时无法获得焊盘位置，结果为“无法判断”；焊盘、过孔的容差 0.5 mil 为 WishBoard 默认值，待校准"
+      },
+      "source": "通用 DFM 做法（悬空走线相当于天线）；WishBoard 作者经验 E13（焊盘到焊盘）的延伸",
+      "baselineFinding": "基线走线中有端点悬空的走线段，本条不通过。"
     },
     {
       "id": "WL-DFM-001",

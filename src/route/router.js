@@ -14,6 +14,7 @@ import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { declaredWidth, ipcWidthMil } from '../metrics/widths.js';
 import { sensitiveNetsOf } from '../lint/signal.js';
 import { buildContext } from '../lint/context.js';
+import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { InputError } from '../lint/load.js';
 import { Space } from './space.js';
 import { search } from './astar.js';
@@ -82,9 +83,12 @@ function netInfo(S, net, o) {
   const lay = o.layers && Array.isArray(o.layers[net]) ? o.layers[net].map(Number).filter((l) => l === 1 || l === 2) : [1, 2];
   const baseVia = mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via;
   const isSens = o.sensitive.has(net);
+  const isPower = o.power.has(net);
+  const baseTee = S.isGround(net) ? 0 : (isPower ? S.p.cost.teePower : S.p.cost.tee);
+  const teeCost = isSens ? baseTee / S.p.cost.sensitiveWeight : baseTee;
   return {
-    net, w, wn: wn < w ? wn : null, mA, power: o.power.has(net), sensitive: isSens, layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
-    viaCost: isSens ? baseVia / S.p.cost.sensitiveWeight : baseVia, own: S.ownBlocks(net), ownConn: S.ownConnectors(net)
+    net, w, wn: wn < w ? wn : null, mA, power: isPower, sensitive: isSens, layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
+    viaCost: isSens ? baseVia / S.p.cost.sensitiveWeight : baseVia, teeCost, own: S.ownBlocks(net), ownConn: S.ownConnectors(net)
   };
 }
 
@@ -97,14 +101,14 @@ function hpwl(S, net) {
 }
 
 /** 从树出发连一个岛。 */
-function connect(S, info, pending, mode, neckAll) {
+function connect(S, info, pending, mode, neckAll, avoid = null) {
   const net = info.net;
   const copper = S.netCopper(net, S.copperObs(net, pending));
   const groups = islandsOf(copper);
   if (groups.length < 2) return { done: true };
   const tree = groups[0]; const rest = groups.slice(1);
   const arms = S.arms(copper);
-  const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll };
+  const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll, teeCost: info.teeCost };
   const sources = S.terminals(tree, { ...base, role: 'source' });
   const targets = new Map();
   const boxes = [];
@@ -112,7 +116,9 @@ function connect(S, info, pending, mode, neckAll) {
     let box = null;
     for (const t of S.terminals(isl, { ...base, role: 'target' })) {
       const key = `${t.L}:${t.c}`;
-      if (!targets.has(key)) targets.set(key, { mask: t.mask, cost: t.cost, stub: t.stub, island: k });
+      if (!targets.has(key) || t.cost < targets.get(key).cost - 1e-9) {
+        targets.set(key, { mask: t.mask, cost: t.cost, stub: t.stub, pad: t.pad, island: k });
+      }
       const [i, j] = S.grid.ij(t.c);
       box = box ? { i1: Math.min(box.i1, i), i2: Math.max(box.i2, i), j1: Math.min(box.j1, j), j2: Math.max(box.j2, j) } : { i1: i, i2: i, j1: j, j2: j };
     }
@@ -121,7 +127,7 @@ function connect(S, info, pending, mode, neckAll) {
   if (!sources.length || !targets.size) return { ok: false, reason: !sources.length ? 'no-source' : 'no-target', tree, rest };
   const P = {
     net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1,
-    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn, sources, targets, boxes, mode, diagMax: S.p.diagMax
+    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn, sources, targets, boxes, mode, diagMax: S.p.diagMax, avoid
   };
   const res = search(S, P);
   if (!res.ok) return { ok: false, reason: res.aborted ? 'limit' : 'blocked', tree, rest, expanded: res.expanded };
@@ -132,16 +138,19 @@ function connect(S, info, pending, mode, neckAll) {
 }
 
 /** 布一个网络（全有或全无）。 */
-function routeNet(S, info, mode) {
+function routeNet(S, info, mode, avoid = null) {
   const pending = { tracks: [], vias: [] };
   const necks = [];
   const conns = [];
   const diagExceptions = [];
   let expanded = 0;
   for (let guard = 0; guard < 500; guard += 1) {
-    let r = connect(S, info, pending, mode, false);
+    let r = connect(S, info, pending, mode, false, avoid);
     if (r.done) return { ok: true, pending, necks, conns, diagExceptions, already: conns.length === 0, expanded };
-    if (!r.ok && info.wn) r = connect(S, info, pending, mode, true);
+    if (!r.ok && (info.wn || mode === 'strict')) {
+      expanded += r.expanded || 0;
+      r = connect(S, info, pending, mode, true, avoid);
+    }
     expanded += r.expanded || 0;
     if (!r.ok) return { ok: false, pending, necks, conns, diagExceptions, reason: r.reason, expanded };
     pending.tracks.push(...r.pieces.tracks);
@@ -258,11 +267,16 @@ export function routeDesign(design, geometry, opts = {}) {
   d.pcb.tracks = Array.isArray(d.pcb.tracks) ? d.pcb.tracks : [];
   d.pcb.vias = Array.isArray(d.pcb.vias) ? d.pcb.vias : [];
   const notes = [];
-  // 重新运行：上次工具生成的走线（meta.wishboard.routing.auto 记的范围）先去掉
+  // 重新运行：上次工具生成的走线、过孔和泪滴声明（meta.wishboard.routing.auto 记的范围）先去掉
   const prev = d.meta && d.meta.wishboard && d.meta.wishboard.routing && d.meta.wishboard.routing.auto;
+  const tdKey = (td) => `${td.net}|${Number(td.layer) === 2 ? 2 : 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
   if (prev && !opts.stripTracks) {
     d.pcb.tracks.splice(prev.tracks.from, prev.tracks.count);
     d.pcb.vias.splice(prev.vias.from, prev.vias.count);
+    if (Array.isArray(prev.teardrops) && prev.teardrops.length && d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) {
+      const drop = new Set(prev.teardrops);
+      d.meta.layout.teardrops = d.meta.layout.teardrops.filter((td) => !drop.has(tdKey(td)));
+    }
     notes.push(`去掉上次工具生成的 ${prev.tracks.count} 条走线、${prev.vias.count} 个过孔后重布`);
   }
   if (opts.stripTracks) {
@@ -276,6 +290,7 @@ export function routeDesign(design, geometry, opts = {}) {
     notes.push(`--strip-tracks：删掉 ${d.pcb.tracks.length} 条走线、${d.pcb.vias.length - keep.length} 个过孔，只保留器件位置`
       + (keep.length ? `；保留 ${keep.length} 个完全落在同网络焊盘里的过孔（导热过孔属于封装和散热设计，不算走线）` : ''));
     d.pcb.tracks = []; d.pcb.vias = keep;
+    if (d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) delete d.meta.layout.teardrops;
   }
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
   const W = Number(d.board && d.board.width) || 0; const H = Number(d.board && d.board.height) || 0;
@@ -352,30 +367,55 @@ export function routeDesign(design, geometry, opts = {}) {
     S.auto = snap.auto; S._obsCache = null; S._paintCache.clear(); S.rebuildLive();
     results.clear(); for (const [k, v] of snap.results) results.set(k, v);
   };
+  const ripWithBlockers = (net, blockers, depth = 0, priority = [net]) => {
+    const prio = [...new Set(priority)].filter((x) => x === net || (results.has(x) && results.get(x).status === 'routed'));
+    const prioSet = new Set(prio);
+    const sorted = [...new Set(blockers)].filter((b) => b !== net && results.has(b) && results.get(b).status === 'routed').sort((a, b) => rank.get(a) - rank.get(b));
+    if (!sorted.length || rounds >= p.maxRipup) return false;
+    const order = [...prio, ...sorted.filter((b) => !prioSet.has(b))];
+    const sig = order.join(',');
+    if (reverted.has(sig)) return false; // 同样的拆法与顺序已经撤销过一次
+    reverted.add(sig);
+    rounds += 1;
+    const snap = snapshot();
+    for (const b of sorted) { S.uncommit(b); results.delete(b); }
+    for (let oi = 0; oi < order.length; oi += 1) {
+      const n = order[oi];
+      const r = tryStrict(n);
+      if (!r.ok) {
+        // 若某个被拆网络重布时又被别的已布网络挡住（避开本轮已先布好的网络），把它的挡路网络也并入拆线组，并把 n 排到挡路网络前面再试（最多扩 2 层，受 reverted 保护不兜圈）
+        let extra = [];
+        if (depth < 2 && oi > 0 && rounds < p.maxRipup) {
+          const track = new Set();
+          const via = new Set();
+          for (let k = 0; k < oi; k += 1) {
+            const av = S.avoidSetsFor(order[k], info.get(n).w);
+            if (!av) continue;
+            for (const c of av.track) track.add(c);
+            for (const c of av.via) via.add(c);
+          }
+          const softN = routeNet(S, info.get(n), 'soft', { track, via });
+          expanded += softN.expanded;
+          if (softN.ok) {
+            extra = blockersOf(S, n, softN.pending).filter((b) => b !== net && !sorted.includes(b) && results.has(b) && results.get(b).status === 'routed');
+          }
+        }
+        restore(snap);
+        ripups.push({ round: rounds, net, ripped: sorted, ok: false, why: n === net ? `拆掉以后 ${net} 仍布不通` : `${n} 重布不通，已撤销` });
+        if (extra.length && ripWithBlockers(net, [...sorted, ...extra], depth + 1, [...prio, n])) return true;
+        return false;
+      }
+    }
+    for (const b of sorted) ripCount.set(b, (ripCount.get(b) || 0) + 1);
+    ripups.push({ round: rounds, net, ripped: sorted, ok: true });
+    return true;
+  };
   const ripTransaction = (net) => {
     const soft = routeNet(S, info.get(net), 'soft');
     expanded += soft.expanded;
     if (!soft.ok) return false;
-    const blockers = blockersOf(S, net, soft.pending).filter((b) => results.has(b) && results.get(b).status === 'routed').sort((a, b) => rank.get(a) - rank.get(b));
-    if (!blockers.length) return false;
-    const sig = `${net}|${blockers.join(',')}`;
-    if (reverted.has(sig)) return false; // 同样的拆法已经撤销过一次
-    reverted.add(sig);
-    rounds += 1;
-    const snap = snapshot();
-    for (const b of blockers) { S.uncommit(b); results.delete(b); }
-    const order = [net, ...blockers];
-    for (const n of order) {
-      const r = tryStrict(n);
-      if (!r.ok) {
-        restore(snap);
-        ripups.push({ round: rounds, net, ripped: blockers, ok: false, why: n === net ? `拆掉以后 ${net} 仍布不通` : `${n} 重布不通，已撤销` });
-        return false;
-      }
-    }
-    for (const b of blockers) ripCount.set(b, (ripCount.get(b) || 0) + 1);
-    ripups.push({ round: rounds, net, ripped: blockers, ok: true });
-    return true;
+    const blockers = blockersOf(S, net, soft.pending);
+    return ripWithBlockers(net, blockers, 0);
   };
   for (let pass = 0; pass < 2; pass += 1) {
     // 第二遍只重试第一遍失败的网络（后面的网络拆线重布以后，通道可能已经让出来）
@@ -500,8 +540,30 @@ export function routeDesign(design, geometry, opts = {}) {
     }));
   }
 
-  // ---------------------------------------------------------------- 统计与记录
+  // ---------------------------------------------------------------- T 形接头泪滴声明（03g 第 3.4 节）
   const out = built.out;
+  out.meta = out.meta || {};
+  const finalCtx = buildContext({ design: out, geometry });
+  const teeInfo = inspectTeeJunctions(finalCtx);
+  const existingTeardrops = (out.meta.layout && Array.isArray(out.meta.layout.teardrops)) ? clone(out.meta.layout.teardrops) : [];
+  const autoTeardrops = teeInfo.uncovered.map((t) => ({
+    at: [r1(t.at[0]), r1(t.at[1])],
+    net: t.net,
+    layer: t.layer,
+    trunkWidth: t.trunkWidth,
+    branchWidth: t.branchWidth,
+    note: '泪滴由任务 04 在客户端生成'
+  }));
+  const allTeardrops = [...existingTeardrops, ...autoTeardrops].sort((a, b) => byName(a.net, b.net)
+    || Number(a.layer) - Number(b.layer) || Number(a.at[0]) - Number(b.at[0]) || Number(a.at[1]) - Number(b.at[1]));
+  if (allTeardrops.length) {
+    out.meta.layout = out.meta.layout || {};
+    out.meta.layout.teardrops = allTeardrops;
+  } else if (out.meta.layout && Array.isArray(out.meta.layout.teardrops) && !out.meta.layout.teardrops.length) {
+    delete out.meta.layout.teardrops;
+  }
+
+  // ---------------------------------------------------------------- 统计与记录
   const netRows = ordered.map((net) => {
     const r = results.get(net);
     const cu = S.auto.get(net) || { tracks: [], vias: [] };
@@ -531,6 +593,8 @@ export function routeDesign(design, geometry, opts = {}) {
     stitch_vias: built.autoV.filter((v) => v.kind === 'stitch').length,
     length_mil: r1(routedTracks.reduce((a, t) => a + G.polylineLength(t.points), 0)),
     corners_90: sharpCorners(out, S.ctx.pads, autoFrom),
+    tees: teeInfo.tees.length,
+    teardrops: allTeardrops.length,
     drc_errors: drc.errors.length,
     unconnected: conn.unconnected
   };
@@ -538,7 +602,12 @@ export function routeDesign(design, geometry, opts = {}) {
     tool: 'wish route', version: ROUTER_VERSION, grid: p.grid, maxRipup: p.maxRipup, inputHash,
     order: ordered, ripups, nets: netRows, failed: netRows.filter((x) => x.status === 'failed').map((x) => x.net),
     necks, fanout: { added: fan.added.length, failed: fan.failed.map((x) => x.pads.join('+')) }, stitch: stitch.added,
-    auto: { tracks: { from: baseTracks, count: built.autoT.length }, vias: { from: baseVias, count: built.autoV.length } },
+    teardrops: allTeardrops.length,
+    auto: {
+      tracks: { from: baseTracks, count: built.autoT.length },
+      vias: { from: baseVias, count: built.autoV.length },
+      teardrops: autoTeardrops.map(tdKey)
+    },
     note: '耗时不写在这里（同样的输入要得到逐字节相同的输出），见 --report 或 reports/route.json'
   };
   out.meta = out.meta || {};
@@ -550,10 +619,10 @@ export function routeDesign(design, geometry, opts = {}) {
     schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, diagMax: p.diagMax, inputHash, elapsed_ms: elapsed, expanded,
     ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups,
     optimization: { rounds: optimization.rounds, totalImprovements: optimization.totalImprovements, viasSaved: optimization.viasSaved, costSaved: optimization.costSaved },
-    detours, necks, diagExceptions,
+    detours, necks, diagExceptions, teardrops: allTeardrops,
     fanout: fan, stitch, verify: { segments: segs, vias: viasChecked, rejected }, drc: { errors: drc.errors.length, byCode: drc.byCode, list: drc.errors.slice(0, 20).map((e) => e.text) },
     connectivity: { unconnected: conn.unconnected }, failures,
     ...(explain ? { explain } : {})
   };
-  return { ok: failures.length === 0, design: out, autoTracks: built.autoT, autoVias: built.autoV, meta, report, space: S };
+  return { ok: failures.length === 0, design: out, autoTracks: built.autoT, autoVias: built.autoV, autoTeardrops, meta, report, space: S };
 }

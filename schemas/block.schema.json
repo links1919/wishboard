@@ -593,6 +593,10 @@
           },
           "description": "通孔器件或焊盘（块内位号），写进 meta.layout.throughHole"
         },
+        "teardrops": {
+          "type": "array",
+          "description": "块内 T 形接头泪滴声明：[{ at: [x, y], net: 块内网络, layer: 1|2, trunkWidth, branchWidth, note? }]，坐标相对块原点；写进 meta.layout.teardrops（泪滴由任务 04 在客户端生成）"
+        },
         "mounting": {
           "type": "object",
           "description": "只用于安装孔块：{ ref, keepout_r }"

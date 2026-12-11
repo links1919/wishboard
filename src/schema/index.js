@@ -12,6 +12,7 @@ export const SCHEMA_FILES = {
   blocks: 'blocks.schema.json',
   floorplan: 'floorplan.schema.json',
   routes: 'routes.schema.json',
+  teardrops: 'teardrops.schema.json',
   block: 'block.schema.json'
 };
 

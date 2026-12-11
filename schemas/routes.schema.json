@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "wishboard/routes.schema.json",
   "title": "WishBoard 块间走线 routes.json",
-  "description": "块与块之间的走线。L3 档位由模型在第 7 步写；L1 板模板自带一份（boards/<板 id>/routes.json）。端点写“实例.端口”（例如 chg.BAT），由工具换算成该端口锚点的板坐标；中间点用板坐标。坐标单位 mil，Y 轴向上。块内走线来自功能块模板，不要写在这里。L2、L3 的第 7 步由 wish route 补齐其余网络，工具写的走线和过孔带 \"auto\": true；重新检查时只替换带 auto 的条目，不动模型写的。",
+  "description": "块与块之间的走线。L1 板模板可在 boards/<板 id>/routes.json 放需要固定的人工走线（默认空数组）；L3 档位由模型在第 7 步写关键走线。端点写“实例.端口”（例如 chg.BAT），由工具换算成该端口锚点的板坐标；中间点用板坐标。坐标单位 mil，Y 轴向上。块内走线来自功能块模板，不要写在这里。L1、L2、L3 的第 7 步都由 wish route 补齐其余网络，工具写的走线、过孔和泪滴声明带 \"auto\": true；重新布线时只替换带 auto 的条目，不动模型或板模板固定写的。",
   "type": "object",
   "required": [
     "version",
@@ -110,6 +110,61 @@
           "auto": {
             "type": "boolean",
             "description": "true 表示由 wish route 生成（换层过孔或 GND 扇出过孔）；重新布线时会被替换"
+          }
+        }
+      }
+    },
+    "teardrops": {
+      "type": "array",
+      "description": "T 形接头泪滴声明（展开时写进 design.json 的 meta.layout.teardrops；泪滴由任务 04 在客户端生成）",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "net",
+          "layer",
+          "trunkWidth",
+          "branchWidth"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "T 形接头位置 [x, y]，板坐标，mil"
+          },
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "所属网络名"
+          },
+          "layer": {
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 顶层，2 底层"
+          },
+          "trunkWidth": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "主干线宽，mil"
+          },
+          "branchWidth": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "支线线宽，mil"
+          },
+          "note": {
+            "type": "string"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "true 表示由 wish route 生成；重新布线时会被替换"
           }
         }
       }

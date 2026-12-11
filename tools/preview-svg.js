@@ -13,14 +13,37 @@ import { loadLibrary } from '../src/blocks/load.js';
 import { loadBoard } from '../src/boards/index.js';
 import { compose } from '../src/compose/index.js';
 import { expand } from '../src/floorplan/expand.js';
+import { routeDesign } from '../src/route/router.js';
+import { autoRoutes } from '../src/pipeline/impl/route.js';
 
-/** 按板模板合成并展开（日期固定，输出与运行日期无关）。 */
+/** 按板模板合成并展开（有待布线网络时由 wish route 自动布线；日期固定，输出与运行日期无关）。 */
 export function boardDesign(boardId, spec) {
   const library = loadLibrary();
   const b = loadBoard(boardId);
   const composed = compose({ spec, blocksDoc: b.blocks, library });
   if (!composed.design) throw new Error(`合成失败：${composed.issues.map((i) => i.msg).join('；')}`);
-  const ex = expand({ composed, floorplan: b.floorplan, routes: b.routes, intent: b.intent, library, spec, now: new Date('2026-12-08T00:00:00Z') });
+  const now = new Date('2026-12-08T00:00:00Z');
+  const baseTracks = (b.routes && b.routes.tracks ? b.routes.tracks : []).filter((t) => !t.auto);
+  const baseVias = (b.routes && b.routes.vias ? b.routes.vias : []).filter((v) => !v.auto);
+  const baseTds = (b.routes && b.routes.teardrops ? b.routes.teardrops : []).filter((t) => !t.auto);
+  const baseRoutes = { version: 1, tracks: baseTracks, vias: baseVias, ...(baseTds.length ? { teardrops: baseTds } : {}) };
+  let ex = expand({ composed, floorplan: b.floorplan, routes: baseRoutes, intent: b.intent, library, spec, now, stitch: false });
+  if (ex.ok && ex.pending.length > 0) {
+    const layers = b.floorplan && b.floorplan.routing && b.floorplan.routing.layers ? b.floorplan.routing.layers : undefined;
+    const r = routeDesign(ex.design, ex.geometry, { floorplan: b.floorplan, spec, layers, context: 'pipeline' });
+    if (!r.ok) throw new Error(`自动布线失败：${r.report.failures.map((f) => f.net).join('、')}`);
+    const auto = autoRoutes(r);
+    const allTds = [...baseTds, ...(auto.teardrops || [])];
+    const merged = {
+      version: 1,
+      tracks: [...baseTracks, ...auto.tracks],
+      vias: [...baseVias, ...auto.vias],
+      ...(allTds.length ? { teardrops: allTds } : {})
+    };
+    ex = expand({ composed, floorplan: b.floorplan, routes: merged, intent: b.intent, library, spec, now, stitch: true, trim: true, routingMeta: r.meta });
+  } else {
+    ex = expand({ composed, floorplan: b.floorplan, routes: baseRoutes, intent: b.intent, library, spec, now, stitch: true, trim: true });
+  }
   return { design: ex.design, geometry: ex.geometry, board: b };
 }
 

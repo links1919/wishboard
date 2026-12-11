@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/teardrops.schema.json",
+  "title": "WishBoard T 形接头泪滴声明（meta.layout.teardrops）",
+  "description": "记录 PCB 中保留的 T 形接头（走线端点落在同网络另一段走线中段，而非焊盘或过孔上）的位置和线宽。泪滴由任务 04 在客户端生成，design.json 中只保存声明。",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "at",
+      "net",
+      "layer",
+      "trunkWidth",
+      "branchWidth"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "at": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "T 形接头位置 [x, y]，板坐标，mil"
+      },
+      "net": {
+        "type": "string",
+        "minLength": 1,
+        "description": "所属网络名"
+      },
+      "layer": {
+        "enum": [
+          1,
+          2
+        ],
+        "description": "所在层：1 顶层，2 底层"
+      },
+      "trunkWidth": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "主干线宽，mil"
+      },
+      "branchWidth": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "支线线宽，mil"
+      },
+      "note": {
+        "type": "string",
+        "description": "说明（例如“泪滴由任务 04 在客户端生成”）"
+      }
+    }
+  }
+}

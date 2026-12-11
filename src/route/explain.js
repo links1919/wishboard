@@ -3,6 +3,7 @@
 // 保证解释明细之和与 A* 搜索及优化轮使用的代价完全一致。
 import * as G from '../geom/index.js';
 import { InputError } from '../lint/load.js';
+import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { cellPenalties, viaBodyPenalty, search, NONE } from './astar.js';
 import { buildPieces, mergeCollinear, segDir } from './post.js';
 import { passable } from './grid.js';
@@ -64,6 +65,7 @@ function zeroCosts() {
     turn: 0,
     diagonal: 0,
     neck: 0,
+    tee: 0,
     total: 0
   };
 }
@@ -72,7 +74,7 @@ function finalizeCosts(c) {
   c.edge = c.edgeNear + c.edgeParallel;
   c.connector = c.connectorFix + c.connectorBody + c.viaBody;
   c.total = c.base + c.via + c.viaBody + c.bottom + c.edgeNear + c.edgeParallel
-    + c.connectorFix + c.connectorBody + c.otherBlock + c.ownBlock + c.turn + c.diagonal + c.neck;
+    + c.connectorFix + c.connectorBody + c.otherBlock + c.ownBlock + c.turn + c.diagonal + c.neck + c.tee;
   return c;
 }
 
@@ -96,14 +98,31 @@ function dirLabel(d, a, b) {
   return `${r1(ang)}°斜线`;
 }
 
+function countNetTees(S, net, tracks, vias) {
+  const segs = [];
+  tracks.forEach((t, ti) => {
+    const pts = t.points || [];
+    const layer = Number(t.layer) || 1;
+    const width = Number(t.width) || 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      if (G.dist(pts[i - 1], pts[i]) < 1e-6) continue;
+      segs.push({ ti, si: i - 1, net, layer, width, a: pts[i - 1], b: pts[i] });
+    }
+  });
+  const netVias = vias.map((v, i) => ({ index: i, net, at: v.at, diameter: Number(v.diameter) || S.via.D }));
+  const netPads = S.ctx.pads.filter((p) => p.net === net);
+  return inspectTeeJunctions({ segments: segs, vias: netVias, pads: netPads, layout: S.ctx.layout }).tees.length;
+}
+
 /**
  * 按与 A* / post.js 完全一致的规则，计算一组走线和过孔的逐段与总代价明细。
  * @param {import('./space.js').Space} S
- * @param {object} info netInfo（含 net、w、sensitive、viaCost、own、ownConn）
+ * @param {object} info netInfo（含 net、w、sensitive、viaCost、teeCost、own、ownConn）
  * @param {Array<{layer: number, width: number, points: number[][], kind?: string}>} tracks
  * @param {Array<{at: number[], kind?: string}>} vias
+ * @param {{countAutoTeesOnly?: boolean}} [opts]
  */
-export function evaluateTracks(S, info, tracks, vias = []) {
+export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
   const g = S.grid;
   const C = S.p.cost;
   const baseP = {
@@ -221,6 +240,21 @@ export function evaluateTracks(S, info, tracks, vias = []) {
     viaRows.push({ at: pt(v.at), via: r1(vCost), viaBody: r1(vBody), total: r1(vCost + vBody) });
   }
 
+  let teeCount = 0;
+  const teeCost = Number(info.teeCost) > 0 ? Number(info.teeCost) : 0;
+  if (teeCost > 0) {
+    if (opts.countAutoTeesOnly) {
+      const fixedT = (S.design.pcb.tracks || []).filter((t) => t.net === info.net);
+      const fixedV = (S.design.pcb.vias || []).filter((v) => v.net === info.net);
+      const baseTees = fixedT.length ? countNetTees(S, info.net, fixedT, fixedV) : 0;
+      const allTees = countNetTees(S, info.net, [...fixedT, ...tracks], [...fixedV, ...vias]);
+      teeCount = Math.max(0, allTees - baseTees);
+    } else {
+      teeCount = countNetTees(S, info.net, tracks, vias);
+    }
+    totals.tee = teeCount * teeCost;
+  }
+
   finalizeCosts(totals);
   return {
     length_mil: r1(topLen + bottomLen),
@@ -228,6 +262,7 @@ export function evaluateTracks(S, info, tracks, vias = []) {
     bottom_mil: r1(bottomLen),
     vias: viaRows.length,
     turns: turnCount,
+    tees: teeCount,
     tracks: trackRows,
     segments,
     viaList: viaRows,
@@ -305,6 +340,16 @@ function extractActualSubpath(S, info, tracks, vias, startAt, endAt) {
   if (!nodes.size) return null;
 
   const netPads = S.ctx.pads.filter((p) => p.net === info.net);
+  // 焊盘铜皮桥接：落在同一个同网络焊盘内的不同走线端点通过焊盘铜连通（焊盘到焊盘串珠）
+  const allNodes = [...nodes.values()];
+  for (const pd of netPads) {
+    const inPad = allNodes.filter((n) => pd.layers.includes(n.L) && G.pointInRect(n.p, pd.rect, 0.01));
+    for (let i = 0; i < inPad.length; i += 1) {
+      for (let j = i + 1; j < inPad.length; j += 1) {
+        addEdge(inPad[i].k, inPad[j].k, G.dist(inPad[i].p, inPad[j].p), { kind: 'join' });
+      }
+    }
+  }
   const endpointNodes = (targetPt) => {
     let hitPad = null;
     let bestD = Infinity;
@@ -587,7 +632,7 @@ export function buildSketchRoute(S, info, waypoints) {
 
 /** 生成两个代价明细对象的逐项差值（sketch - baseline）。 */
 function diffCosts(baseCosts, sketchCosts) {
-  const keys = ['base', 'via', 'bottom', 'edge', 'edgeNear', 'edgeParallel', 'connector', 'connectorFix', 'connectorBody', 'viaBody', 'otherBlock', 'ownBlock', 'turn', 'diagonal', 'neck', 'total'];
+  const keys = ['base', 'via', 'bottom', 'edge', 'edgeNear', 'edgeParallel', 'connector', 'connectorFix', 'connectorBody', 'viaBody', 'otherBlock', 'ownBlock', 'turn', 'diagonal', 'neck', 'tee', 'total'];
   const out = {};
   for (const k of keys) out[k] = r1((sketchCosts[k] || 0) - (baseCosts[k] || 0));
   return out;
@@ -666,6 +711,7 @@ export function formatExplain(exp) {
     lines.push(`    转角罚分：${c.turn}（${r.turns} 次）`);
     lines.push(`    斜走加价：${c.diagonal}`);
     if (c.neck) lines.push(`    收窄罚分：${c.neck}`);
+    if (c.tee || r.tees) lines.push(`    T 形接头罚分：${c.tee}（${r.tees || 0} 处）`);
     lines.push(`    总代价：${c.total}`);
   };
 
@@ -714,6 +760,7 @@ export function formatExplain(exp) {
       ['本块罚分', base.costs.ownBlock, sk.costs.ownBlock, exp.comparison.costs_diff.ownBlock],
       ['转角罚分', base.costs.turn, sk.costs.turn, exp.comparison.costs_diff.turn],
       ['斜走加价', base.costs.diagonal, sk.costs.diagonal, exp.comparison.costs_diff.diagonal],
+      ['T 形接头罚分', base.costs.tee || 0, sk.costs.tee || 0, exp.comparison.costs_diff.tee || 0],
       ['总代价', base.costs.total, sk.costs.total, exp.comparison.costs_diff.total]
     ];
     const fmtDiff = (d) => (typeof d === 'number' ? (d > 0 ? `+${d}` : String(d)) : d);

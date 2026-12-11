@@ -38,6 +38,12 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
   if (report.skipped.length) lines.push(`不走线：${report.skipped.map((x) => `${x.net}（${x.why.split('：')[0]}）`).join('、')}`);
   if (report.necks.length) lines.push(`焊盘处收窄 ${report.necks.length} 处：${report.necks.slice(0, 4).map((n) => `${n.net}@${n.pad} ${n.width} mil × ${n.length} mil`).join('、')}${report.necks.length > 4 ? ' …' : ''}`);
   if (report.diagExceptions && report.diagExceptions.length) lines.push(`斜线正交化例外（> ${report.diagMax || 50} mil）${report.diagExceptions.length} 处：${report.diagExceptions.slice(0, 4).map((e) => `${e.net} 层 ${e.layer} (${e.from.join(', ')})→(${e.to.join(', ')}) ${e.length} mil（${e.reason}）`).join('；')}${report.diagExceptions.length > 4 ? ' …' : ''}`);
+  if (report.trim && report.trim.trimmed.length) {
+    const cut = report.trim.trimmed.reduce((a, e) => a + e.removed_mil, 0);
+    lines.push(`清理死头 ${report.trim.trimmed.length} 处（块内锚点引线没被布线用到，共剪掉 ${Math.round(cut * 10) / 10} mil）：${report.trim.trimmed.map((e) => `${e.net}${e.block ? `（${e.block} 块）` : ''}@(${e.at.join(', ')}) 剪掉 ${e.removed_mil} mil${e.whole ? '（整条删除）' : ''}`).join('；')}`);
+  }
+  if (report.trim) lines.push(`T 形接头 ${report.trim.tees.before} → ${report.trim.tees.after} 处，泪滴声明 ${report.trim.teardrops.before} → ${report.trim.teardrops.after} 处（清理死头后按实际 T 形接头筛选）`);
+  if (report.teardrops && report.teardrops.length) lines.push(`T 形接头泪滴声明 ${report.teardrops.length} 处（已写入 meta.layout.teardrops，泪滴由任务 04 在客户端生成）`);
   if (report.detours.length) lines.push(`绕远（长度 / 曼哈顿距离 > 1.3，WL-RTE-004）：${report.detours.map((d) => `${d.net} ${d.ratio}`).join('、')}`);
   const far = report.detours.filter((d) => d.warn);
   if (far.length) lines.push(`提醒：绕得很远（> 3 倍，不算失败）：${far.map((d) => `${d.net} (${d.from.join(', ')}) → (${d.to.join(', ')}) ${d.length} mil，曼哈顿 ${d.manhattan} mil，${d.ratio} 倍`).join('；')}`);

@@ -12,7 +12,7 @@
 | ISO 273、ISO 7089、ISO 7045 | 紧固件间隙孔、平垫圈、盘头螺钉尺寸 | 安装孔孔径与禁布半径（WL-MECH-002、003） |
 | IEC 62368-1 | 音视频与信息技术设备安全标准 | 只在高压提醒（WL-PWR-006）中作为参考标准举例 |
 | 基线运行 | runs/2026-12-06_opus-5.5_555（RUN.md、design.json、截图） | 由人工发现的 6 个问题归纳出原创规则；用作示例；`wish lint-pcb` 的校准对象 |
-| WishBoard 作者经验 | 项目负责人的布线经验 E1–E11，限定条件经讨论确定 | 见第 5 节 |
+| WishBoard 作者经验 | 项目负责人的布线经验 E1–E13，限定条件经讨论确定 | 见第 5 节 |
 | 无线模组手册 | 例如乐鑫 ESP32 系列模组技术规格书中的 PCB 天线布局建议 | 天线净空（WL-SIG-005）；具体尺寸以所用模组手册为准，本 Skill 没有抄录尺寸 |
 | DC-DC 芯片手册 | 各降压、升压芯片的 Layout Guidelines 一节 | 开关电源热回路（WL-PWR-007），属于行业通用原则 |
 | 行业通用做法 | 电流采样电阻的四线（Kelvin）接法；45° 走线的版面习惯；两层板“一层横、一层竖”的布线方向；地缝合过孔 | WL-RTE-011、WL-RTE-010、routing.md 第 8.5 节、WL-RTE-012 |
@@ -90,6 +90,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-RTE-013 | 作者经验 E4；IPC-2221 | — | 1 A 分界和 `meta.layout.pours` 格式为 WishBoard 默认值 |
 | WL-RTE-014 | 作者经验 E9 | — | 长线横平竖直、斜线只做拐角短倒角；`diagMax` 默认 50 mil（WishBoard 默认值，待校准）、焊盘引出 30 mil 豁免与非 45° 一律不通过的判定口径为 WishBoard 原创；与 WL-RTE-010 分工，不重复计分 |
 | WL-RTE-015 | 作者经验 E11 | — | 能在同一层走通的就不要换层：同一网络两个换层过孔之间在另一层走的长度 ≤ `jumpMax`（默认 300 mil，WishBoard 默认值，待校准，可在 `meta.layout.jumpMax` 覆盖）判为可疑短跳线；豁免 GND 扇出/缝合过孔、导热过孔、穿越禁布区或安装孔禁布圆的必要换层 |
+| WL-RTE-016 | 作者经验 E12 | — | 走线不做多余的弯（P7 should）：检查 ① 小台阶（平行错开 < `stepMax` 默认 30 mil 且直线或单次 45° 替代合法）、② 锯齿（`zigzagWindow` 默认 150 mil 内转向 ≥ `zigzagTurns` 默认 3 次）、③ 可简化（连续 2～6 段用 drc-lite 真实几何复核可用更少弯的直线/L/Z 合法替代，并在建议中给坐标）；与 WL-RTE-004/010/014 分工不重复计分 |
+| WL-RTE-018 | 通用 DFM 做法（悬空走线相当于天线）；作者经验 E13（焊盘到焊盘）的延伸 | — | 走线不留死头：所有网络（含 GND）每条走线的两个端点必须落在同网络焊盘铜内、同网络过孔环内，或同层同网络另一条走线上（容差半个线宽，不小于 0.5 mil）；报告网络、层和坐标（P7 should，无新增阈值） |
+| WL-RTE-017 | 作者经验 E13 | — | 焊盘到焊盘，少用 T 形接头；实在避免不了的走线中段 T 形接头必须在 `meta.layout.teardrops` 中声明泪滴（P7 should，匹配容差 `teardropTol` 默认 2 mil；泪滴由任务 04 在客户端生成）；豁免焊盘内与过孔处分叉，通过时在报告中列出泪滴数量 |
 | WL-DFM-001 | conventions §8.1–§8.2 | 12 mil、8 mil、20 mil 三档间距 | 用 `--geometry` 的 bbox 近似 courtyard，与官方 D013 一致 |
 | WL-DFM-002 | conventions §8.3、§9.3 | 同类件至多两种朝向、只用 0° 和 90°、块内一种 | 增加去耦电容例外 |
 | WL-DFM-003 | conventions §8.4 | 极性和 1 脚方向一致 | 用 `parts[].polarity` 判断阴极 |
@@ -105,9 +108,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 
 表中 conventions 指 pcb-layout-conventions.md，design-rules 指 pcb-design-rules.md。
 
-## 5. 作者经验（E1–E11）
+## 5. 作者经验（E1–E13）
 
-下面 11 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10/E11”。
+下面 13 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10/E11/E12/E13”。
 “限定条件”一列是与项目负责人讨论后确定的，照写，没有放宽。
 
 | # | 经验 | 落到的规则 | 限定条件 |
@@ -123,6 +126,8 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | E9 | 长距离只走水平或竖直；斜线只在改变方向时用一小段，起倒角作用 | WL-RTE-014（新增，P7 should）：45° 斜线长度 ≤ `diagMax`（默认 50 mil，WishBoard 默认值，待校准，可在 `meta.layout.diagMax` 覆盖）；非 45° 任意角度斜线一律不通过 | 从焊盘引出的第一段且整段离同网络焊盘边缘 ≤ 30 mil 豁免（细间距引脚的引出线）；与 WL-RTE-010 分工（WL-RTE-010 查拐点夹角，WL-RTE-014 查斜线角度与长度），不重复计分 |
 | E10 | 无源件成排成列严格对齐、等间距（本体留 ≥ 20 mil）、朝向一致、对着引脚放、组内紧凑无掉队、丝印同侧 | WL-PART-005（差一点对齐）、WL-PART-006（同一排等间距与手焊间隙）、WL-PART-007（填充率与掉队器件），均为 P7 should；朝向与焊盘对齐已有 WL-DFM-002/004、丝印已有 WL-SILK-005 | 所有阈值均为 WishBoard 默认值（待校准），可在 `meta.layout.passiveAlign` 覆盖；功能块归属沿用 WL-PART-001；整齐让位于 P0–P6（如去耦距离 WL-PWR-001、支撑距离 WL-PART-003），不与 WL-DFM-001/002/004 重复计分 |
 | E11 | 能在同一层走通的，就不要换层 | WL-RTE-015（新增，P3 should）：同一网络两个过孔之间在另一层走的跳线段长度 ≤ `jumpMax`（默认 300 mil，WishBoard 默认值，待校准，可在 `meta.layout.jumpMax` 覆盖）判为可疑短跳线 | 豁免：GND 扇出过孔、缝合过孔、导热过孔；穿越禁布区或安装孔禁布圆的必要换层；大电流换层点并联过孔（< 100 mil）合并为同一换层簇不误判 |
+| E12 | 走线不做多余的弯（去掉小台阶、锯齿和可简化弯折；偏差在焊盘内缩范围内直线进焊盘） | WL-RTE-016（新增，P7 should）：① 小台阶（< 30 mil）、② 锯齿（150 mil 内 ≥ 3 次转向）、③ 连续 2～6 段可用直线/L/Z 合法替代减少弯数并给出建议坐标 | 所有阈值均为 WishBoard 默认值（待校准），可在 `meta.layout.routeBeauty` 覆盖；第 ③ 项按 drc-lite 真实几何复核，避障强制的小台阶不误报；不与 WL-RTE-004、010、014 重复计分 |
+| E13 | 走线尽量焊盘到焊盘（串珠），不在走线中段分叉；实在避免不了的 T 形接头要加泪滴 | WL-RTE-017（新增，P7 should）：找出所有落在走线中段的 T 形接头，未在 `meta.layout.teardrops` 声明泪滴则不通过，已声明则通过并列出数量 | 焊盘内和过孔处分叉不计；匹配容差 `teardropTol`（默认 2 mil）为 WishBoard 默认值（待校准），可在 `meta.layout.routeBeauty.teardropTol` 覆盖；design.json 只保存声明，**泪滴由任务 04 在客户端生成**。延伸：悬空的走线头（死头）同样违背“焊盘到焊盘”，由 WL-RTE-018 检查，工具在布线后自动清理块模板留下的死头 |
 
 这些经验转成阈值时用的数字（200 mil 网格、6–8 个过孔、外扩 20 mil、1 A 分界等）都是 WishBoard 默认值，没有经过实板校准。
 

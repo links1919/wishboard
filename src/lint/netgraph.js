@@ -58,6 +58,20 @@ export function netGraph(ctx, net) {
     }
   }
 
+  // 焊盘铜皮桥接：落在同一个同网络焊盘内的不同走线端点（焊盘到焊盘串珠、进焊盘偏心直进）通过焊盘铜连通
+  if (Array.isArray(ctx.pads)) {
+    const allNodes = [...nodes.values()];
+    for (const pd of ctx.pads) {
+      if (pd.net !== net) continue;
+      const inPad = allNodes.filter((n) => pd.layers.includes(n.layer) && G.pointInRect(n.p, pd.rect, 0.01));
+      for (let i = 0; i < inPad.length; i += 1) {
+        for (let j = i + 1; j < inPad.length; j += 1) {
+          addEdge(inPad[i].k, inPad[j].k, G.dist(inPad[i].p, inPad[j].p));
+        }
+      }
+    }
+  }
+
   /** 把焊盘加入图中：焊盘中心与落在焊盘内的走线顶点、过孔相连，边长为中心到顶点的距离。 */
   const padKey = (pad) => {
     const k = `pad:${pad.ref}.${pad.num}`;

@@ -5,8 +5,9 @@
 //   3. 生成 meta.layout：connectors（块的 pcb.edge 声明加上旋转）、powerPaths（compose 生成）、keepouts、silk、mounting、
 //      testPoints、throughHole、pours（两面 GND，铺铜由任务 04 在客户端生成）；
 //   4. 有 routes.json 时（L3，或 L1 板模板自带）把块间走线合并进来；
-//   5. 在空白的 200 mil 网格里补 GND 缝合过孔（WL-RTE-012 同一套网格）；
-//   6. 对整板跑连通性检查。L2 的块间网络还没有走线，记为“待布线”。
+//   5. 最终展开（trim: true，布线之后）：清理块内固定走线上的死头（src/route/trim.js，WL-RTE-018），并按实际的 T 形接头筛选泪滴声明；
+//   6. 在空白的 200 mil 网格里补 GND 缝合过孔（WL-RTE-012 同一套网格）；
+//   7. 对整板跑连通性检查。L2 的块间网络还没有走线，记为“待布线”。
 // expand 总是从 compose 的结果重新展开，所以反复运行结果相同（幂等）。
 import * as G from '../geom/index.js';
 import { issue } from '../pipeline/issues.js';
@@ -14,6 +15,9 @@ import { instantiate } from '../blocks/instantiate.js';
 import { buildContext } from '../lint/context.js';
 import { SCREWS } from '../lint/common.js';
 import { connectivity } from '../drc-lite/check.js';
+import { inspectTeeJunctions } from '../lint/routing-beauty.js';
+import { inspectDeadEnds } from '../lint/deadend.js';
+import { trimDeadEnds } from '../route/trim.js';
 import { assignRefs } from '../compose/index.js';
 import { makeTransform } from './transform.js';
 import { groundWidth } from '../metrics/widths.js';
@@ -60,8 +64,11 @@ export function placedBBox(x, at) {
  * @param {object|null} [o.spec]
  * @param {Date} [o.now] 写进丝印的日期
  * @param {boolean} [o.stitch] 补 GND 缝合过孔（默认 true）。L2、L3 的第 6 步传 false：先布线、打扇出过孔，第 7 步再补，免得过孔占掉块间通道
+ * @param {boolean} [o.trim] 最终展开（块间走线已经布好）：清理块内固定走线上的死头，并按实际 T 形接头筛选泪滴声明（默认 false；
+ *   第 6 步的展开不能清理：那时块间还没布线，所有锚点引线都是“悬空”的）。流水线第 7 步、板模板展开、基准都在最终展开时传 true
+ * @param {object|null} [o.routingMeta] 布线器的 meta（routeDesign 返回的 meta），写进 design.meta.wishboard.routing；清理死头删掉整条走线时据此修正 auto.tracks.from
  */
-export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date(), stitch = true }) {
+export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date(), stitch = true, trim = false, routingMeta = null }) {
   const issues = [];
   const notes = [];
   const design = clone(composed.design);
@@ -76,8 +83,10 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   const silk = [];
   const testPoints = [];
   const throughHole = [];
+  const teardrops = [];
   const anchors = {};
   const placed = [];
+  const trackOrigins = []; // 块内固定走线来自哪个块实例（清理死头时写进记录）
 
   for (const x of composed.ordered) {
     const at = floorplan.blocks[x.id];
@@ -85,7 +94,7 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
     const T = makeTransform({ x: at.x, y: at.y, rot: at.rot || 0 });
     const pcb = x.inst.pcb;
     for (const [ref, [lx, ly, lr]] of Object.entries(pcb.place || {})) place[x.mapRef(ref)] = [...T.pt([lx, ly]), T.angle(lr)];
-    for (const t of pcb.tracks || []) tracks.push({ net: x.mapNet(t.net), layer: t.layer, width: t.width, points: t.points.map(T.pt) });
+    for (const t of pcb.tracks || []) { tracks.push({ net: x.mapNet(t.net), layer: t.layer, width: t.width, points: t.points.map(T.pt) }); trackOrigins.push(x.id); }
     for (const v of pcb.vias || []) vias.push({ net: x.mapNet(v.net), at: T.pt(v.at), diameter: v.diameter || 24, drill: v.drill || 12 });
     for (const k of pcb.keepouts || []) keepouts.push(transformKeepout(k, T, x));
     for (const [p, a] of Object.entries(pcb.anchors || {})) anchors[`${x.id}.${p}`] = { at: T.pt(a), net: x.it.ports[p], inst: x.id, port: p };
@@ -111,8 +120,20 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
     }
     for (const t of pcb.testPoints || []) testPoints.push({ net: x.mapNet(t.net), pad: `${x.mapRef(t.pad.split('.')[0])}.${t.pad.split('.')[1]}`, ...(t.note ? { note: t.note } : {}) });
     for (const r of pcb.throughHole || []) throughHole.push(r.includes('.') ? `${x.mapRef(r.split('.')[0])}.${r.split('.')[1]}` : x.mapRef(r));
+    for (const td of pcb.teardrops || []) {
+      teardrops.push({
+        at: T.pt(td.at),
+        net: x.mapNet(td.net),
+        layer: Number(td.layer) === 2 ? 2 : 1,
+        trunkWidth: Number(td.trunkWidth),
+        branchWidth: Number(td.branchWidth),
+        ...(td.note ? { note: td.note } : {})
+      });
+    }
     placed.push({ id: x.id, title: x.title, bbox: T.rect(pcb.bbox) });
   }
+
+  const blockTrackCount = tracks.length;
 
   // ---------------------------------------------------------------- 安装孔
   const mount = mountingOf(floorplan, spec);
@@ -188,6 +209,16 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
       routed += 1;
     });
     for (const v of routes.vias || []) vias.push({ net: v.net, at: v.at.map(Number), diameter: v.diameter || 24, drill: v.drill || 12 });
+    for (const td of routes.teardrops || []) {
+      teardrops.push({
+        at: td.at.map(Number),
+        net: td.net,
+        layer: Number(td.layer) === 2 ? 2 : 1,
+        trunkWidth: Number(td.trunkWidth),
+        branchWidth: Number(td.branchWidth),
+        ...(td.note ? { note: td.note } : {})
+      });
+    }
     if (routed) notes.push(`合并 routes.json：${routed} 条块间走线、${(routes.vias || []).length} 个过孔`);
   }
 
@@ -207,14 +238,33 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
     silk,
     testPoints,
     throughHole,
+    ...(teardrops.length ? { teardrops } : {}),
     ...(hasGround ? { pours: [{ net: groundNet[0], layers: [1, 2], outline: [0, 0, W, H], note: '两面地铜：由任务 04 在客户端生成（官方 eda.js pour），design.json 里只是声明' }] } : {})
   };
   if (intent) mergeIntent(layout, intent);
+  if (Array.isArray(layout.teardrops)) layout.teardrops = normalizeTeardrops(layout.teardrops);
   design.meta.layout = layout;
   design.meta.wishboard.stage = 'expand';
   design.meta.wishboard.floorplan = { board: floorplan.board, blocks: Object.fromEntries(placed.map((p) => [p.id, { ...floorplan.blocks[p.id], bbox: p.bbox }])), holes };
   design.meta.wishboard.anchors = Object.fromEntries(Object.entries(anchors).map(([k, v]) => [k, v.at]));
   design.pcb = { mode: 'routed', rules: design.pcb.rules, place, tracks, vias };
+
+  // ---------------------------------------------------------------- 最终展开：清理死头、按实际 T 形接头筛选泪滴声明（先于缝合过孔：缝合过孔看的是剪完之后的走线）
+  const trimInfo = trim ? finalizeBoard(design, geometry, { blockTrackCount, origins: trackOrigins }) : null;
+  if (routingMeta || (trimInfo && trimInfo.trimmed.length)) {
+    const m = routingMeta ? clone(routingMeta) : {};
+    if (trimInfo) {
+      if (m.auto && m.auto.tracks) m.auto.tracks.from -= trimInfo.removedOrig.filter((i) => i < m.auto.tracks.from).length;
+      m.trimmed = trimInfo.trimmed;
+      if (m.teardrops !== undefined) m.teardrops = trimInfo.teardrops.after;
+    }
+    design.meta.wishboard.routing = m;
+  }
+  if (trimInfo && trimInfo.trimmed.length) {
+    const cut = trimInfo.trimmed.reduce((a, e) => a + e.removed_mil, 0);
+    notes.push(`清理死头 ${trimInfo.trimmed.length} 处（块内锚点引线没被布线用到，剪掉 ${r1(cut)} mil）：${trimInfo.trimmed.map((e) => `${e.net}@(${e.at.join(', ')})${e.whole ? '整条删除' : `剪到(${e.to.join(', ')})`}`).join('；')}`);
+  }
+  if (trimInfo && trimInfo.skipped.length) notes.push(`清理死头：${trimInfo.skipped.map((e) => `${e.net}：${e.why}`).join('；')}`);
 
   // ---------------------------------------------------------------- 缝合过孔
   const added = stitch ? stitchVias(design, geometry) : 0;
@@ -235,7 +285,32 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   }
   design.pcb.mode = conn.unconnected.length ? 'placed-only' : 'routed';
   design.meta.wishboard.unrouted = pending.map((n) => ({ net: n.net, blocks: n.blocks }));
-  return { ok: !issues.some((i) => i.level === 'error'), issues, notes: notes.concat(conn.notes), design, geometry, connectivity: conn, pending, broken, placed, holes };
+  return { ok: !issues.some((i) => i.level === 'error'), issues, notes: notes.concat(conn.notes), design, geometry, connectivity: conn, pending, broken, placed, holes, trim: trimInfo };
+}
+
+/**
+ * 最终展开时的收尾：清理死头，再按实际的 T 形接头筛选泪滴声明（block.json 里的声明不动，只在这块板的输出里筛）。
+ * @returns {{trimmed, removedOrig, skipped, deadEnds: {before, after}, tees: {before, after}, teardrops: {before, after}}}
+ */
+function finalizeBoard(design, geometry, { blockTrackCount, origins }) {
+  const ctx0 = buildContext({ design, geometry });
+  const deadBefore = inspectDeadEnds(ctx0).deadEnds.length;
+  const teesBefore = inspectTeeJunctions(ctx0).tees.length;
+  const declared = design.meta.layout && Array.isArray(design.meta.layout.teardrops) ? design.meta.layout.teardrops : [];
+  const res = trimDeadEnds(design, geometry, { blockTrackCount, origins });
+  const ctx1 = buildContext({ design, geometry });
+  const tees = inspectTeeJunctions(ctx1);
+  const keep = declared.filter((td) => tees.tees.some((t) => t.net === td.net && t.layer === td.layer && G.dist(td.at, t.rawAt) <= tees.teardropTol + 1e-6));
+  if (declared.length) {
+    if (keep.length) design.meta.layout.teardrops = keep;
+    else delete design.meta.layout.teardrops;
+  }
+  return {
+    ...res,
+    deadEnds: { before: deadBefore, after: inspectDeadEnds(ctx1).deadEnds.length },
+    tees: { before: teesBefore, after: tees.tees.length },
+    teardrops: { before: declared.length, after: keep.length }
+  };
 }
 
 function sideDir(side) {
@@ -263,6 +338,25 @@ function mergeIntent(layout, intent) {
     else if (isObj(v) && isObj(layout[k])) layout[k] = { ...layout[k], ...clone(v) };
     else layout[k] = clone(v);
   }
+}
+
+function normalizeTeardrops(list) {
+  const byKey = new Map();
+  for (const td of list) {
+    if (!td || !Array.isArray(td.at) || td.at.length !== 2 || !td.net) continue;
+    const item = {
+      at: [r1(Number(td.at[0])), r1(Number(td.at[1]))],
+      net: String(td.net),
+      layer: Number(td.layer) === 2 ? 2 : 1,
+      trunkWidth: Number(td.trunkWidth),
+      branchWidth: Number(td.branchWidth),
+      ...(td.note ? { note: String(td.note) } : {})
+    };
+    const k = `${item.net}|${item.layer}|${item.at[0].toFixed(1)},${item.at[1].toFixed(1)}`;
+    if (!byKey.has(k)) byKey.set(k, item);
+  }
+  return [...byKey.values()].sort((a, b) => a.net.localeCompare(b.net, 'en', { numeric: true })
+    || a.layer - b.layer || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
 }
 
 /**

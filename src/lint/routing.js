@@ -1,4 +1,4 @@
-// 布线类规则：WL-RTE-001～005、007～010、012～015（WL-RTE-006、WL-RTE-011 只能人工检查）。
+// 布线类规则：WL-RTE-001～005、007～010、012～018（WL-RTE-006、WL-RTE-011 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
@@ -8,6 +8,8 @@ import {
   pass, fail, na, unknown, needGeometry, combine, listText, f1, f2, pt, trackName, powerLikeNets,
   mountingHoles, holeCenter, screwSpec, PASS, FAIL, UNKNOWN
 } from './common.js';
+import { rte016, rte017, inspectRouteBends, inspectTeeJunctions, logicalBends } from './routing-beauty.js';
+import { rte018, inspectDeadEnds } from './deadend.js';
 
 const uniqTracks = (segs) => [...new Map(segs.map((s) => [s.ti, s.track])).values()];
 
@@ -913,5 +915,10 @@ export const rules = {
   'WL-RTE-012': rte012,
   'WL-RTE-013': rte013,
   'WL-RTE-014': rte014,
-  'WL-RTE-015': rte015
+  'WL-RTE-015': rte015,
+  'WL-RTE-016': rte016,
+  'WL-RTE-017': rte017,
+  'WL-RTE-018': rte018
 };
+
+export { inspectRouteBends, inspectTeeJunctions, logicalBends, inspectDeadEnds };

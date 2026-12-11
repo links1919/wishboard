@@ -171,6 +171,8 @@ export function search(S, P) {
   const pass = (v) => v === FREE || v === code || (ground && v === HARD_GND);
   const hardFor = (v) => v === HARD || (v === HARD_GND && !ground);
   const cellOk = P.cellOk || null;
+  const avoidTrack = P.avoid && P.avoid.track ? P.avoid.track : null;
+  const avoidVia = P.avoid && P.avoid.via ? P.avoid.via : null;
 
   // 把代价参数展开到局部变量，避免内层循环重复查对象、做字符串拼接和取模
   const half = P.w / 2;
@@ -273,7 +275,7 @@ export function search(S, P) {
       const v = live[k];
       if (v !== FREE && v !== code && !(ground && v === HARD_GND)) {
         if (strictMode) continue;
-        if (softMode) { if (!pass(fixed[k])) continue; extra = C.softCross; }
+        if (softMode) { if (!pass(fixed[k]) || (avoidTrack && avoidTrack.has(k))) continue; extra = C.softCross; }
         else if (pass(fixed[k])) extra = C.softCross;
         else { if (hardFor(fixed[k])) continue; extra = C.diagCross; }
       }
@@ -306,7 +308,7 @@ export function search(S, P) {
       if ((v2 !== FREE && v2 !== code && !(ground && v2 === HARD_GND)) || (vv !== FREE && vv !== code && !(ground && vv === HARD_GND))) {
         if (strictMode) continue;
         if (!pass(vFixed[c])) continue;
-        if (softMode) { if (!pass(fixed[k2])) continue; extra = C.softCross; }
+        if (softMode) { if (!pass(fixed[k2]) || (avoidTrack && avoidTrack.has(k2)) || (avoidVia && avoidVia.has(c))) continue; extra = C.softCross; }
         else if (pass(fixed[k2]) && pass(vFixed[c])) extra = C.softCross;
         else { if (hardFor(fixed[k2])) continue; extra = C.diagCross; }
       }

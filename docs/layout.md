@@ -5,7 +5,7 @@
 - 第 4 步 compose：合成；
 - 第 5 步 floorplan：平面布局；
 - 第 6 步 expand：展开；
-- 第 7 步 route：块间走线（L2、L3 由离线布线器 `wish route` 完成，算法见 [route.md](route.md)）。
+- 第 7 步 route：块间走线（L1、L2、L3 均由离线布线器 `wish route` 完成或补齐，算法见 [route.md](route.md)）。
 
 另外还说明离线预检 `wish drc-lite`、L1 整板模板，以及什么时候需要客户端。功能块本身的格式见 [blocks-format.md](blocks-format.md)。
 
@@ -58,6 +58,7 @@ node bin/wish.js compose --spec <spec.json> --blocks <blocks.json> [--design 旧
 | FP-M01 | 块占用了安装孔区：孔心 ± 154 mil 的方形，加上禁布圆 |
 | FP-K01 | 块进入板级禁布区 |
 | FP-W01（提醒） | 坐标不在 5 mil 网格上 |
+| FP-A01（提示，info 级，不卡关） | 同一块间网络的两个块锚点在一个方向上只差 0 ～ `routeBeauty.stepMax`（默认 30 mil，WishBoard 默认值，待校准，可在 `meta.layout.routeBeauty` 覆盖）而另一个方向上相距更远：布线器只能拐一个小台阶（WL-RTE-016）。提示给出具体挪法（“一块向 x+ 移 N mil，或另一块向 x− 移 N mil”），每个挪法先在平面布局副本上跑 `checkFloorplan`，只列出不引入其他 FP 问题、也不产生新的同类提示的挪法；两个都不行就不提示。 |
 
 安装孔不写在 `blocks` 里。expand 按 `mounting` 在四角各放一个 `mounting-holes` 块（H1～H4）。孔心离板边的距离取以下三者中最大的一个，再向上取到 5 mil 网格：
 
@@ -81,13 +82,14 @@ node bin/wish.js expand --spec <spec.json> --blocks <blocks.json> (--floorplan <
    - `connectors`：块的 `pcb.edge` 加上旋转。有了它，WL-MECH-001 才能判断插口朝向；
    - `powerPaths`、`keepouts`、`silk`（板名、版本、日期）、`mounting`、`testPoints`、`throughHole`；
    - `pours`：两面 GND 铺铜，实际由客户端在任务 04 生成；
+   - `teardrops`：不可避免的走线中段 T 形接头泪滴声明（`at`、`net`、`layer`、`trunkWidth`、`branchWidth`、`note`），格式见 `schemas/teardrops.schema.json`（`wish schema teardrops`）；**泪滴由任务 04 在客户端生成**，design.json 中只保存声明；
    - 板模板的 `layout-intent.json` 浅合并进来。
-4. 有 routes.json 时（L3，或 L1 板模板自带的）合并块间走线。
-5. 在空白的 200 mil 网格中心补 GND 缝合过孔（与 WL-RTE-012 用同一套网格）。**只有 L1 在这一步补**（板模板的走线已经合并）；
-   L2、L3 留到第 7 步布线、GND 扇出之后再补，算法不变——先补的话缝合过孔会占掉块间通道。
+4. 有 routes.json 时（L3，或 L1 板模板保留的少量人工走线）合并块间走线，并把功能块模板与 `routes.json` 中的 `teardrops` 变换合并到 `meta.layout.teardrops`。
+5. 在空白的 200 mil 网格中心补 GND 缝合过孔（与 WL-RTE-012 用同一套网格）。**只有 L1 且板模板已把全部块间网络走完时在这一步补**；
+   存在待布线的块间网络时（L1 自动布线、L2、L3）一律留到第 7 步布线、GND 扇出之后再补，算法不变——先补的话缝合过孔会占掉块间通道。
 6. 整板连通性检查：
    - 块内网络断开：EXP-C01，错误；
-   - 块间网络还没有走线：EXP-C02，记为“待布线”，写进 `meta.wishboard.unrouted`。L2、L3 是预期结果（说明：第 7 步由 wish route 布线），L1 是错误。
+   - 块间网络还没有走线：EXP-C02，记为“待布线”，写进 `meta.wishboard.unrouted`。L1（板模板留空 `routes.json` 由 `wish route` 生成块间走线）、L2、L3 都是预期结果（说明：第 7 步由 `wish route` 布线）。
 
 expand 每次都从 compose 的结果重新展开，反复运行结果相同。
 
@@ -95,8 +97,8 @@ expand 每次都从 compose 的结果重新展开，反复运行结果相同。
 
 | 档位 | 谁来做 | 工具做什么 |
 |---|---|---|
-| L1 | 板模板自带 `routes.json`，第 6 步已经合并 | 检查所有网络连通（RTE-C01） |
-| L2 | 工具：离线布线器 `wish route`（任务 03c） | 布块间网络 → GND 扇出过孔 → 逐段复核 → 写 `routes.json`（`"auto": true`）→ 重新展开 → 补缝合过孔 → drc-lite、连通性（RTE-D01、RTE-C01）。布不通报 RTE-R01 和 2～4 个选项 |
+| L1 | 工具：保留板模板 `routes.json` 中的少量人工走线（如有），其余块间网络由 `wish route` 生成（任务 03g） | 若全部块间网络已在第 6 步连通则直接验收；有待布线网络时与 L2 相同：由 `wish route` 布块间网络、写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、打 GND 扇出与缝合过孔、drc-lite 与连通性复核 |
+| L2 | 工具：离线布线器 `wish route`（任务 03c～03g） | 布块间网络 → 写 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）→ GND 扇出过孔 → 逐段复核 → 写 `routes.json`（`"auto": true`）→ 重新展开 → 补缝合过孔 → drc-lite、连通性（RTE-D01、RTE-C01）。布不通报 RTE-R01 和 2～4 个选项 |
 | L3 | 模型写 `routes.json`（`wish schema routes`）里要亲自定的走线，工具补齐其余 | 先校验、合并模型走线（RTE-S01 格式、RTE-F01 读不到），模型走线不拆；其余同 L2 |
 
 流程细节、失败时的选择题和状态机回退见 [pipeline.md](pipeline.md) 第 2.1 节；算法、参数和基准见 [route.md](route.md)、[route-bench.md](route-bench.md)。
@@ -158,7 +160,7 @@ node bin/wish.js drc-lite --design design.json --geometry geometry.json [--json]
 
 | 步骤 | 需要什么 | 什么时候做 |
 |---|---|---|
-| 第 7 步 route | 不需要：L2、L3 由离线布线器 `wish route` 布线（任务 03c）；客户端自动布线作备用方案：未实现，任务 04 验证之后再决定 | — |
+| 第 7 步 route | 不需要：L1、L2、L3 均由离线布线器 `wish route` 布线或补齐（任务 03c～03g）；T 形接头泪滴只写入 `meta.layout.teardrops` 声明，**泪滴由任务 04 在客户端生成**；客户端自动布线作备用方案：未实现，任务 04 验证之后再决定 | — |
 | 第 8 步 build | 客户端（官方 build.js） | 任务 04 |
 | 第 10 步 export | 客户端 | 任务 04 |
 

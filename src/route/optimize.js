@@ -4,7 +4,8 @@
 //   2. 逐网拆掉工具走线（其余网络、模型走线、块模板走线不动），尝试多种拓扑：
 //      - 以每个初始岛为起点各做一次贪心连接（岛数 > 6 时确定性取 6 个代表岛）；
 //      - 先按曼哈顿距离求最小生成树（MST），再按树的边逐条布线；
-//      每次连接同样经过拉直、去多余过孔、正交化（03d）和真实几何逐段复核；
+//      - 串珠（03g）：按焊盘位置顺序（主轴排序、最近邻开放链）逐个焊盘到焊盘连接，减少走线中段 T 形接头；
+//      每次连接同样经过拉直、去多余过孔、正交化（03d）、少弯拉直（03g）和真实几何逐段复核；
 //   3. 取代价最低且严格降低整板总代价的结果，否则恢复原走线；
 //   4. 最多循环 maxOptRounds（默认 3）轮，某一轮无改进立即停止。
 import * as G from '../geom/index.js';
@@ -147,7 +148,7 @@ function verifyCandidate(S, islandsOf, net, pending) {
 function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode = 'strict') {
   const net = info.net;
   const arms = S.arms(copper);
-  const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll };
+  const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll, teeCost: info.teeCost };
   const sources = S.terminals(sourceGroup, { ...base, role: 'source' });
   const targets = new Map();
   const boxes = [];
@@ -155,7 +156,9 @@ function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode
     let box = null;
     for (const t of S.terminals(isl, { ...base, role: 'target' })) {
       const key = `${t.L}:${t.c}`;
-      if (!targets.has(key)) targets.set(key, { mask: t.mask, cost: t.cost, stub: t.stub, island: k });
+      if (!targets.has(key) || t.cost < targets.get(key).cost - 1e-9) {
+        targets.set(key, { mask: t.mask, cost: t.cost, stub: t.stub, pad: t.pad, island: k });
+      }
       const [i, j] = S.grid.ij(t.c);
       box = box ? { i1: Math.min(box.i1, i), i2: Math.max(box.i2, i), j1: Math.min(box.j1, j), j2: Math.max(box.j2, j) } : { i1: i, i2: i, j1: j, j2: j };
     }
@@ -262,10 +265,128 @@ function routeByMST(S, islandsOf, info, initIslands) {
   return { ok: false, expanded };
 }
 
+/**
+ * 生成“串珠”候选拓扑的岛访问顺序（确定性、去重）：
+ *   1. 主轴顺序（按 X 跨度与 Y 跨度较大的一轴排序；近方形时两轴都试）；
+ *   2. 最近邻开放链（从最远端出发，每步跳到尚未访问的最近岛，不从走线中段分叉）。
+ */
+export function daisyChainOrders(islands) {
+  const n = islands.length;
+  if (n < 3) return [];
+  const pts = islands.map(islandCentroid);
+  const reps = islands.map(islandRep);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const spanX = Math.max(...xs) - Math.min(...xs);
+  const spanY = Math.max(...ys) - Math.min(...ys);
+  const out = [];
+  const seen = new Set();
+  const add = (label, order) => {
+    const fwd = order.join(',');
+    const rev = [...order].reverse().join(',');
+    if (seen.has(fwd) || seen.has(rev)) return;
+    seen.add(fwd);
+    out.push({ label, order });
+  };
+
+  const orderX = [...Array(n).keys()].sort((a, b) => (Math.abs(pts[a][0] - pts[b][0]) > 1e-6 ? pts[a][0] - pts[b][0] : pts[a][1] - pts[b][1]) || byName(reps[a], reps[b]));
+  const orderY = [...Array(n).keys()].sort((a, b) => (Math.abs(pts[a][1] - pts[b][1]) > 1e-6 ? pts[a][1] - pts[b][1] : pts[a][0] - pts[b][0]) || byName(reps[a], reps[b]));
+  const mainOrder = spanX >= spanY ? orderX : orderY;
+  add(spanX >= spanY ? 'daisy:x' : 'daisy:y', mainOrder);
+
+  // 最近邻开放链：从主轴首尾两个极端岛出发，每步跳到尚未访问的最近岛（最多 3 条去重后的串珠顺序）
+  const nnFrom = (start) => {
+    const used = new Uint8Array(n);
+    const seq = [start];
+    used[start] = 1;
+    for (let step = 1; step < n; step += 1) {
+      const cur = seq[seq.length - 1];
+      let best = -1; let bestD = Infinity;
+      for (let v = 0; v < n; v += 1) {
+        if (used[v]) continue;
+        const d = islandManhattan(islands[cur], islands[v]);
+        if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && v < best)) { bestD = d; best = v; }
+      }
+      if (best < 0) break;
+      used[best] = 1;
+      seq.push(best);
+    }
+    return seq;
+  };
+  const seeds = [...new Set([mainOrder[0], mainOrder[n - 1]])];
+  for (const s of seeds) add(`daisy:nn:${reps[s]}`, nnFrom(s));
+  return out;
+}
+
+/** 策略 3（03g）：串珠拓扑，按给定的岛顺序逐个焊盘到焊盘相连，不从前面走线的中段分叉。 */
+export function routeByDaisyChain(S, islandsOf, info, initIslands, order) {
+  const pending = { tracks: [], vias: [] };
+  const necks = [];
+  const conns = [];
+  const diagExceptions = [];
+  let expanded = 0;
+  const reps = initIslands.map(islandRep);
+  const hasPad = (g, lab) => g.some((o) => o.kind === 'pad' && padLabel(o) === lab);
+
+  for (let k = 0; k + 1 < order.length; k += 1) {
+    const copper = S.netCopper(info.net, S.copperObs(info.net, pending));
+    const groups = islandsOf(copper);
+    if (groups.length < 2) break;
+    const uIdx = order[k]; const vIdx = order[k + 1];
+    const gU = groups.find((g) => hasPad(g, reps[uIdx]));
+    const gV = groups.find((g) => hasPad(g, reps[vIdx]));
+    if (!gU || !gV || gU === gV) continue;
+
+    // 优先严格从初始岛 u 的焊盘/固定铜连到初始岛 v（真正焊盘到焊盘串珠，避免从前段走线中段分叉）；
+    // 仅当 gU/gV 含前段工具铜时才做兜底回退，避免对完全相同的岛重复跑失败搜索
+    const strictDistinct = gU.length !== initIslands[uIdx].length || gV.length !== initIslands[vIdx].length;
+    let r = connectGroups(S, info, copper, initIslands[uIdx], [initIslands[vIdx]], false);
+    if (!r.ok && info.wn) {
+      expanded += r.expanded || 0;
+      r = connectGroups(S, info, copper, initIslands[uIdx], [initIslands[vIdx]], true);
+    }
+    if (!r.ok && strictDistinct) {
+      expanded += r.expanded || 0;
+      r = connectGroups(S, info, copper, gU, [gV], false);
+      if (!r.ok && info.wn) {
+        expanded += r.expanded || 0;
+        r = connectGroups(S, info, copper, gU, [gV], true);
+      }
+    }
+    expanded += r.expanded || 0;
+    if (!r.ok) return { ok: false, expanded };
+    pending.tracks.push(...r.pieces.tracks);
+    pending.vias.push(...r.pieces.vias);
+    necks.push(...r.pieces.necks.map((n) => ({ net: info.net, ...n })));
+    diagExceptions.push(...(r.pieces.diagExceptions || []));
+    const man = G.manhattan(r.pieces.start, r.pieces.end);
+    conns.push({ from: r.pieces.start, to: r.pieces.end, length: r.pieces.length, vias: r.pieces.vias.length, manhattan: r1(man), ratio: man > 1e-9 ? r3(r.pieces.length / man) : null });
+  }
+  for (let guard = 0; guard < 100; guard += 1) {
+    const copper = S.netCopper(info.net, S.copperObs(info.net, pending));
+    const groups = islandsOf(copper);
+    if (groups.length < 2) return { ok: true, pending, necks, conns, diagExceptions, expanded };
+    let r = connectGroups(S, info, copper, groups[0], groups.slice(1), false);
+    if (!r.ok && info.wn) {
+      expanded += r.expanded || 0;
+      r = connectGroups(S, info, copper, groups[0], groups.slice(1), true);
+    }
+    expanded += r.expanded || 0;
+    if (!r.ok) return { ok: false, expanded };
+    pending.tracks.push(...r.pieces.tracks);
+    pending.vias.push(...r.pieces.vias);
+    necks.push(...r.pieces.necks.map((n) => ({ net: info.net, ...n })));
+    diagExceptions.push(...(r.pieces.diagExceptions || []));
+    const man = G.manhattan(r.pieces.start, r.pieces.end);
+    conns.push({ from: r.pieces.start, to: r.pieces.end, length: r.pieces.length, vias: r.pieces.vias.length, manhattan: r1(man), ratio: man > 1e-9 ? r3(r.pieces.length / man) : null });
+  }
+  return { ok: false, expanded };
+}
+
 /** 计算单个网络的工具走线代价与指标。 */
 function autoNetMetrics(S, info) {
   const cu = S.auto.get(info.net) || { tracks: [], vias: [] };
-  const ev = evaluateTracks(S, info, cu.tracks, cu.vias);
+  const ev = evaluateTracks(S, info, cu.tracks, cu.vias, { countAutoTeesOnly: true });
   return { cost: ev.rawTotal, vias: cu.vias.length, length: ev.length_mil };
 }
 
@@ -277,50 +398,68 @@ function netDetourRatio(S, islandsOf, net, mstLenMap) {
   return base > 1e-6 ? len / base : 1;
 }
 
-/** 为当前已拆线的单个网络尝试多起点贪心 + 曼哈顿 MST，返回合法候选中代价最低者。 */
+/** 统计一组走线里超过 detourRatio（WL-RTE-004，端点曼哈顿距离 ≥ 150 mil）的条数。 */
+function detourCountOf(tracks, ratioLim = 1.3) {
+  let n = 0;
+  for (const t of tracks || []) {
+    const pts = t.points || [];
+    if (pts.length < 2) continue;
+    const man = G.manhattan(pts[0], pts[pts.length - 1]);
+    if (man < 150 - 1e-9) continue;
+    if (G.polylineLength(pts) / man > ratioLim + 1e-9) n += 1;
+  }
+  return n;
+}
+
+/** 为当前已拆线的单个网络尝试多起点贪心 + 曼哈顿 MST + 串珠拓扑，返回合法候选中代价最低者。 */
 function routeBestSingle(S, islandsOf, inf, initIslands) {
   let expanded = 0;
   const startIndices = selectStartIslands(initIslands, 6);
   const candidates = [];
+  const ratioLim = S.p.detourRatio || 1.3;
+  const pushCand = (topology, r) => {
+    const ev = evaluateTracks(S, inf, r.pending.tracks, r.pending.vias, { countAutoTeesOnly: true });
+    candidates.push({
+      topology,
+      r,
+      cost: ev.rawTotal,
+      detours: detourCountOf(r.pending.tracks, ratioLim),
+      vias: r.pending.vias.length,
+      length: ev.length_mil
+    });
+  };
 
   for (const si of startIndices) {
     const rep = islandRep(initIslands[si]);
     const r = routeGreedyFrom(S, islandsOf, inf, rep);
     expanded += r.expanded || 0;
-    if (r.ok && verifyCandidate(S, islandsOf, inf.net, r.pending)) {
-      const ev = evaluateTracks(S, inf, r.pending.tracks, r.pending.vias);
-      candidates.push({
-        topology: `start:${rep}`,
-        r,
-        cost: ev.rawTotal,
-        vias: r.pending.vias.length,
-        length: ev.length_mil
-      });
-    }
+    if (r.ok && verifyCandidate(S, islandsOf, inf.net, r.pending)) pushCand(`start:${rep}`, r);
   }
 
   if (initIslands.length >= 3) {
     const rMst = routeByMST(S, islandsOf, inf, initIslands);
     expanded += rMst.expanded || 0;
-    if (rMst.ok && verifyCandidate(S, islandsOf, inf.net, rMst.pending)) {
-      const ev = evaluateTracks(S, inf, rMst.pending.tracks, rMst.pending.vias);
-      candidates.push({
-        topology: 'mst',
-        r: rMst,
-        cost: ev.rawTotal,
-        vias: rMst.pending.vias.length,
-        length: ev.length_mil
-      });
+    if (rMst.ok && verifyCandidate(S, islandsOf, inf.net, rMst.pending)) pushCand('mst', rMst);
+
+    for (const { label, order } of daisyChainOrders(initIslands)) {
+      const rDaisy = routeByDaisyChain(S, islandsOf, inf, initIslands, order);
+      expanded += rDaisy.expanded || 0;
+      if (rDaisy.ok && verifyCandidate(S, islandsOf, inf.net, rDaisy.pending)) pushCand(label, rDaisy);
     }
   }
 
+  // 同过孔数下，避免只为省少量代价就选出违反 WL-RTE-004（> 1.3×）的 U 形单线拓扑
+  const rankCost = (c) => c.cost + c.detours * 150;
   let best = null;
   for (const c of candidates) {
+    const rc = rankCost(c);
+    const rb = best ? rankCost(best) : Infinity;
     const better = !best
-      || c.cost < best.cost - 1e-6
-      || (Math.abs(c.cost - best.cost) <= 1e-6 && (c.vias < best.vias
-        || (c.vias === best.vias && (c.length < best.length - 1e-6
-          || (Math.abs(c.length - best.length) <= 1e-6 && c.topology < best.topology)))));
+      || rc < rb - 1e-6
+      || (Math.abs(rc - rb) <= 1e-6 && (c.vias < best.vias
+        || (c.vias === best.vias && (c.cost < best.cost - 1e-6
+          || (Math.abs(c.cost - best.cost) <= 1e-6 && (c.length < best.length - 1e-6
+            || (Math.abs(c.length - best.length) <= 1e-6 && c.topology < best.topology)))))));
     if (better) best = c;
   }
   return { best, expanded };
@@ -501,7 +640,7 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
               S.commit(net, l1Try.best.r.pending);
               committedInTry.push(net);
               // 用原 inf 的口径重新评估（layers=[1] 与原 inf 在顶层无过孔时口径一致）
-              const netEv = evaluateTracks(S, inf, l1Try.best.r.pending.tracks, l1Try.best.r.pending.vias);
+              const netEv = evaluateTracks(S, inf, l1Try.best.r.pending.tracks, l1Try.best.r.pending.vias, { countAutoTeesOnly: true });
               newMap.set(net, { best: l1Try.best, cost: netEv.rawTotal, vias: l1Try.best.vias, length: netEv.length_mil });
               let allOk = true;
               for (const b of blockers) {
@@ -518,6 +657,7 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
                 let oldSum = 0; let newSum = 0;
                 let oldVias = 0; let newVias = 0;
                 let oldLen = 0; let newLen = 0;
+                let viaBonus = 0;
                 for (const n of group) {
                   oldSum += savedMap.get(n).meta.cost;
                   oldVias += savedMap.get(n).meta.vias;
@@ -525,9 +665,15 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
                   newSum += newMap.get(n).cost;
                   newVias += newMap.get(n).vias;
                   newLen += newMap.get(n).length;
+                  // 敏感网络在单网搜索时 viaCost 按 sensitiveWeight 打折，但跨网让路省下的物理过孔应按整板标准过孔价值计（前提是该敏感网自身未明显变长）
+                  const nInf = info.get(n);
+                  if (nInf && nInf.sensitive && savedMap.get(n).meta.vias > newMap.get(n).vias && newMap.get(n).length <= savedMap.get(n).meta.length + 150) {
+                    const fullVia = nInf.mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via;
+                    viaBonus += (savedMap.get(n).meta.vias - newMap.get(n).vias) * Math.max(0, fullVia - nInf.viaCost);
+                  }
                 }
                 const candBoard = boardCost - oldSum + newSum;
-                if (candBoard < boardCost - 1e-6) {
+                if (newSum < oldSum + viaBonus - 1e-6) {
                   swapped = true;
                   const beforeBoard = boardCost;
                   boardCost = candBoard;

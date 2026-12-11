@@ -80,16 +80,31 @@ test('meta.layout：connectors 取自块的 edge 声明（含朝向和待确认�
   assert.deepEqual(ex.design.meta.layout.sensitiveNets, ['OSC_THR', 'OSC_DIS', 'OSC_CV', 'LED_BREATH'], 'layout-intent.json 合并进来');
 });
 
-test('L2（没有 routes）：块间网络记为待布线，块内全部连通；L1 板模板合并 routes 后完全连通', () => {
+test('L2（没有 routes）与 L1 空 routes.json：块间网络记为待布线，块内全部连通；提供完整 routes 后全部连通', () => {
   const l2 = expand({ composed, floorplan: board.floorplan, library, spec, now: NOW });
   assert.deepEqual(l2.pending.map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
   assert.deepEqual(l2.broken, []);
   assert.deepEqual(l2.design.meta.wishboard.unrouted.map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
   assert.equal(l2.design.pcb.mode, 'placed-only');
-  const l1 = expand({ composed, floorplan: board.floorplan, routes: board.routes, intent: board.intent, library, spec, now: NOW });
-  assert.deepEqual(l1.pending, []);
-  assert.deepEqual(l1.connectivity.unconnected, []);
-  assert.equal(l1.design.pcb.mode, 'routed');
+  // L1 板模板 routes.json 自 03g 起默认为空，块间网络留给第 7 步 wish route 自动布线
+  const l1Empty = expand({ composed, floorplan: board.floorplan, routes: board.routes, intent: board.intent, library, spec, now: NOW });
+  assert.deepEqual(l1Empty.pending.map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VBUS', 'VSYS']);
+  // 显式提供覆盖 4 个块间网络的 routes 后，展开即可完全连通
+  const fullRoutes = {
+    version: 1,
+    tracks: [
+      { net: 'VBUS', layer: 1, width: 20, from: 'usb.VBUS', to: 'chg.VIN' },
+      { net: 'VBAT', layer: 1, width: 20, from: 'prot.BAT', to: 'sw.IN' },
+      { net: 'VBAT', layer: 1, width: 20, from: 'chg.BAT', to: 'prot.BAT' },
+      { net: 'VSYS', layer: 1, width: 20, from: 'sw.OUT', to: 'led.VCC' },
+      { net: 'VSYS', layer: 1, width: 20, from: 'led.VCC', to: 'osc.VCC' },
+      { net: 'TMR_OUT', layer: 1, width: 10, from: 'osc.OUT', to: 'led.IN' }
+    ]
+  };
+  const l1Full = expand({ composed, floorplan: board.floorplan, routes: fullRoutes, intent: board.intent, library, spec, now: NOW });
+  assert.deepEqual(l1Full.pending, []);
+  assert.deepEqual(l1Full.connectivity.unconnected, []);
+  assert.equal(l1Full.design.pcb.mode, 'routed');
 });
 
 test('routes.json：端点“实例.端口”换算成锚点；网络与端口不符、端点不存在都报错', () => {
@@ -178,7 +193,7 @@ test('FP-W01 坐标不在 5 mil 网格（提醒，不阻止）', () => {
   const fp = clone(board.floorplan); fp.blocks.led.x = 767;
   const i = one(fp, 'FP-W01');
   assert.equal(i.level, 'warning');
-  assert.match(i.fix, /改成 \(765, 40\)/);
+  assert.match(i.fix, /改成 \(765, 65\)/);
 });
 
 test('FP-D02 在 L1（布局来自板模板）：不能让模型“改成 ≤ 上限”，改为回第 2 步问用户能否放宽；L2 的建议不变', () => {

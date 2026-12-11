@@ -24,7 +24,7 @@ test('板模板列表与内容：floorplan、routes、layout-intent、README、p
   for (const f of ['floorplan.json', 'routes.json', 'layout-intent.json', 'blocks.json', 'README.md', 'preview.svg']) assert.ok(fs.existsSync(path.join(board.dir, f)), f);
   const golden = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cases', '01-555-breathing-typec', 'golden', 'blocks.json'), 'utf8'));
   assert.deepEqual(boardMismatch(golden, board), []);
-  assert.equal(board.routes.tracks.length, 6);
+  assert.equal(board.routes.tracks.length, 0, '自 03g 起 L1 模板块间走线改由 wish route 自动生成，不留手工块间走线');
 });
 
 test('板子 54 × 37 mm，四个 M2.5 接地孔；不超过 spec 的尺寸默认上限（55 × 40 mm）；平面布局检查没有问题', () => {
@@ -38,12 +38,12 @@ test('must 级规则：没有不通过，也没有无法判断', () => {
   assert.deepEqual(bad.map((x) => `${x.id} ${x.status}`), []);
 });
 
-test('lint 通过率 ≥ 80 %（基线 13/36）；59 条规则下为 37/39（94.9 %，WL-RTE-015 通过、整板 0 非地过孔）', () => {
+test('lint 通过率 ≥ 80 %（基线 13/39）；62 条规则下为 40/42（95.2 %，WL-RTE-014～018 全通过、整板 0 非地过孔）', () => {
   const pr = summary.passRate;
   assert.ok(pr.ratio >= 0.8, `${pr.pass}/${pr.of}`);
-  assert.deepEqual([pr.pass, pr.of], [37, 39]);
+  assert.deepEqual([pr.pass, pr.of], [40, 42]);
   assert.deepEqual(r.lint.results.filter((x) => x.status === 'fail').map((x) => x.id).sort(), ['WL-PART-002', 'WL-PWR-003']);
-  for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-RTE-014', 'WL-RTE-015']) {
+  for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-RTE-014', 'WL-RTE-015', 'WL-RTE-016', 'WL-RTE-017', 'WL-RTE-018']) {
     assert.equal(r.lint.results.find((x) => x.id === id).status, 'pass', id);
   }
   assert.equal((r.expanded.design.pcb.vias || []).filter((v) => v.net && v.net !== 'GND').length, 0, 'L1 整板非地过孔应为 0');
