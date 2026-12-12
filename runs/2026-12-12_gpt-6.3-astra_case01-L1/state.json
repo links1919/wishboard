@@ -1,0 +1,246 @@
+{
+  "schema": "wishboard-state/1",
+  "level": "L1",
+  "current": null,
+  "done": true,
+  "created_at": "2026-12-12T08:39:28.119Z",
+  "updated_at": "2026-12-12T09:07:09.834Z",
+  "steps": {
+    "spec": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:28.816Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 1,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:28.816Z"
+    },
+    "confirm": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:29.583Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:29.583Z"
+    },
+    "architecture": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:30.424Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:30.424Z"
+    },
+    "compose": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:31.195Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:31.195Z"
+    },
+    "floorplan": {
+      "status": "skipped",
+      "attempts": 0,
+      "failures": 0,
+      "last": null,
+      "passed_at": null
+    },
+    "expand": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:31.864Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:31.864Z"
+    },
+    "route": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:39:33.928Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:39:33.928Z"
+    },
+    "build": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:18.731Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 1,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:18.731Z"
+    },
+    "verify": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:21.976Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:21.976Z"
+    },
+    "export": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:56.836Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:56.836Z"
+    }
+  },
+  "files": {
+    "spec.json": {
+      "hash": "fa5f2bc87bee9297",
+      "by": "confirm",
+      "at": "2026-12-12T08:39:29.583Z"
+    },
+    "blocks.json": {
+      "hash": "8aea581b66402397",
+      "by": "architecture",
+      "at": "2026-12-12T08:39:30.424Z"
+    },
+    "design.json": {
+      "hash": "b0968b0208e8c6f9",
+      "by": "route",
+      "at": "2026-12-12T08:39:33.928Z"
+    },
+    "geometry.json": {
+      "hash": "c5f18b6f98a751f1",
+      "by": "route",
+      "at": "2026-12-12T08:39:33.928Z"
+    },
+    "bom.json": {
+      "hash": "d17709dd4a6e2690",
+      "by": "compose",
+      "at": "2026-12-12T08:39:31.195Z"
+    },
+    "routes.json": {
+      "hash": "7b326d1c64a8959c",
+      "by": "route",
+      "at": "2026-12-12T08:39:33.928Z"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-12T08:39:28.119Z",
+      "event": "init",
+      "detail": "档位 L1"
+    },
+    {
+      "at": "2026-12-12T08:39:28.818Z",
+      "event": "check",
+      "step": "spec",
+      "ok": true,
+      "detail": "0 个错误，1 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:39:29.585Z",
+      "event": "check",
+      "step": "confirm",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:39:30.425Z",
+      "event": "check",
+      "step": "architecture",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:39:31.212Z",
+      "event": "check",
+      "step": "compose",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:39:31.873Z",
+      "event": "check",
+      "step": "expand",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:39:33.937Z",
+      "event": "check",
+      "step": "route",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:48:18.731Z",
+      "event": "check",
+      "step": "build",
+      "ok": true,
+      "detail": "0 个错误，1 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:48:21.982Z",
+      "event": "check",
+      "step": "verify",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:48:56.840Z",
+      "event": "check",
+      "step": "export",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    }
+  ],
+  "verified": {
+    "at": "2026-12-12T08:48:21.976Z",
+    "hashes": {
+      "spec.json": "fa5f2bc87bee9297",
+      "design.json": "b0968b0208e8c6f9",
+      "geometry.json": "c5f18b6f98a751f1",
+      "project/": "15f6cebca55ba8e8"
+    }
+  },
+  "done_at": "2026-12-12T08:48:56.836Z"
+}

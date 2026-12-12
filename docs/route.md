@@ -42,7 +42,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 4. **拆线重布**（布不通时，见第 3.3 节）。
 5. **布完再优化（优化轮）**：全部网络布通之后、打 GND 扇出和缝合过孔之前，按“过孔数从多到少 → 绕路比从大到小 → 网络名”逐网尝试多种拓扑（多起点贪心 + 曼哈顿 MST 逐边布线 + 串珠拓扑），对仍有换层过孔的网络尝试底层跳线投影耦合让路，只在整板总代价严格下降时采纳，最多 `maxOptRounds`（默认 3）轮，无改进即停（第 3.8 节）。
 6. **后处理**：每次连接（含优化轮）均经过合并共线点、拉直（不拉出超过 `diagMax` 的长斜线）、去掉多余过孔、正交化（把超过 `diagMax` 的斜线换成横平竖直为主的形状，第 3.4 节）、**少弯拉直**（连续 2～6 段换成弯更少的合法形状、展开局部锯齿，WL-RTE-016 / E12）、进小焊盘时收窄。
-7. **GND 扇出过孔与 T 形接头泪滴声明**：信号线和电源线都布完、优化并复核通过以后才打 GND 扇出过孔（第 3.5 节），并检查剩余无法避免的走线中段 T 形接头，将位置、网络、层、主干/支线线宽写入 `meta.layout.teardrops`（**泪滴由任务 04 在客户端生成**，见 `schemas/teardrops.schema.json` 与 WL-RTE-017 / E13）。
+7. **GND 扇出过孔与 T 形接头泪滴声明**：信号线和电源线都布完、优化并复核通过以后才打 GND 扇出过孔（第 3.5 节），并检查剩余无法避免的走线中段 T 形接头，将位置、网络、层、主干/支线线宽写入 `meta.layout.teardrops`（泪滴由第 8 步 build 在客户端画出：客户端没有泪滴 API，用同网络的小块铜皮代替，见 [client.md](client.md) 第 6 节；格式见 `schemas/teardrops.schema.json` 与 WL-RTE-017 / E13）。
    **清理死头**（WL-RTE-018）：流水线第 7 步、B1/B2 基准和 L1 模板在 `wish route` 之后的整板展开里统一调用 `trimDeadEnds`（`src/route/trim.js`，`expand` 的 `trim` 选项）：块模板固定走线（`pcb.tracks` 里排在 `routes.json` 走线之前的那部分）如果有一端悬空（不在同网络焊盘、过孔内，也不在同层同网络另一条走线上），就剪回到最近的、仍连着同网络铜的点；整条悬空、或剩下的一小段整个落在同一个焊盘/过孔里，则整条删除；剪掉后又露出新死头的，再清一轮（最多 6 轮）。每个网络清理前后连通分量数不能增加，否则这一处撤销。`block.json` 不改。T 形接头在清理后重新数一遍，`meta.layout.teardrops` 只保留清理后仍然存在的接头的声明（块模板自己的声明不动）。
    单独运行、声明了地铺铜时，接着补 **GND 缝合过孔**（与流水线第 7 步是同一个函数 `stitchVias`），补完跑一遍 drc-lite，出错的缝合过孔去掉；`--no-stitch` 关掉。
 8. **复核**：每段工具走线、每个工具过孔按真实几何检查；再跑 drc-lite 和连通性。不通过的网络整网退回，按布不通处理，**不输出违规走线**（第 3.6 节）。
@@ -237,7 +237,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 
 - **流水线**：工具走线写进 `routes.json`，带 `"auto": true`；模型写的条目没有这个字段。重新运行时只替换 `auto` 条目。
   “每次从第 4 步的结果重新展开、不手改 design.json”的约定不变：design.json 是按 routes.json 重新展开得到的。
-- **`meta.layout.teardrops`**（design.json 里）：布线器复核完后对每个剩余的走线中段 T 形接头写入 `{ at, net, layer, trunkWidth, branchWidth, note }`（格式见 `schemas/teardrops.schema.json`、`wish schema teardrops`），供 WL-RTE-017 校验；**泪滴由任务 04 在客户端生成**。重新运行或 `--strip-tracks` 时自动清掉过期的自动泪滴声明再重算。
+- **`meta.layout.teardrops`**（design.json 里）：布线器复核完后对每个剩余的走线中段 T 形接头写入 `{ at, net, layer, trunkWidth, branchWidth, note }`（格式见 `schemas/teardrops.schema.json`、`wish schema teardrops`），供 WL-RTE-017 校验；泪滴由第 8 步 build 在客户端按这些声明画成同网络铜皮（[client.md](client.md) 第 6 节）。重新运行或 `--strip-tracks` 时自动清掉过期的自动泪滴声明再重算。
 - **`meta.wishboard.routing`**（design.json 里）：
 
 | 字段 | 内容 |
@@ -289,10 +289,14 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
   ```
 - **大电流网络换层只打 1 个过孔**：WL-RTE-008 要求持续电流 ≥ 500 mA 时换层用 2 个过孔。现在只是把这类网络的过孔代价调到 1200，尽量不换层；
   真的换层了，lint 会报出来；
-- **地网络不走线**：两面 GND 铺铜由客户端生成（任务 04），布线器只给 GND 焊盘打扇出过孔；没有声明铺铜的设计，GND 在连通性检查里会显示未连通；
+- **地网络不走线**：两面 GND 铺铜由第 8 步 build 在客户端生成，布线器只给 GND 焊盘打扇出过孔；没有声明铺铜的设计，GND 在连通性检查里会显示未连通；
 - **5 mil 网格**：引脚间距很小（< 0.5 mm）的器件可能出不了线，靠收窄和“从焊盘中心方向进出”缓解；更细的网格会慢；
-- **客户端自动布线（备用方案）：未实现，任务 04 验证客户端自动布线之后再决定。** 设想是离线布线器布不通、用户又同意时，在客户端里自动布线；
-  那样的结果不经过本工具的复核；
+- **客户端自动布线（备用方案）：任务 04 实测过（[route-bench.md](route-bench.md) 第 9 节 B4），不接进流水线。** 官方 `eda.js route`
+  （`pcb_Document.autoRouting()`，没有参数）在 L2 布局上 25 个网络全部布通、保留全部模板走线、客户端 DRC 0 违规，但：
+  不按 `netClasses` 的线宽（电源线 10 mil，要求 20 mil），连 GND 也走线（GND 本该由铺铜连通），给已经连通的网络补 7.98 mil 的短线，
+  按 WishBoard 的 10 mil 间距有 10 处不够（试跑那次 27 处，两次结果不一样），出现 90° 拐角，lint 28/42（`wish route` 39/42）。所以只在 `wish route` 布不通、用户同意时手工使用：
+  在临时副本上 `node tools/bench-b4.js`（或 `eda.js route`），再 `wish readback --from <回读> --geometry … --out …` 写回 `pcb.tracks`、`pcb.vias`，
+  看 lint 和 drc-lite 的结果，由人决定是否采用；
 - **窄通道里的斜线例外**：后处理正交化尝试 L 形、Z 形、“短斜 + 直线 + 短斜”和两段阶梯，并逐段复核；如果周围通道确实太窄、所有正交候选都通不过间距或禁布复核，会保留原来的斜线并记入报告 `diagExceptions`；保护回路这类网络“引脚到引脚直连优先”的连接顺序还没有做（[route-bench.md](route-bench.md) 第 6 节）。
 
 ## 8. 两阶段布线：没有做

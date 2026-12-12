@@ -1,0 +1,150 @@
+// 客户端操作的唯一入口（任务 04）：所有需要嘉立创EDA专业版客户端的操作都通过这个模块调用。
+//
+//   - 只调用官方 easyeda-eprj3 Skill 的 build.js（--plan、--geometry、--force、--report）和
+//     eda.js 的 doctor、sch-drc、screenshot、route、run 子命令；不调用 open.js、init.js（任务 04 第 9 节）；
+//   - 客户端里运行的脚本是 WishBoard 自己写的，放在 src/client/scripts/，经 `eda.js run --file` 执行；
+//   - 每条命令都经 runlog 记到工作目录的 logs/（命令行、开始结束时间、退出码、完整输出）；
+//   - 找不到客户端或版本太旧时，给出统一的中文提示 CLIENT_MISSING_TEXT，调用方据此停下，不报错退出。
+//
+// 环境变量：
+//   WISH_NO_CLIENT=1   当作没有客户端（离线回放、测试用）；
+//   WISH_EPRJ3_DIR     官方 Skill 的目录（与 wish verify 相同的查找顺序）。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findSkill } from '../verify/official.js';
+import { createRunLog, jsonFromOutput } from './runlog.js';
+
+export const MIN_CLIENT_VERSION = '4.1.126';
+export const CLIENT_MISSING_TEXT = `需要嘉立创EDA专业版 ≥ ${MIN_CLIENT_VERSION}。离线部分（第 1～7、9 步）已经完成，可以停在这里。`;
+export const SCRIPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scripts');
+
+/** 版本比较：'4.1.126.e878aa07' ≥ '4.1.126'。 */
+export function versionAtLeast(v, min) {
+  const a = String(v || '').split('.').map((x) => parseInt(x, 10));
+  const b = String(min).split('.').map((x) => parseInt(x, 10));
+  for (let i = 0; i < b.length; i += 1) {
+    const x = Number.isFinite(a[i]) ? a[i] : 0;
+    if (x !== b[i]) return x > b[i];
+  }
+  return true;
+}
+
+/** 官方 Skill 里客户端相关的两个脚本。 */
+function clientSkill(env, home) {
+  const skill = findSkill(home ? { env, home } : { env });
+  if (skill.notFound) return { error: `找不到官方 easyeda-eprj3 Skill（试过：${skill.tried.join('；')}）` };
+  for (const s of ['build.js', 'eda.js']) {
+    if (!fs.existsSync(path.join(skill.dir, 'scripts', s))) return { error: `官方 Skill ${skill.dir} 缺少 scripts/${s}` };
+  }
+  return { skill };
+}
+
+/** 不启动客户端的快速判断（wish next 的步骤卡用）：返回停下的原因，或 null。真正的版本检查在 connect()。
+ *  home 只给测试用（默认 os.homedir()，与 wish verify 找官方 Skill 的顺序相同）。 */
+export function clientUnavailable(env = process.env, { home = null } = {}) {
+  if (env.WISH_NO_CLIENT === '1') return `${CLIENT_MISSING_TEXT}（WISH_NO_CLIENT=1）`;
+  const cs = clientSkill(env, home);
+  return cs.error ? `${CLIENT_MISSING_TEXT}（${cs.error}）` : null;
+}
+
+/**
+ * 打开一个客户端连接（只做检查，不启动任何窗口）：找官方 Skill，运行 `eda.js doctor` 检查版本。
+ * @param {{logDir: string, env?: object, runlog?: object}} o
+ * @returns {Client | {ok: false, message: string, reason: string}}
+ */
+export function connect({ logDir, env = process.env, runlog = null, home = null }) {
+  const log = runlog || createRunLog(logDir);
+  if (env.WISH_NO_CLIENT === '1') {
+    return { ok: false, reason: 'WISH_NO_CLIENT=1（当作没有客户端）', message: CLIENT_MISSING_TEXT, log };
+  }
+  const cs = clientSkill(env, home);
+  if (cs.error) {
+    log.note('client-missing', cs.error);
+    return { ok: false, reason: cs.error, message: CLIENT_MISSING_TEXT, log };
+  }
+  const client = makeClient(cs.skill, log);
+  const d = client.doctor();
+  if (!d.ok) return { ok: false, reason: d.reason, message: CLIENT_MISSING_TEXT, log, doctor: d };
+  client.version = d.version;
+  return client;
+}
+
+/**
+ * @typedef {object} Client
+ * @property {true} ok
+ * @property {{dir: string, version: string}} skill
+ * @property {string} version 客户端版本（doctor 报的 rawVersion）
+ */
+function makeClient(skill, log) {
+  const script = (name) => path.join(skill.dir, 'scripts', name);
+  const node = (tag, name, args, timeout) => log.run(tag, process.execPath, [script(name), ...args], { cwd: skill.dir, timeout });
+  /** eda.js 的输出：{ ok, value, error }。解析失败时 ok=false，带日志编号。 */
+  const envelope = (r) => {
+    const j = jsonFromOutput(r.stdout);
+    if (!j) return { ok: false, error: r.timedOut ? '超时' : `没有 JSON 输出（退出码 ${r.exit}）`, log: r.n, raw: r };
+    return { ok: !!j.ok && r.exit === 0, value: j.value, error: j.error || null, log: r.n, raw: r };
+  };
+
+  return {
+    ok: true,
+    skill: { dir: skill.dir, version: skill.version },
+    version: null,
+    log,
+
+    doctor() {
+      const r = node('doctor', 'eda.js', ['doctor'], 180000);
+      const e = envelope(r);
+      if (!e.ok || !e.value) return { ok: false, reason: `eda.js doctor 失败（日志 #${r.n}）：${e.error && (e.error.message || e.error) || '未知原因'}`, log: r.n };
+      const v = e.value.rawVersion || e.value.version;
+      if (!e.value.connected) return { ok: false, reason: `客户端没有连上（日志 #${r.n}）`, log: r.n };
+      if (!versionAtLeast(e.value.version, MIN_CLIENT_VERSION)) return { ok: false, reason: `客户端版本 ${v} 低于 ${MIN_CLIENT_VERSION}（日志 #${r.n}）`, log: r.n };
+      return { ok: true, version: v, log: r.n };
+    },
+
+    /** build.js --plan：离线预检，不写工程。 */
+    plan(design, dir) {
+      const r = node('build-plan', 'build.js', ['--design', design, '--dir', dir, '--plan'], 300000);
+      return { ok: r.exit === 0, log: r.n, out: r.stdout, err: r.stderr };
+    },
+
+    /** build.js --geometry：解析符号和封装几何（JSON 打印到标准输出），不写工程。 */
+    geometry(design, dir) {
+      const r = node('build-geometry', 'build.js', ['--design', design, '--dir', dir, '--geometry'], 600000);
+      const j = r.exit === 0 ? jsonFromOutput(r.stdout) : null;
+      return { ok: !!j, geometry: j, log: r.n, err: r.stderr };
+    },
+
+    /** build.js：构建工程；force 时覆盖已有工程。allowDrc：靠铺铜连通的网络（GND）在构建时必然报 D004，
+     *  加 --allow-drc 让构建继续，DRC 结果由调用方逐条复核（见 stage.js）。 */
+    build(design, dir, { report, force = false, allowDrc = false } = {}) {
+      const args = ['--design', design, '--dir', dir, '--report', report];
+      if (force) args.push('--force');
+      if (allowDrc) args.push('--allow-drc');
+      const r = node(force ? 'build-force' : 'build', 'build.js', args, 900000);
+      return { ok: r.exit === 0, exit: r.exit, log: r.n, out: r.stdout, err: r.stderr };
+    },
+
+    /** 在客户端里运行 src/client/scripts/<name>.js（eda.js run）。 */
+    run(projectDir, name, args = {}, { pcb = true, tag = null, timeout = 600000 } = {}) {
+      const file = path.isAbsolute(name) ? name : path.join(SCRIPTS_DIR, name.endsWith('.js') ? name : `${name}.js`);
+      const a = ['run', '--dir', projectDir, '--file', file, '--args', JSON.stringify(args), '--timeout', String(timeout)];
+      if (pcb) a.splice(5, 0, '--pcb');
+      return envelope(node(tag || path.basename(file, '.js'), 'eda.js', a, timeout + 60000));
+    },
+
+    schDrc(projectDir) {
+      return envelope(node('sch-drc', 'eda.js', ['sch-drc', '--dir', projectDir], 300000));
+    },
+
+    /** 截图：doc = 'sch' 或 'pcb'，PNG 写到 outDir。 */
+    screenshot(projectDir, outDir, doc = 'pcb') {
+      return envelope(node(`screenshot-${doc}`, 'eda.js', ['screenshot', '--dir', projectDir, '--out', outDir, '--doc', doc], 300000));
+    },
+
+    /** 客户端自动布线（只在临时副本上用，任务 04 第 6 节）。 */
+    autoroute(projectDir, { timeout = 900000 } = {}) {
+      return envelope(node('autoroute', 'eda.js', ['route', '--dir', projectDir, '--timeout', String(timeout)], timeout + 60000));
+    }
+  };
+}

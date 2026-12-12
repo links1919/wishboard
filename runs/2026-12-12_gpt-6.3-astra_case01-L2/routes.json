@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "tracks": [
+    {
+      "net": "VBAT",
+      "layer": 1,
+      "width": 20,
+      "from": [1815, 705],
+      "to": [1805, 460],
+      "via": [[1805, 695]],
+      "auto": true
+    },
+    { "net": "VBAT", "layer": 1, "width": 20, "from": [1805, 500], "to": [1255, 500], "auto": true },
+    {
+      "net": "VBUS",
+      "layer": 1,
+      "width": 20,
+      "from": [645, 545],
+      "to": [570, 580],
+      "via": [[610, 580]],
+      "auto": true
+    },
+    {
+      "net": "VSYS",
+      "layer": 1,
+      "width": 20,
+      "from": [945, 1375],
+      "to": [675, 1405],
+      "via": [[945, 1405], [910, 1440], [710, 1440]],
+      "auto": true
+    },
+    {
+      "net": "VSYS",
+      "layer": 1,
+      "width": 20,
+      "from": [1285, 1195],
+      "to": [1525, 535],
+      "via": [[1320, 1160], [1320, 570], [1355, 535]],
+      "auto": true
+    },
+    { "net": "VSYS", "layer": 2, "width": 20, "from": [1525, 535], "to": [1525, 465], "auto": true },
+    { "net": "VSYS", "layer": 1, "width": 20, "from": [1525, 465], "to": [1525, 460], "auto": true },
+    {
+      "net": "TMR_OUT",
+      "layer": 1,
+      "width": 8,
+      "from": [340, 1230],
+      "to": [1055, 1040],
+      "via": [[330, 1220], [330, 1005], [350, 985], [1050, 985], [1055, 990]],
+      "auto": true
+    }
+  ],
+  "vias": [
+    { "net": "VSYS", "at": [1525, 535], "diameter": 24, "drill": 12, "auto": true },
+    { "net": "VSYS", "at": [1525, 465], "diameter": 24, "drill": 12, "auto": true }
+  ],
+  "teardrops": [
+    {
+      "at": [1805, 500],
+      "net": "VBAT",
+      "layer": 1,
+      "trunkWidth": 20,
+      "branchWidth": 20,
+      "note": "泪滴由任务 04 在客户端生成",
+      "auto": true
+    },
+    {
+      "at": [1285, 1195],
+      "net": "VSYS",
+      "layer": 1,
+      "trunkWidth": 20,
+      "branchWidth": 20,
+      "note": "泪滴由任务 04 在客户端生成",
+      "auto": true
+    }
+  ]
+}

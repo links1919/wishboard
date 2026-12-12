@@ -1,0 +1,53 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js run --dir '<repo>/runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/project' --file '<repo>/src/client/scripts/pcb-drc.js' --pcb --args '{}' --timeout 600000
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-11 23:54:47
+{
+  "ok": true,
+  "value": {
+    "ruleName": "JLCPCB Capability(Two Layers Board)",
+    "passed": true,
+    "detailed": {
+      "state": "passed",
+      "totalCount": 0,
+      "failedItems": 0,
+      "violations": [],
+      "checkedAt": 1797062125832,
+      "groups": [
+        {
+          "name": "Clearance Error",
+          "count": 0
+        },
+        {
+          "name": "Clearance Error in the same footprint",
+          "count": 0
+        },
+        {
+          "name": "Physical Error",
+          "count": 0
+        },
+        {
+          "name": "Differential Pair Error",
+          "count": 0
+        },
+        {
+          "name": "Connection Error",
+          "count": 0
+        },
+        {
+          "name": "Netlist Error",
+          "count": 0
+        },
+        {
+          "name": "Panel Interference",
+          "count": 0
+        },
+        {
+          "name": "Creepage Error",
+          "count": 0
+        }
+      ]
+    },
+    "objects": {}
+  }
+}
+# exit: 0  end: 2026-12-11 23:55:26  elapsed: 38.9 s

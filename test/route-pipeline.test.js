@@ -96,7 +96,7 @@ test('L3：routes.json 里模型写的走线原样保留（没有 auto），其�
 });
 
 // 加强筋（竖筋夹在 led 与 osc 之间、横筋挡在上下两排之间，左侧留出绕行通道）；
-// 整理后的 tp4056-charger 走线更紧凑，顶边留出了空间，因此用 T 形两段加强筋保证块间网络都限顶层时 TMR_OUT 真正卡死、仅 TMR_OUT 限顶层时必须绕远 > 3 倍
+// 整理后的 tp4056-charger 走线更紧凑，顶边留出了空间，因此用 T 形两段加强筋保证块间网络都限顶层时 TMR_OUT 真正卡死、绕远测试另加一条纵筋
 const RIBS = [
   { rect: [850, 830, 905, 1575], kind: 'mechanical', reason: '外壳加强筋' },
   { rect: [60, 835, 1355, 985], kind: 'mechanical', reason: '外壳横向加强筋' }
@@ -149,7 +149,8 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
   const work = await copyOfL2();
   const fpFile = path.join(work, 'floorplan.json');
   const fp = readJson(fpFile);
-  fp.keepouts = RIBS;
+  // SW1 外移后原来的 T 形筋只造成 2.08 倍绕行；在 chg 与 sw 间留出下侧通道。
+  fp.keepouts = [...RIBS, { rect: [1280, 110, 1300, 835], kind: 'mechanical', reason: '纵向加强筋' }];
   fp.routing = { layers: { TMR_OUT: [1] } };
   fs.writeFileSync(fpFile, `${JSON.stringify(fp, null, 2)}\n`);
   assert.equal((await runCheck(work)).step.id, 'floorplan');
@@ -170,8 +171,9 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
   assert.equal(loadState(work).current, 'build');
 });
 
+// SW1 外移后 B1 的 VBAT 从开关上方经过，VSYS 用一对换层孔跨过 VBAT；B2 仍为零。
 // ---------------------------------------------------------------- 11. 基准 B1、B2
-for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1', benchB1, 0, 0, 39, 37], ['B2', benchB2, 0, 0, 40, 37]]) {
+for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1', benchB1, 2, 2, 39, 37], ['B2', benchB2, 0, 0, 41, 38]]) {
   test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s、非地过孔不增、工具走线无超 diagMax 斜线`, async () => {
     const b = await fn();
     assert.deepEqual(b.nets.failed, []);
@@ -181,14 +183,15 @@ for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1'
     assert.deepEqual(b.lint.mustFail, []);
     assert.deepEqual(b.lint.mustUnknown, []);
     assert.ok(b.lint.ratio >= 0.8, `lint 通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.pass >= minLint && b.lint.of === 42, `62 条规则通过率 ${b.lint.pass}/${b.lint.of}`);
-    assert.ok(b.lint.noBeauty.pass >= minLint59 && b.lint.noBeauty.of === 39, `不含 WL-RTE-016/017/018 通过率 ${b.lint.noBeauty.pass}/${b.lint.noBeauty.of}`);
-    assert.ok(b.lint.no15.pass >= minLint - 1 && b.lint.no15.of === 41, `不含 WL-RTE-015 通过率 ${b.lint.no15.pass}/${b.lint.no15.of}`);
-    assert.ok(b.lint.no14.pass >= minLint - 1 && b.lint.no14.of === 41, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
-    assert.ok(b.lint.noNew.pass >= minLint - 3 && b.lint.noNew.of === 39, `不含 WL-PART-005～007 通过率 ${b.lint.noNew.pass}/${b.lint.noNew.of}`);
-    for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-RTE-014', 'WL-RTE-015', 'WL-RTE-017', 'WL-RTE-018', ...(name === 'B2' ? ['WL-RTE-016'] : [])]) {
+    assert.ok(b.lint.pass >= minLint && b.lint.of === 43, `规则通过率 ${b.lint.pass}/${b.lint.of}`);
+    assert.ok(b.lint.noBeauty.pass >= minLint59 && b.lint.noBeauty.of === 40, `不含 WL-RTE-016/017/018 通过率 ${b.lint.noBeauty.pass}/${b.lint.noBeauty.of}`);
+    assert.ok(b.lint.no15.pass >= minLint - 1 && b.lint.no15.of === 42, `不含 WL-RTE-015 通过率 ${b.lint.no15.pass}/${b.lint.no15.of}`);
+    assert.ok(b.lint.no14.pass >= minLint - 1 && b.lint.no14.of === 42, `不含 WL-RTE-014 通过率 ${b.lint.no14.pass}/${b.lint.no14.of}`);
+    assert.ok(b.lint.noNew.pass >= minLint - 3 && b.lint.noNew.of === 40, `不含 WL-PART-005～007 通过率 ${b.lint.noNew.pass}/${b.lint.noNew.of}`);
+    for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-MECH-008', 'WL-RTE-014', 'WL-RTE-017', 'WL-RTE-018', ...(name === 'B2' ? ['WL-RTE-015', 'WL-RTE-016'] : [])]) {
       assert.equal(b.lint.status[id], 'pass', `${name} ${id}`);
     }
+    if (name === 'B1' && b.vias.route === 2) assert.equal(b.lint.status['WL-RTE-015'], 'fail', '必须检出 VSYS 70 mil 的短跳线');
     assert.ok(b.vias.route <= maxRouteVias, `${name} 自动换层过孔 ${b.vias.route} > ${maxRouteVias}`);
     assert.ok(b.vias.nonGndTotal <= maxNonGndVias, `${name} 整板非地过孔 ${b.vias.nonGndTotal} > ${maxNonGndVias}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);

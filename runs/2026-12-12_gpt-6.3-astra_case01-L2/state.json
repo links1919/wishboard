@@ -1,0 +1,264 @@
+{
+  "schema": "wishboard-state/1",
+  "level": "L2",
+  "current": null,
+  "done": true,
+  "created_at": "2026-12-12T08:48:57.587Z",
+  "updated_at": "2026-12-12T09:07:10.174Z",
+  "steps": {
+    "spec": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:58.232Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 1,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:58.232Z"
+    },
+    "confirm": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:58.884Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:58.884Z"
+    },
+    "architecture": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:59.487Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:59.487Z"
+    },
+    "compose": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:00.130Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:00.130Z"
+    },
+    "floorplan": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:12.441Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:12.441Z"
+    },
+    "expand": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:13.066Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:13.066Z"
+    },
+    "route": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:17.938Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:17.938Z"
+    },
+    "build": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:56:46.533Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 2,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:56:46.533Z"
+    },
+    "verify": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:56:47.988Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:56:47.988Z"
+    },
+    "export": {
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:57:23.853Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:57:23.853Z"
+    }
+  },
+  "files": {
+    "spec.json": {
+      "hash": "fa5f2bc87bee9297",
+      "by": "confirm",
+      "at": "2026-12-12T08:48:58.884Z"
+    },
+    "blocks.json": {
+      "hash": "8aea581b66402397",
+      "by": "architecture",
+      "at": "2026-12-12T08:48:59.487Z"
+    },
+    "design.json": {
+      "hash": "9e44929bb20e050f",
+      "by": "route",
+      "at": "2026-12-12T08:49:17.938Z"
+    },
+    "geometry.json": {
+      "hash": "c5f18b6f98a751f1",
+      "by": "route",
+      "at": "2026-12-12T08:49:17.938Z"
+    },
+    "bom.json": {
+      "hash": "d17709dd4a6e2690",
+      "by": "compose",
+      "at": "2026-12-12T08:49:00.130Z"
+    },
+    "floorplan.json": {
+      "hash": "effc1b044c9ce240",
+      "by": "floorplan",
+      "at": "2026-12-12T08:49:12.441Z"
+    },
+    "routes.json": {
+      "hash": "08990a412a884b02",
+      "by": "route",
+      "at": "2026-12-12T08:49:17.938Z"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-12T08:48:57.587Z",
+      "event": "init",
+      "detail": "档位 L2"
+    },
+    {
+      "at": "2026-12-12T08:48:58.234Z",
+      "event": "check",
+      "step": "spec",
+      "ok": true,
+      "detail": "0 个错误，1 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:48:58.886Z",
+      "event": "check",
+      "step": "confirm",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:48:59.488Z",
+      "event": "check",
+      "step": "architecture",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:49:00.160Z",
+      "event": "check",
+      "step": "compose",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:49:12.442Z",
+      "event": "check",
+      "step": "floorplan",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:49:13.085Z",
+      "event": "check",
+      "step": "expand",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:49:17.950Z",
+      "event": "check",
+      "step": "route",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:56:46.533Z",
+      "event": "check",
+      "step": "build",
+      "ok": true,
+      "detail": "0 个错误，2 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:56:47.992Z",
+      "event": "check",
+      "step": "verify",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    },
+    {
+      "at": "2026-12-12T08:57:23.857Z",
+      "event": "check",
+      "step": "export",
+      "ok": true,
+      "detail": "0 个错误，0 个提醒"
+    }
+  ],
+  "verified": {
+    "at": "2026-12-12T08:56:47.988Z",
+    "hashes": {
+      "spec.json": "fa5f2bc87bee9297",
+      "design.json": "9e44929bb20e050f",
+      "geometry.json": "c5f18b6f98a751f1",
+      "project/": "ccf438ac5a38d834"
+    }
+  },
+  "done_at": "2026-12-12T08:57:23.853Z"
+}

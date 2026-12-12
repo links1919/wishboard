@@ -38,7 +38,8 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 |---|---|---|
 | `WISH_BLOCKS_PATH` | 额外的功能块目录，多个用系统路径分隔符（Windows `;`，其他 `:`）隔开；排在仓库 `blocks/` 前面，同名的块取先找到的。测试用它指向 `test/fixtures/blocks/` | 只用仓库的 `blocks/` |
 | `WISH_CASES_DIR` | 用例目录，换掉仓库的 `cases/`（`wish case list`、`wish case run` 都用它）。测试用它放一份改过 `expected.json` 的用例，验证“不一致时退出码 1” | 仓库的 `cases/` |
-| `WISH_EPRJ3_DIR` | 官方 easyeda-eprj3 Skill 的目录，`wish verify` 的官方检查优先用它 | 依次找 `~/.claude/skills/`、`~/.codex/skills/`、`~/.agents/skills/` 下的 `easyeda-eprj3` |
+| `WISH_EPRJ3_DIR` | 官方 easyeda-eprj3 Skill 的目录，`wish verify` 的官方检查和第 8、10 步的客户端操作优先用它 | 依次找 `~/.claude/skills/`、`~/.codex/skills/`、`~/.agents/skills/` 下的 `easyeda-eprj3` |
+| `WISH_NO_CLIENT` | 设为 `1` 时当作没有客户端：第 8、10 步停下并提示“需要嘉立创EDA专业版 ≥ 4.1.126……”，需要客户端的测试跳过 | 不设（有官方 Skill 就用客户端） |
 
 ## 2. 十个步骤
 
@@ -51,9 +52,9 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | 5 | floorplan | 模型 | `floorplan.json` | 已实现（任务 03b）；L1 跳过，用板模板 |
 | 6 | expand | 工具 | `design.json` 的坐标 | 已实现（任务 03b） |
 | 7 | route | L1 工具（保留板模板少量人工走线 + `wish route`）／L2 工具（`wish route`）／L3 模型写 `routes.json` + 工具补齐 | `routes.json`、`design.json`、`geometry.json` | 已实现：L1～L3 均由离线布线器 `wish route` 自动布线或补齐（任务 03c～03g） |
-| 8 | build | 工具（需要嘉立创EDA客户端） | `.eprj3` 工程 | 未实现（任务 04） |
+| 8 | build | 工具（需要嘉立创EDA客户端） | `project/*.eprj3`、`reports/`（构建、几何比较、泪滴、铺铜、两种 DRC、回读、截图） | 已实现（任务 04），见 [client.md](client.md) |
 | 9 | verify | 工具 | `reports/verify.json`、`verify.md` | 已实现（任务 03） |
-| 10 | export | 工具（需要客户端） | Gerber、BOM | 未实现（任务 04） |
+| 10 | export | 工具（需要客户端） | `outputs/`（Gerber 和钻孔、BOM、坐标文件）、`reports/export.json` | 已实现（任务 04），见 [client.md](client.md) |
 
 “工具”步骤由 `wish check` 直接执行；未实现的步骤，`wish next` 会说明“尚未实现，现在停下”，`wish check` 返回 2。
 第 4～7 步的细节见 [layout.md](layout.md)。
@@ -65,6 +66,28 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 “现在停下：<原因>。向用户报告……”，让模型停下并向用户报告，而不是反复尝试。
 
 （第 7 步 route 在 L2 档位以前也是这样停下、等客户端自动布线；任务 03c 起由离线布线器完成，不再停下。）
+
+### 2.2 第 8、10 步：需要客户端（任务 04）
+
+- 两步都由 `wish check` 执行，所有客户端操作经 `src/client/index.js` 一个入口，命令日志编号写进 `<work>/logs/`（目录是 `logs/index.md`）。
+  流程、报告文件和判定条件见 [client.md](client.md)。
+- **找不到客户端或版本低于 4.1.126**（没有官方 Skill、`eda.js doctor` 连不上、或设了 `WISH_NO_CLIENT=1`）：
+  `wish next` 在步骤卡头部写“现在停下”，`wish check` 打印
+  “需要嘉立创EDA专业版 ≥ 4.1.126。离线部分（第 1～7、9 步）已经完成，可以停在这里。”并返回 2。
+  这一次不记检查结果、不算失败（`state.json` 不变）。`wish case run --replay` 离线回放也停在第 8 步（“需要客户端”）。
+- 第 8 步不通过时，错误按“位置 / 问题 / 修改”写，修改指明要改的功能块或文件；不要手改 `design.json`、`project/`。
+
+### 2.3 重建规则（任务 04）
+
+`design.json` 改过以后，第 8 步及以后的结果全部作废（`state.json` 里第 8 步回到 pending，`verified` 清掉）。
+重新运行第 8 步时：
+
+1. 工程已存在就加 `--force` 重新构建（官方 `build.js` 从 `design.json` 重新生成全部记录，工程里旧的铜都会丢）；
+2. 泪滴、铺铜是在客户端里生成的，不在 `design.json` 里，重建后**一律重做**；`reports/img/` 里的旧截图先删掉再重拍；
+3. 客户端 PCB DRC、原理图 DRC、回读都重新做，`reports/` 里对应文件被覆盖；
+4. 第 9 步 verify 的“客户端检查”关卡只认第 8 步通过之后的结果：第 8 步回到 pending 时，`reports/` 里的旧结果按“已过期”跳过。
+
+不要在客户端里手工修改工程：重建会把手工修改全部丢掉。
 
 ### 2.1 第 7 步 route（任务 03c～03g）
 
@@ -94,7 +117,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | 档位 | 适用 | 区别 |
 |---|---|---|
 | L1 | 弱模型、上下文短的平台 | 不做 floorplan，用固定板模板；模型只做选择题和填空 |
-| L2（默认） | 一般模型 | 模型写布局 `floorplan.json`；块间走线由离线布线器 `wish route` 自动完成（客户端自动布线作备用方案：未实现，任务 04 验证之后再决定） |
+| L2（默认） | 一般模型 | 模型写布局 `floorplan.json`；块间走线由离线布线器 `wish route` 自动完成（客户端自动布线的实测结论见 [route.md](route.md) 第 7 节和 [route-bench.md](route-bench.md) 的 B4） |
 | L3 | 强模型 | 模型自己写 `routes.json` 里要亲自定的走线，其余由 `wish route` 补齐 |
 
 切换档位时，新档位不适用的步骤记为跳过，第 5 步及以后已通过的步骤重新检查。
@@ -129,8 +152,8 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 - verify 之后文件又被改过：下次 `status`、`next` 或 `check` 时工具发现哈希变了，清掉 `verified`，记下 `verify_stale = { at, files }`，
   第 9、10 步回到待做。`status` 和 `next` 都提示“已校验，但之后文件有改动，需要重新 verify（改动：…）”，直到 verify 再次通过。
 - `wish status` 分两行显示：“已校验：是／否”和“完成：是／否”。
-- **第 10 步 export 由任务 04 实现。在那之前，任何工作目录都到不了 done**（“完成”一行总是“否”），这是预期结果；
-  第 9 步通过后流水线停在第 10 步，步骤卡会说明“尚未实现，现在停下”。
+- 第 10 步 export（任务 04）导出后自动核对四项（外框、钻孔数、BOM、坐标文件，见 [client.md](client.md)），全部通过、
+  并且文件哈希与 `verified` 一致，才写 `done = true`。没有客户端时停在第 10 步，“完成”一行是“否”。
 
 ## 5. 检查结果的格式
 
@@ -144,7 +167,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 （取自用例 04 的实际输出。）
 
-`E` 是错误（不通过），`W` 是提醒，`I` 是说明。代码前缀：`SPEC-` 规格，`CONF-` 确认，`ARCH-` 架构，`FP-` 平面布局，`EXP-` 展开，`RTE-` 布线，`VER-` 校验。
+`E` 是错误（不通过），`W` 是提醒，`I` 是说明。代码前缀：`SPEC-` 规格，`CONF-` 确认，`ARCH-` 架构，`FP-` 平面布局，`EXP-` 展开（第 10 步导出也用 `EXP-X`、`EXP-C-`），`RTE-` 布线，`BLD-` 构建，`VER-` 校验。
 
 ## 6. 步骤卡
 

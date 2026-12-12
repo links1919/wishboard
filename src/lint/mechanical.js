@@ -1,4 +1,5 @@
-// 机械类规则：WL-MECH-001～007。
+// 机械类规则：WL-MECH-001～008。
+import { reach } from '../geom/overhang.js';
 import * as G from '../geom/index.js';
 import {
   fail, unknown, na, needGeometry, combine, listText, f1, pt, rectText, nearestEdge, EDGE_CN,
@@ -335,7 +336,19 @@ function mech007(ctx) {
   return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '安装孔焊盘接 GND，外径不小于垫圈外径；在焊盘环上均匀打 6–8 个 GND 过孔（写进 pcb.vias）' };
 }
 
+function mech008(ctx) {
+  const list = ctx.layout.connectors.filter((c) => c.role === 'user-facing' && c.overhang);
+  if (!list.length) return na(['没有声明伸出量的用户操作件']);
+  const items = list.map((c) => {
+    const r = reach(ctx.parts.get(c.ref)?.place, c.facing, c.overhang, ctx.board.width, ctx.board.height);
+    return [r.ok ? PASS : FAIL, `${c.ref}：${r.text}`];
+  });
+  const status = combine(items.map(([s]) => s));
+  return { status, evidence: items.map(([, text]) => text), fix: status === PASS ? null : '按封装本体前沿定位，再检查拨杆伸出量和铜边距' };
+}
+
 export const rules = {
+  'WL-MECH-008': mech008,
   'WL-MECH-001': mech001,
   'WL-MECH-002': mech002,
   'WL-MECH-003': mech003,

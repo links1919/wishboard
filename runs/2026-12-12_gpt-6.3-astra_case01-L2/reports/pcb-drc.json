@@ -1,0 +1,27 @@
+{
+  "source": "client-pcb",
+  "ok": true,
+  "complete": true,
+  "state": "passed",
+  "ruleSet": "JLCPCB Capability(Two Layers Board)",
+  "count": 0,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "fatal": 0
+  },
+  "violations": [],
+  "groups": {
+    "Clearance Error": 0,
+    "Clearance Error in the same footprint": 0,
+    "Physical Error": 0,
+    "Differential Pair Error": 0,
+    "Connection Error": 0,
+    "Netlist Error": 0,
+    "Panel Interference": 0,
+    "Creepage Error": 0
+  },
+  "byRule": {},
+  "summary": "客户端 PCB DRC 0 违规（规则集 JLCPCB Capability(Two Layers Board)）",
+  "log": "035"
+}

@@ -1,0 +1,234 @@
+{
+  "holes": [
+    {
+      "ref": "H1",
+      "num": "1",
+      "net": "GND",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        236.3,
+        236.3
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 106.3,
+        "length": 106.3
+      },
+      "plated": true
+    },
+    {
+      "ref": "H2",
+      "num": "1",
+      "net": "GND",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        236.3,
+        236.3
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 106.3,
+        "length": 106.3
+      },
+      "plated": true
+    },
+    {
+      "ref": "H3",
+      "num": "1",
+      "net": "GND",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        236.3,
+        236.3
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 106.3,
+        "length": 106.3
+      },
+      "plated": true
+    },
+    {
+      "ref": "H4",
+      "num": "1",
+      "net": "GND",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        236.3,
+        236.3
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 106.3,
+        "length": 106.3
+      },
+      "plated": true
+    },
+    {
+      "ref": "J1",
+      "num": "1",
+      "net": "GND",
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        39.4,
+        66.9
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 19.686,
+        "length": 47.244
+      },
+      "plated": true
+    },
+    {
+      "ref": "J1",
+      "num": "2",
+      "net": "GND",
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        39.4,
+        66.9
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 19.686,
+        "length": 47.244
+      },
+      "plated": true
+    },
+    {
+      "ref": "J1",
+      "num": "3",
+      "net": "GND",
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        39.4,
+        66.9
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 19.686,
+        "length": 47.244
+      },
+      "plated": true
+    },
+    {
+      "ref": "J1",
+      "num": "4",
+      "net": "GND",
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        39.4,
+        66.9
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 19.686,
+        "length": 47.244
+      },
+      "plated": true
+    },
+    {
+      "ref": "SW1",
+      "num": "1",
+      "net": null,
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        60,
+        60
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 36,
+        "length": 36
+      },
+      "plated": true
+    },
+    {
+      "ref": "SW1",
+      "num": "2",
+      "net": "VSYS",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        60,
+        60
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 36,
+        "length": 36
+      },
+      "plated": true
+    },
+    {
+      "ref": "SW1",
+      "num": "3",
+      "net": "VBAT",
+      "layer": 12,
+      "shape": "ELLIPSE",
+      "size": [
+        60,
+        60
+      ],
+      "hole": {
+        "type": "ROUND",
+        "width": 36,
+        "length": 36
+      },
+      "plated": true
+    },
+    {
+      "ref": "SW1",
+      "num": "4",
+      "net": null,
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        55.1,
+        86.6
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 31.496,
+        "length": 62.992
+      },
+      "plated": true
+    },
+    {
+      "ref": "SW1",
+      "num": "5",
+      "net": null,
+      "layer": 12,
+      "shape": "OVAL",
+      "size": [
+        55.1,
+        86.6
+      ],
+      "hole": {
+        "type": "SLOT",
+        "width": 31.496,
+        "length": 62.992
+      },
+      "plated": true
+    }
+  ],
+  "missing": [],
+  "declared": [
+    "J1.1",
+    "J1.2",
+    "J1.3",
+    "J1.4",
+    "SW1"
+  ],
+  "summary": "工程里有 13 个通孔焊盘，几何缓存都有钻孔数据"
+}

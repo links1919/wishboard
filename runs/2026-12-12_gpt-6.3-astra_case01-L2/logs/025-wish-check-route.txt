@@ -1,0 +1,15 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2'
+# cwd: <repo>
+# start: 2026-12-12 00:49:13
+第 7 步 route 的检查结果
+说明：wish route 1.0.0：网格 5 mil；网络 24 个，新布通 4，原本已连通 20，布不通 0；工具走线 8 条、3166.1 mil，过孔 2 个（换层 2，GND 扇出 0），90° 拐角 0 个；耗时 4.2 s
+说明：完整报告：reports/route.json
+说明：合并 routes.json：8 条块间走线、2 个过孔
+说明：清理死头 5 处（块内锚点引线没被布线用到，剪掉 410.4 mil）：VSYS@(960, 1500)整条删除；TMR_OUT@(1285, 1010)整条删除；VSYS@(490, 1400)整条删除；TMR_OUT@(1270, 1010)整条删除；VSYS@(505, 1400)整条删除
+说明：在空白的 200 mil 网格中心补了 5 个 GND 缝合过孔（WL-RTE-012）
+说明：已写入 routes.json（模型 0 条 + 工具 8 条走线，工具 2 个过孔）、design.json、geometry.json
+说明：连通性：25 个网络，未连通 0 个
+说明：按声明的铺铜计入连通：GND（层 1、2）；铺铜由第 8 步 build 在客户端生成，实际连通以客户端铺铜后的飞线为准
+结论：通过（0 个提醒）
+下一步：第 8 步 build。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L2
+# exit: 0  end: 2026-12-12 00:49:17  elapsed: 4.5 s

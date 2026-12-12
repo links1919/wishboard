@@ -83,13 +83,13 @@
     "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 4，平移 (-30, -30)"
   },
   "pcb": {
-    "place": { "SW1": [195, 200, 0], "C4": [234.4, 370, 0] },
+    "place": { "SW1": [195, 90, 0], "C4": [234.4, 370, 0] },
     "tracks": [
       {
         "net": "OUT",
         "layer": 1,
         "width": 20,
-        "points": [[200, 345], [200, 225]]
+        "points": [[200, 345], [200, 115]]
       },
       {
         "net": "OUT",
@@ -113,7 +113,7 @@
         "net": "IN",
         "layer": 1,
         "width": 20,
-        "points": [[480, 445], [480, 335], [445, 300], [315, 300], [280, 265], [280, 225]]
+        "points": [[480, 445], [480, 335], [445, 300], [315, 300], [280, 265], [280, 115]]
       },
       {
         "net": "GND",
@@ -134,7 +134,13 @@
       "ref": "SW1",
       "facing": "-Y",
       "confirmed": false,
-      "note": "拨杆方向按封装外框伸出焊盘的一侧（封装 −Y）判断；拨到哪一侧是接通待任务 04 对照实物或手册确认"
+      "evidence": { "checked": ["封装层坐标", "截图", "作者在客户端 3D 视图发现原拨杆未伸出（2026-12-12）"], "pending": ["修正后作者在客户端 3D 视图确认", "手册与接通方向"] },
+      "overhang": {
+        "part": "拨杆轮廓", "tipMil": 195.945, "bodyMil": 86.614,
+        "minMm": 1.0, "maxInsetMm": 0.2,
+        "source": "WishBoard 默认值，待校准；有手册数据时以手册为准"
+      },
+      "note": "拨杆在封装 −Y：任务 04 在客户端 4.1.126 核对封装文档层的拨杆轮廓（y −195.9～5 mil），证据见 README。拨到哪一侧是接通未验证（没有拿到手册）"
     },
     "powerPaths": [
       { "net": "OUT", "from": "SW1.2", "to": "C4.1", "current_mA": "${load_mA}" }
@@ -195,11 +201,11 @@
         "ref": "SW1",
         "bbox": { "x1": -190.94899999999998, "y1": -196.045, "x2": 190.94899999999998, "y2": 91.614 },
         "pads": [
-          { "num": "1", "net": "VBAT", "at": [-78.74, 0], "width": 60, "height": 60, "layer": 1 },
-          { "num": "2", "net": "VSYS", "at": [0, 0], "width": 60, "height": 60, "layer": 1 },
-          { "num": "3", "net": "NC", "at": [78.74, 0], "width": 60, "height": 60, "layer": 1 },
-          { "num": "4", "net": "NC", "at": [163.39, 0], "width": 55.118, "height": 86.614, "layer": 1 },
-          { "num": "5", "net": "NC", "at": [-163.39, 0], "width": 55.118, "height": 86.614, "layer": 1 }
+          { "num": "1", "net": "VBAT", "at": [-78.74, 0], "width": 60, "height": 60, "layer": 12, "hole": { "type": "ROUND", "width": 36, "length": 36 } },
+          { "num": "2", "net": "VSYS", "at": [0, 0], "width": 60, "height": 60, "layer": 12, "hole": { "type": "ROUND", "width": 36, "length": 36 } },
+          { "num": "3", "net": "NC", "at": [78.74, 0], "width": 60, "height": 60, "layer": 12, "hole": { "type": "ROUND", "width": 36, "length": 36 } },
+          { "num": "4", "net": "NC", "at": [163.39, 0], "width": 55.118, "height": 86.614, "layer": 12, "hole": { "type": "SLOT", "width": 31.496, "length": 62.992 } },
+          { "num": "5", "net": "NC", "at": [-163.39, 0], "width": 55.118, "height": 86.614, "layer": 12, "hole": { "type": "SLOT", "width": 31.496, "length": 62.992 } }
         ]
       },
       {
@@ -226,7 +232,7 @@
   "sources": [
     {
       "title": "立创商城 C393937（SK12D07VG4）",
-      "note": "封装名 SW-TH_SK12D07VG4（通孔），取自基线 lib/resolved-2.json；拨杆方向按封装外框伸出焊盘的一侧（封装坐标 −Y），待任务 04 在客户端 3D 视图确认"
+      "note": "封装名 SW-TH_SK12D07VG4（通孔），取自基线 lib/resolved-2.json；拨杆在封装坐标 −Y：任务 04 在客户端按封装文档层的拨杆轮廓核对确认；5 个焊盘的钻孔由构建后回读写回"
     }
   ]
 }

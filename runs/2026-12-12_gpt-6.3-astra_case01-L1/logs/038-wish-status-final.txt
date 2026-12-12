@@ -1,0 +1,21 @@
+$ node bin/wish.js status --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1'
+# cwd: <repo>
+# start: 2026-12-12 00:48:18
+工作目录：runs/2026-12-12_gpt-6.3-astra_case01-L1
+愿望：做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电
+档位：L1　当前：第 9 步 verify
+已校验：否
+完成：否（要 verify 通过、再 export 通过，且文件没有再改）
+
+ #  步骤          谁来做              状态    检查次数  连续失败  实现
+ 1  spec          模型                通过         1         0     已实现
+ 2  confirm       模型                通过         1         0     已实现
+ 3  architecture  模型                通过         1         0     已实现
+ 4  compose       工具                通过         1         0     已实现
+ 5  floorplan     模型                跳过         0         0     已实现
+ 6  expand        工具                通过         1         0     已实现
+ 7  route         工具（wish route）  通过         1         0     已实现
+ 8  build         工具                通过         1         0     已实现（需要客户端）
+ 9  verify        工具                待做         0         0     已实现
+10  export        工具                待做         0         0     已实现（需要客户端）
+# exit: 0  end: 2026-12-12 00:48:19  elapsed: 0.2 s

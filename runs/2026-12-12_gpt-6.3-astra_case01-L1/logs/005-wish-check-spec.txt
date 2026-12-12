@@ -1,0 +1,14 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1'
+# cwd: <repo>
+# start: 2026-12-12 00:39:28
+第 1 步 spec 的检查结果
+! W1 [SPEC-C05] 位置：cost.target_cny
+     问题：没有成本目标：选型时无法比较价格
+     修改：工具已在 questions 里加入成本问题（Q-COST），第 2 步问用户
+· I1 [SPEC-C03] 位置：mechanical
+     问题：有面向用户的接口（usb、sw），但没有安装方式，也没有尺寸约束：插拔时板子怎么固定、接口开在外壳哪里都定不下来（已经在 questions 里问了）
+说明：工具已在 questions 里加入 Q-COST
+说明：spec.json 已由工具更新（见上面几条说明），不要删掉工具加的内容
+结论：通过（1 个提醒）
+下一步：第 2 步 confirm。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L1
+# exit: 0  end: 2026-12-12 00:39:28  elapsed: 0.2 s

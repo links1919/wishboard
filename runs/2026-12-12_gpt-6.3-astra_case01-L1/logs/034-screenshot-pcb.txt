@@ -1,0 +1,16 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js screenshot --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1/project' --out '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1/reports/img' --doc pcb
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:46:35
+{
+  "ok": true,
+  "value": {
+    "dir": "<repo>\\runs\\2026-12-12_gpt-6.3-astra_case01-L1\\reports\\img",
+    "files": [
+      {
+        "file": "<repo>\\runs\\2026-12-12_gpt-6.3-astra_case01-L1\\reports\\img\\pcb.png",
+        "size": 221092
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-12 00:47:04  elapsed: 29 s

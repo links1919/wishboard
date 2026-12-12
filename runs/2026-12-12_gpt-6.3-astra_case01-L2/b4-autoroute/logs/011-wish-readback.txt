@@ -1,0 +1,57 @@
+$ node bin/wish.js readback --design '<repo>/runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/design.json' --from '<repo>/runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/reports/readback.json' --geometry '<repo>/runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/geometry.json' --out '<repo>/runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/design-autorouted.json' --json
+# cwd: <repo>
+# start: 2026-12-11 23:57:05
+{
+  "source": "runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/reports/readback.json",
+  "segments": 413,
+  "arcs": 0,
+  "tracks": 176,
+  "vias": 62,
+  "before": {
+    "tracks": 71,
+    "vias": 61
+  },
+  "nowRouted": [
+    "TMR_OUT",
+    "VBAT",
+    "VBUS",
+    "VSYS"
+  ],
+  "stillUnrouted": [],
+  "ratlines": {
+    "total": 0,
+    "byNet": {}
+  },
+  "out": "runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/design-autorouted.json",
+  "lint": {
+    "pass": 28,
+    "of": 42,
+    "ratio": 0.6666666666666666,
+    "mustFail": [],
+    "fail": [
+      "WL-MECH-004",
+      "WL-PART-002",
+      "WL-PWR-003",
+      "WL-SIG-001",
+      "WL-RTE-002",
+      "WL-RTE-003",
+      "WL-RTE-004",
+      "WL-RTE-005",
+      "WL-RTE-010",
+      "WL-RTE-012",
+      "WL-RTE-014",
+      "WL-RTE-016",
+      "WL-RTE-017",
+      "WL-RTE-018"
+    ]
+  },
+  "drcLite": {
+    "errors": 10,
+    "warnings": 0,
+    "byCode": {
+      "DL-02": 10
+    }
+  },
+  "unconnected": []
+}
+# exit: 1  end: 2026-12-11 23:57:05  elapsed: 0.5 s

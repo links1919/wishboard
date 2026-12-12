@@ -1,0 +1,5 @@
+# note
+# start: 2026-12-12 00:39:30
+第 3 步 architecture 由模型产出；本运行记录用用例 01 的 golden 文件代替：
+cases/01-555-breathing-typec/golden/blocks.json → <work>/blocks.json
+# exit: —  end: 2026-12-12 00:39:30  elapsed: 0 s

@@ -1,0 +1,13 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1'
+# cwd: <repo>
+# start: 2026-12-12 00:48:21
+第 9 步 verify 的检查结果
+说明：pipeline：pass，第 1～8 步都已通过或跳过（档位 L1）
+说明：spec：pass，2 项达标，0 项不达标，0 项无法核对
+说明：layout：pass，质量分（通过率）41/43（95.3 %）；must 级不通过 0 条、无法判断 0 条（都算不通过）；should 级不通过 2 条、无法判断 0 条（不卡关，只计入通过率）
+说明：official：pass，validate 通过，erc 通过，netcheck 通过，drc 通过，intent 通过
+说明：client：pass，PCB DRC 0 条违规；原理图 DRC 0 致命 / 0 错误 / 1 警告；铺铜GND全部连通（删除孤岛 10 个）
+说明：报告已写入 runs/2026-12-12_gpt-6.3-astra_case01-L1/reports/verify.md、runs/2026-12-12_gpt-6.3-astra_case01-L1/reports/verify.json
+结论：通过（0 个提醒）
+下一步：第 10 步 export。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L1
+# exit: 0  end: 2026-12-12 00:48:21  elapsed: 0.9 s

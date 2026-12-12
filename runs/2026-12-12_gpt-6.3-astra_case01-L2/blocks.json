@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "board": "555-breathing-typec",
+  "instances": [
+    {
+      "id": "usb",
+      "block": "usbc-sink-5v",
+      "params": { "current_mA": 500 },
+      "ports": { "VBUS": "VBUS", "GND": "GND" },
+      "note": "Type-C 只充电，CC 各 5.1k 下拉，按 USB 默认 500 mA 取电"
+    },
+    {
+      "id": "chg",
+      "block": "tp4056-charger",
+      "params": { "charge_mA": 300 },
+      "ports": { "VIN": "VBUS", "BAT": "VBAT", "GND": "GND" },
+      "note": "充电 300 mA（规格 0.25～0.4 A 的中间），R3 取 3.9k，实际约 308 mA；两个状态灯在块内"
+    },
+    {
+      "id": "prot",
+      "block": "li-ion-protect-dw01a",
+      "ports": { "BAT": "VBAT", "GND": "GND" },
+      "note": "裸电芯保护（假设 A2）"
+    },
+    {
+      "id": "sw",
+      "block": "slide-switch-power",
+      "params": { "load_mA": 30 },
+      "ports": { "IN": "VBAT", "OUT": "VSYS", "GND": "GND" },
+      "note": "开关后的 VSYS 只供 555 和 LED，约 30 mA"
+    },
+    {
+      "id": "osc",
+      "block": "astable-555-cmos",
+      "params": { "period_s": 4.9, "duty": 0.533 },
+      "ports": { "VCC": "VSYS", "OUT": "TMR_OUT", "GND": "GND" },
+      "note": "LMC555 在 3.0～4.2 V 下工作；周期 4.9 s 落在规格 3～6 s 内"
+    },
+    {
+      "id": "led",
+      "block": "led-breathing-driver",
+      "params": { "led_mA": 12, "v_supply": 3.7 },
+      "ports": { "VCC": "VSYS", "IN": "TMR_OUT", "GND": "GND" },
+      "note": "红光 LED 峰值约 12 mA"
+    }
+  ]
+}

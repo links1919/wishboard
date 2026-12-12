@@ -81,8 +81,8 @@ node bin/wish.js expand --spec <spec.json> --blocks <blocks.json> (--floorplan <
 3. 生成 `meta.layout`：
    - `connectors`：块的 `pcb.edge` 加上旋转。有了它，WL-MECH-001 才能判断插口朝向；
    - `powerPaths`、`keepouts`、`silk`（板名、版本、日期）、`mounting`、`testPoints`、`throughHole`；
-   - `pours`：两面 GND 铺铜，实际由客户端在任务 04 生成；
-   - `teardrops`：不可避免的走线中段 T 形接头泪滴声明（`at`、`net`、`layer`、`trunkWidth`、`branchWidth`、`note`），格式见 `schemas/teardrops.schema.json`（`wish schema teardrops`）；**泪滴由任务 04 在客户端生成**，design.json 中只保存声明；
+   - `pours`：两面 GND 铺铜，由第 8 步 build 在客户端生成（删除孤岛，铺铜后读飞线确认连通）；
+   - `teardrops`：不可避免的走线中段 T 形接头泪滴声明（`at`、`net`、`layer`、`trunkWidth`、`branchWidth`、`note`），格式见 `schemas/teardrops.schema.json`（`wish schema teardrops`）；泪滴由第 8 步 build 在客户端画成同网络铜皮（`docs/client.md` 第 6 节），design.json 中只保存声明；
    - 板模板的 `layout-intent.json` 浅合并进来。
 4. 有 routes.json 时（L3，或 L1 板模板保留的少量人工走线）合并块间走线，并把功能块模板与 `routes.json` 中的 `teardrops` 变换合并到 `meta.layout.teardrops`。
 5. 在空白的 200 mil 网格中心补 GND 缝合过孔（与 WL-RTE-012 用同一套网格）。**只有 L1 且板模板已把全部块间网络走完时在这一步补**；
@@ -97,8 +97,8 @@ expand 每次都从 compose 的结果重新展开，反复运行结果相同。
 
 | 档位 | 谁来做 | 工具做什么 |
 |---|---|---|
-| L1 | 工具：保留板模板 `routes.json` 中的少量人工走线（如有），其余块间网络由 `wish route` 生成（任务 03g） | 若全部块间网络已在第 6 步连通则直接验收；有待布线网络时与 L2 相同：由 `wish route` 布块间网络、写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、打 GND 扇出与缝合过孔、drc-lite 与连通性复核 |
-| L2 | 工具：离线布线器 `wish route`（任务 03c～03g） | 布块间网络 → 写 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）→ GND 扇出过孔 → 逐段复核 → 写 `routes.json`（`"auto": true`）→ 重新展开 → 补缝合过孔 → drc-lite、连通性（RTE-D01、RTE-C01）。布不通报 RTE-R01 和 2～4 个选项 |
+| L1 | 工具：保留板模板 `routes.json` 中的少量人工走线（如有），其余块间网络由 `wish route` 生成（任务 03g） | 若全部块间网络已在第 6 步连通则直接验收；有待布线网络时与 L2 相同：由 `wish route` 布块间网络、写入 `meta.layout.teardrops`（泪滴由第 8 步在客户端画出）、打 GND 扇出与缝合过孔、drc-lite 与连通性复核 |
+| L2 | 工具：离线布线器 `wish route`（任务 03c～03g） | 布块间网络 → 写 `meta.layout.teardrops`（泪滴由第 8 步在客户端画出）→ GND 扇出过孔 → 逐段复核 → 写 `routes.json`（`"auto": true`）→ 重新展开 → 补缝合过孔 → drc-lite、连通性（RTE-D01、RTE-C01）。布不通报 RTE-R01 和 2～4 个选项 |
 | L3 | 模型写 `routes.json`（`wish schema routes`）里要亲自定的走线，工具补齐其余 | 先校验、合并模型走线（RTE-S01 格式、RTE-F01 读不到），模型走线不拆；其余同 L2 |
 
 流程细节、失败时的选择题和状态机回退见 [pipeline.md](pipeline.md) 第 2.1 节；算法、参数和基准见 [route.md](route.md)、[route-bench.md](route-bench.md)。
@@ -156,18 +156,33 @@ node bin/wish.js drc-lite --design design.json --geometry geometry.json [--json]
 | 警告 | 6 个 D010：J1.1～4、SW1.4、SW1.5 的槽孔焊盘环宽 | 不报。drc-lite 只检查过孔的环宽，不检查焊盘 |
 | 连通性 | 客户端铺铜后连通 | GND 报未连通：地铜是在客户端里铺的，design.json 没有声明 pours |
 
+### 6.2 与客户端 PCB DRC 的对照（任务 04，V5）
+
+客户端 PCB DRC（规则集 “JLCPCB Capability(Two Layers Board)”）在第 8 步 build 里运行，是最后的标准。drc-lite 是离线预检，
+两者的差别如下（实测见运行记录 `runs/2026-12-12_gpt-6.3-astra_case01-L1/`、`…-L2/` 和 `docs/route-bench.md` 的 B4）：
+
+| 情况 | 客户端 DRC | drc-lite | 处理 |
+|---|---|---|---|
+| 泪滴铜皮（FILL）离别的网络太近 | 报 Safe Spacing（探索时一处：PROT_BAT_N 泪滴对 Q1.8，客户端给的 minDistance 0.0843、clearance 0.598，按 10 mil 单位理解是 0.84 mil 对 5.98 mil） | 看不到：design.json 里没有泪滴铜皮 | **已补**：第 8 步画泪滴前用 drc-lite 的 `querySegment` 逐边复核间距，不够就换小一号或不画（`BLD-T01`），见 `docs/client.md` 第 6 节 |
+| 铺铜之前的未连接 | 报 No Connection（探索时 84 条：GND 靠铺铜） | 连通性把 `meta.layout.pours` 声明的网络算作连通 | 第 8 步先铺铜再跑客户端 DRC，铺铜后客户端 0 条 |
+| 圆形、椭圆焊盘 | 按真实形状 | 按外接矩形（偏保守：只会多报，不会漏报） | 记为限制。安装孔、开关的圆焊盘按外接正方形算，过孔间距比实际小 2.8～3.8 mil |
+| 通孔焊盘 | 两面都有铜 | 几何缓存记了 `layer: 12` 才两面都算（`wish block holes` 写回后 J1、SW1 已是） | 已补：构建后回读钻孔，写回功能块几何缓存 |
+| 槽孔焊盘的环宽 | 不报 | 不检查焊盘环宽（官方 `drc.js` 报 D010 −3.9 mil，是拿槽长比焊盘宽的误报） | 记为限制 |
+| 铺铜、丝印、孔到孔间距、阻焊 | 检查 | 不检查（design.json 没有这些数据，铺铜在客户端生成） | 记为限制，以客户端为准 |
+
+结论：本次两块板上 drc-lite 0 错误、客户端 DRC 0 违规，没有出现 drc-lite 漏掉而客户端报出的走线、焊盘、过孔间距问题；
+drc-lite 漏掉的只有它没有数据的对象（泪滴铜皮、铺铜、丝印），其中泪滴已经补上离线复核。
+
 ## 7. 什么时候需要客户端
 
 | 步骤 | 需要什么 | 什么时候做 |
 |---|---|---|
-| 第 7 步 route | 不需要：L1、L2、L3 均由离线布线器 `wish route` 布线或补齐（任务 03c～03g）；T 形接头泪滴只写入 `meta.layout.teardrops` 声明，**泪滴由任务 04 在客户端生成**；客户端自动布线作备用方案：未实现，任务 04 验证之后再决定 | — |
-| 第 8 步 build | 客户端（官方 build.js） | 任务 04 |
-| 第 10 步 export | 客户端 | 任务 04 |
+| 第 7 步 route | 不需要：L1、L2、L3 均由离线布线器 `wish route` 布线或补齐（任务 03c～03g）；T 形接头泪滴只写入 `meta.layout.teardrops` 声明，**泪滴由任务 04 在客户端生成**；客户端自动布线作备用方案：任务 04 实测（`docs/route-bench.md` B4），不接进流水线，只在 `wish route` 布不通、用户同意时手工用，结果用 `wish readback` 写回复核 | — |
+| 第 8 步 build | 客户端（官方 build.js、`eda.js run`） | 已实现（任务 04）：构建、几何比较、泪滴、铺铜、客户端 PCB DRC 和原理图 DRC、截图、回读，见 `docs/client.md` |
+| 第 10 步 export | 客户端 | 已实现（任务 04）：导出 Gerber、钻孔、BOM、坐标文件并自动核对 |
 
-还没有构建验证过的内容：
+任务 04 在客户端里验证过（运行记录 `runs/2026-12-12_gpt-6.3-astra_case01-L1/`、`…-L2/`）：
 
-- 内联安装孔封装；
-- L1 模板的官方 DRC；
-- 两面 GND 铺铜。
-
-这些都写明“待任务 04 验证”。
+- 内联安装孔封装：构建成圆形铜、圆孔、金属化、接地，见 `blocks/mounting-holes/README.md`；
+- L1 模板和 L2 布局的官方 DRC、客户端 PCB DRC（0 违规）；
+- 两面 GND 铺铜：删除孤岛后 GND 全部连通。

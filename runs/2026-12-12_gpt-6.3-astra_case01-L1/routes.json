@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "tracks": [
+    { "net": "VBAT", "layer": 1, "width": 20, "from": [1795, 590], "to": [1795, 460], "auto": true },
+    {
+      "net": "VBAT",
+      "layer": 1,
+      "width": 20,
+      "from": [1795, 530],
+      "to": [1250, 980],
+      "via": [[1320, 530], [1285, 565], [1285, 945]],
+      "auto": true
+    },
+    {
+      "net": "VBUS",
+      "layer": 1,
+      "width": 20,
+      "from": [640, 1025],
+      "to": [570, 890],
+      "via": [[605, 990], [605, 925]],
+      "auto": true
+    },
+    { "net": "VSYS", "layer": 1, "width": 20, "from": [700, 435], "to": [920, 435], "auto": true },
+    {
+      "net": "VSYS",
+      "layer": 1,
+      "width": 20,
+      "from": [1105, 440],
+      "to": [1515, 460],
+      "via": [[1140, 475], [1500, 475]],
+      "auto": true
+    },
+    {
+      "net": "TMR_OUT",
+      "layer": 1,
+      "width": 8,
+      "from": [770, 265],
+      "to": [700, 70],
+      "via": [[735, 230], [735, 105]],
+      "auto": true
+    }
+  ],
+  "vias": [],
+  "teardrops": [
+    {
+      "at": [1795, 530],
+      "net": "VBAT",
+      "layer": 1,
+      "trunkWidth": 20,
+      "branchWidth": 20,
+      "note": "泪滴由任务 04 在客户端生成",
+      "auto": true
+    },
+    {
+      "at": [700, 435],
+      "net": "VSYS",
+      "layer": 1,
+      "trunkWidth": 20,
+      "branchWidth": 20,
+      "note": "泪滴由任务 04 在客户端生成",
+      "auto": true
+    }
+  ]
+}

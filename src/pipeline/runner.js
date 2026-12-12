@@ -54,6 +54,11 @@ export async function runCheck(work, { step, assumeDefaults = false, impls = nul
     return { state, notes, step: def, notImplemented: true };
   }
   const result = await fn({ work, state, level: state.level, step: def, assumeDefaults, now, ...extra });
+  // 实现返回 stop（例如第 8、10 步找不到客户端）：这一步做不了，但不是模型的错，不记检查结果、不算失败
+  if (result && result.stop) {
+    saveState(work, state, now);
+    return { state, notes, step: def, stopped: result.stop, result: { ...result, issues: result.issues || [] } };
+  }
   const issues = result.issues || [];
   const ok = result.ok !== undefined ? !!result.ok : errorsOf(issues).length === 0;
   const codes = [...new Set(errorsOf(issues).map((i) => i.code))];

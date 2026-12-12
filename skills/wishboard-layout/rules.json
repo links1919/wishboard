@@ -151,6 +151,23 @@
       "baselineFinding": "基线没有安装孔，本条不适用（安装孔的缺失见 WL-MECH-002）。"
     },
     {
+      "id": "WL-MECH-008",
+      "title": "面向用户的拨杆和按键要够得着",
+      "category": "mechanical",
+      "priority": "P1",
+      "severity": "must",
+      "appliesWhen": "user-facing 操作件声明了 overhang",
+      "rationale": "操作端缩在板内会使开关无法拨动。",
+      "howToApply": "按本体前沿贴边定位，再核算操作端伸出量，焊盘和铜仍须满足工艺边距。",
+      "check": {
+        "auto": true, "implemented": true,
+        "method": "沿 facing 比较封装原点到板边距离与 tipMil、bodyMil，检查最小伸出量和本体内缩范围。",
+        "limits": "依赖封装轮廓声明；不判断接通方向和外壳开孔。"
+      },
+      "source": "作者在客户端 3D 视图中发现（2026-12-12）",
+      "baselineFinding": "基线未声明 overhang，不适用。"
+    },
+    {
       "id": "WL-OUT-001",
       "title": "板框四角倒圆角",
       "category": "outline",
@@ -190,13 +207,13 @@
       "category": "outline",
       "priority": "P6",
       "severity": "should",
-      "appliesWhen": "边缘连接器和侧拨开关以外的所有器件",
+      "appliesWhen": "普通器件，以及声明 overhang 的操作件的非操作侧",
       "rationale": "板边在铣边、分板、装夹和装外壳时受力，贴边的贴片器件（尤其是陶瓷电容）容易开裂，也会挡住外壳卡扣。",
-      "howToApply": "器件外框到板边 ≥ 40 mil（1 mm）；已知采用 V-cut 拼板时 ≥ 50–75 mil。焊盘出板框由官方 D014 检查，本规则只管离边多远。",
+      "howToApply": "器件外框到板边 ≥ 40 mil（1 mm）；已知采用 V-cut 拼板时 ≥ 50–75 mil。overhang 只允许操作侧贴边，伸出量和本体退距由 WL-MECH-008 检查；焊盘、走线、过孔仍须满足 drc-lite 板边间距。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：pcb.place、--geometry bbox、board、meta.layout.connectors（豁免名单，未声明时豁免位号 J*、SW*）。判定：旋转后的 bbox 到四条板边的最小距离 ≥ 40 mil。"
+        "method": "数据：pcb.place、--geometry bbox、board、meta.layout.connectors（豁免名单，未声明时豁免位号 J*、SW*）。判定：旋转后的 bbox 到未豁免板边的最小距离 ≥ 40 mil；声明 overhang 时另查铜边距。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §8.5、pcb-design-rules.md §3.4 改写",
       "baselineFinding": null

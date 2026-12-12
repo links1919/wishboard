@@ -1,0 +1,4 @@
+# note
+# start: 2026-12-11 23:49:17
+输入 <home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2 的 design.json、geometry.json；待布线网络 TMR_OUT、VBAT、VBUS、VSYS；pcb.mode placed-only → routed（只改副本）
+# exit: —  end: 2026-12-11 23:49:17  elapsed: 0 s

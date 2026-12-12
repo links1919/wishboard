@@ -1,0 +1,11 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2'
+# cwd: <repo>
+# start: 2026-12-12 00:48:59
+第 4 步 compose 的检查结果
+说明：PROT_BAT_N 保留块里声明的线宽 15 mil（低于干线建议 20 mil，因为要进入窄焊盘；主干由块模板按 20 mil 画，焊盘处收窄）
+说明：合成 31 个器件、6 个功能块、4 个电源网络、10 条电源主干
+说明：已写入 design.json（还没有 pcb.place）、geometry.json、bom.json
+说明：BOM 22 行 31 个器件；成本：spec 没有成本目标（cost.target_cny 为 null）
+结论：通过（0 个提醒）
+下一步：第 5 步 floorplan。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L2
+# exit: 0  end: 2026-12-12 00:49:00  elapsed: 0.3 s

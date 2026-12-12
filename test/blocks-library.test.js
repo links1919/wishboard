@@ -94,3 +94,14 @@ test('architecture：参数算出的阻值不在器件目录里（charge_mA=500 
   const ok = checkArchitecture({ doc: doc({ charge_mA: 300 }), spec, library: lib });
   assert.deepEqual(ok.issues.filter((i) => i.code === 'ARCH-C01'), []);
 });
+
+test('库中所有直插和槽孔焊盘都有钻孔尺寸', () => {
+  for (const [id, { block }] of lib.blocks) {
+    const { pcb, geometry } = instantiate(block, {});
+    for (const fp of geometry.footprints) for (const pad of fp.pads) {
+      if (pad.layer !== 12 && !pcb.throughHole?.includes(fp.ref) && pad.hole?.type !== 'SLOT') continue;
+      const h = pad.hole;
+      assert.ok(typeof h === 'number' ? h > 0 : h?.width > 0 && h.length > 0, `${id} ${fp.ref}.${pad.num}`);
+    }
+  }
+});

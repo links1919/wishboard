@@ -1,0 +1,339 @@
+{
+  "method": "客户端 PCB1.epcb2 顶层可见位号 ATTR（mil、角度°），与同次导出的 GTO 笔画按局部坐标匹配；按线宽与回读顶层/通孔焊盘及丝印线段求交，圆弧分成 80 段。轮廓归属按旋转后封装外框匹配，重叠时按中心距离估计。",
+  "padHits": [
+    "C1→U1.4",
+    "C2→D2.2",
+    "C3→U2.4",
+    "C6→R9.2",
+    "C7→C6.2",
+    "C8→R11.1",
+    "D1→R4.1",
+    "D2→R5.1",
+    "D3→R12.1",
+    "R2→R1.1",
+    "R3→U1.2",
+    "R11→R10.1"
+  ],
+  "overlaps": [],
+  "outlines": [
+    "C2→D2",
+    "C3→U2",
+    "C6→R9",
+    "C7→C6",
+    "C8→R11",
+    "D1→R4",
+    "D2→R5",
+    "D3→R12",
+    "R2→R1",
+    "R6→R7",
+    "R11→R10",
+    "U3→R8"
+  ],
+  "inverted": [
+    "J2"
+  ],
+  "vertical": [
+    [
+      "C3",
+      90
+    ],
+    [
+      "J1",
+      -90
+    ],
+    [
+      "Q2",
+      -90
+    ],
+    [
+      "R6",
+      90
+    ],
+    [
+      "R7",
+      90
+    ]
+  ],
+  "labels": [
+    {
+      "value": "C1",
+      "x": 984.393,
+      "y": 773.575,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C2",
+      "x": 1049.693,
+      "y": 1088.575,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C3",
+      "x": 1702.043,
+      "y": 925.279,
+      "angle": 90,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C4",
+      "x": 1469.093,
+      "y": 413.575,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C5",
+      "x": 575.279,
+      "y": 165.557,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C6",
+      "x": 474.693,
+      "y": 473.575,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C7",
+      "x": 575.279,
+      "y": 370.357,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "C8",
+      "x": 889.693,
+      "y": 128.575,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "D1",
+      "x": 833.071,
+      "y": 1177.599,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "D2",
+      "x": 993.401,
+      "y": 1177.74,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "D3",
+      "x": 1047.321,
+      "y": 387.795,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "H1",
+      "x": 45.85,
+      "y": 289.15,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "H2",
+      "x": 1840.85,
+      "y": 289.15,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "H3",
+      "x": 45.85,
+      "y": 1414.15,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "H4",
+      "x": 1840.85,
+      "y": 1414.15,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "J1",
+      "x": 304.877,
+      "y": 1079.76,
+      "angle": -90,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "J2",
+      "x": 1666.4175,
+      "y": 1060.037,
+      "angle": 180,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "Q1",
+      "x": 1384.8385,
+      "y": 900.5275,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "Q2",
+      "x": 1188.087,
+      "y": 283.783,
+      "angle": -90,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R1",
+      "x": 337.469,
+      "y": 964.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R2",
+      "x": 337.469,
+      "y": 884.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R3",
+      "x": 847.169,
+      "y": 764.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R4",
+      "x": 847.469,
+      "y": 1259.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R5",
+      "x": 997.469,
+      "y": 1259.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R6",
+      "x": 1705.992,
+      "y": 787.469,
+      "angle": 90,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R7",
+      "x": 1625.992,
+      "y": 682.469,
+      "angle": 90,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R8",
+      "x": 337.469,
+      "y": 464.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R9",
+      "x": 397.469,
+      "y": 554.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R10",
+      "x": 912.469,
+      "y": 299.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R11",
+      "x": 912.469,
+      "y": 209.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "R12",
+      "x": 1077.469,
+      "y": 469.008,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "SW1",
+      "x": 1319.051,
+      "y": 186.614,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "U1",
+      "x": 769.01,
+      "y": 1073.122,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "U2",
+      "x": 1542.5045,
+      "y": 981.3425,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    },
+    {
+      "value": "U3",
+      "x": 347.59,
+      "y": 372.793,
+      "angle": 0,
+      "fontSize": 45,
+      "strokeWidth": 6
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# note
+# start: 2026-12-11 23:49:07
+第 5 步 floorplan 由模型产出；本运行记录用用例 01 的 golden 文件代替：
+cases/01-555-breathing-typec/golden/floorplan.json → <work>/floorplan.json
+# exit: —  end: 2026-12-11 23:49:07  elapsed: 0 s

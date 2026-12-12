@@ -1,4 +1,5 @@
 // 板框类规则：WL-OUT-002、WL-OUT-003（WL-OUT-001 圆角只能人工检查）。
+import { copperAtEdge } from '../geom/overhang.js';
 import * as G from '../geom/index.js';
 import { pass, fail, na, needGeometry, listText, f1, nearestEdge, EDGE_CN, unknown } from './common.js';
 
@@ -23,20 +24,29 @@ function out002(ctx) {
 function out003(ctx) {
   const g = needGeometry(ctx);
   if (g) return g;
+  if (ctx.layout.connectors.some((c) => c.overhang) && copperAtEdge(ctx.design, ctx.geometry)) {
+    return fail(['操作件伸出豁免不包括焊盘、走线或过孔'], '按 drc-lite DL-05 修正铜到板边的间距');
+  }
   const LIMIT = 40;
+  // 仅面向操作端的那一边允许贴边；本体退距由 WL-MECH-008 约束。
+  const moving = new Map(ctx.layout.connectors.filter((c) => c.overhang).map((c) => [c.ref, G.NORMAL_EDGE[c.facing]]));
   const declared = new Set(ctx.layout.connectors.map((c) => String(c.ref)));
   const exempt = (p) => declared.has(p.id) || p.kind === 'connector' || p.kind === 'switch' || p.kind === 'mountingHole';
-  const list = ctx.partList.filter((p) => p.bbox && !exempt(p));
+  const list = ctx.partList.filter((p) => p.bbox && (moving.has(p.id) || !exempt(p)));
   if (!list.length) return na(['没有需要检查的非边缘器件']);
   const bad = [];
   let minAll = null;
   for (const p of list) {
     const ne = nearestEdge(ctx, p.bbox);
+    if (moving.has(p.id)) {
+      const sides = Object.entries(ne.all).filter(([side]) => side !== moving.get(p.id));
+      [ne.edge, ne.dist] = sides.sort((a, b) => a[1] - b[1])[0];
+    }
     if (minAll === null || ne.dist < minAll.dist) minAll = { id: p.id, ...ne };
     if (ne.dist < LIMIT) bad.push({ id: p.id, ...ne });
   }
-  const exemptIds = ctx.partList.filter((p) => p.bbox && exempt(p)).map((p) => p.id);
-  const head = `检查 ${list.length} 个器件；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔）`;
+  const exemptIds = ctx.partList.filter((p) => p.bbox && !moving.has(p.id) && exempt(p)).map((p) => p.id);
+  const head = `检查 ${list.length} 个器件${moving.size ? `（${[...moving.keys()].join("、")} 仅操作侧豁免）` : ""}；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔）`;
   if (bad.length) {
     bad.sort((a, b) => a.dist - b.dist);
     return fail([head, listText(bad.map((b) => `${b.id} 外框距${EDGE_CN[b.edge]}板边 ${f1(b.dist)} mil < ${LIMIT} mil`))], `把这些器件向板内移动，外框到板边 ≥ ${LIMIT} mil`);

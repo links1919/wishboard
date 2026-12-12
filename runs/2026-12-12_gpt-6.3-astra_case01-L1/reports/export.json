@@ -1,0 +1,83 @@
+{
+  "schema": "wishboard-export/1",
+  "at": "2026-12-12T08:48:56.746Z",
+  "log": "046",
+  "files": [
+    {
+      "file": "outputs/Gerber_lipo-555-breathing.zip",
+      "bytes": 71259
+    },
+    {
+      "file": "outputs/BOM_lipo-555-breathing.xlsx",
+      "bytes": 8553
+    },
+    {
+      "file": "outputs/PickAndPlace_lipo-555-breathing.xlsx",
+      "bytes": 10446
+    },
+    {
+      "file": "outputs/BOM_lipo-555-breathing.csv",
+      "bytes": 3692
+    },
+    {
+      "file": "outputs/PickAndPlace_lipo-555-breathing.csv",
+      "bytes": 14684
+    }
+  ],
+  "ok": true,
+  "checks": [
+    {
+      "id": "outline",
+      "title": "Gerber 板框尺寸",
+      "ok": true,
+      "detail": "Gerber 54 × 37 mm；design.json 2126 × 1456.7 mil = 54 × 37 mm",
+      "fix": null
+    },
+    {
+      "id": "drill",
+      "title": "钻孔数量",
+      "ok": true,
+      "detail": "钻孔文件 80 个（去重后；其中槽孔 6 个；Drill_PTH_Through.DRL 80，Drill_PTH_Through_Via.DRL 67）；应为过孔 67 + 通孔焊盘 13 = 80",
+      "fix": null
+    },
+    {
+      "id": "bom",
+      "title": "BOM 行数与数量",
+      "ok": true,
+      "detail": "BOM 23 行、合计 35 件；design.json parts 35 个",
+      "fix": null
+    },
+    {
+      "id": "pnp",
+      "title": "坐标文件覆盖贴片器件",
+      "ok": true,
+      "detail": "坐标文件 35 行；贴片器件 30 个，全部覆盖",
+      "fix": null
+    }
+  ],
+  "gerber": {
+    "files": [
+      "Gerber_TopLayer.GTL",
+      "Gerber_BottomLayer.GBL",
+      "Gerber_TopSilkscreenLayer.GTO",
+      "Gerber_BottomSilkscreenLayer.GBO",
+      "Gerber_TopSolderMaskLayer.GTS",
+      "Gerber_BottomSolderMaskLayer.GBS",
+      "Gerber_TopPasteMaskLayer.GTP",
+      "Gerber_BoardOutlineLayer.GKO",
+      "Gerber_DocumentLayer.GDL",
+      "Gerber_DrillDrawingLayer.GDD",
+      "Drill_PTH_Through.DRL",
+      "Drill_PTH_Through_Via.DRL",
+      "FlyingProbeTesting.json",
+      "PCB下单必读.txt"
+    ],
+    "outline": {
+      "width_mm": 54,
+      "height_mm": 37,
+      "unit": "mm"
+    },
+    "drills": 80,
+    "slots": 6
+  }
+}

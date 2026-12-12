@@ -5,6 +5,7 @@
 //   FP-A01（只是提示，不阻断）同网络锚点差一点没对齐：两个块的同网络锚点在一个方向上只差 0～stepMax（默认 30 mil）；
 //   先试布验证（调用方传入 trial，见 src/pipeline/impl/trial.js）：该网络试布后确实有小台阶，才给出“哪个块向哪个方向移多少 mil”的两种挪法，
 //   每种挪法先在副本上跑一遍本检查、再在副本上试布，只列“小台阶减少、总弯不增加、非地过孔不增加、drc-lite 0、线长增加 ≤ 2 %”的挪法，选项里写出试布的实际数字。
+import { reach, copperAtEdge } from '../geom/overhang.js';
 import * as G from '../geom/index.js';
 import { issue } from '../pipeline/issues.js';
 import { validateWith } from '../schema/index.js';
@@ -130,6 +131,18 @@ export function checkFloorplan({ floorplan, composed, library, spec = null, boar
     const outward = p.T.dir(SIDE_DIR[e.side]);
     const side = G.NORMAL_EDGE[outward];
     const ref = p.x.mapRef(e.ref);
+    if (e.overhang) {
+      // 块 bbox 是板内占位，不包含操作端；独立核对实际轮廓及块内全部铜。
+      const { pcb, parts, geometry } = p.x.inst;
+      const place = Object.fromEntries(Object.entries(pcb.place).map(([id, at]) => [id, [...p.T.pt(at), p.T.angle(at[2])]]));
+      const tracks = (pcb.tracks || []).map((t) => ({ ...t, points: t.points.map(p.T.pt) }));
+      const vias = (pcb.vias || []).map((v) => ({ ...v, at: p.T.pt(v.at) }));
+      const r = reach(place[e.ref], outward, e.overhang, W, H);
+      if (!r.ok || (e.facing && p.T.dir(e.facing) !== outward)) issues.push(issue('FP-E02', 'error', `floorplan.blocks.${p.x.id}`, `${ref}：${r.text}`, '使操作端朝外，本体前沿与板边齐平'));
+      if (copperAtEdge({ board: { width: W, height: H }, parts, pcb: { place, tracks, vias } }, geometry)) {
+        issues.push(issue('FP-E03', 'error', `floorplan.blocks.${p.x.id}`, `${ref} 所在块的铜离板边过近`, '调整焊盘、走线或过孔；只允许操作端伸出'));
+      }
+    }
     const b = p.bbox;
     const dist = { left: b.x1, right: W - b.x2, bottom: b.y1, top: H - b.y2 };
     const nearest = Object.entries(dist).sort((u, v) => u[1] - v[1])[0];

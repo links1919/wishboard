@@ -1,0 +1,547 @@
+{
+  "autoroute": {
+    "success": true,
+    "totalNetsCount": 25,
+    "successNetsCount": 25,
+    "failedNets": [],
+    "duration": 121172
+  },
+  "copper": {
+    "templateSegments": 132,
+    "kept": 132,
+    "lost": 0,
+    "segments": 413,
+    "added": {
+      "LED_K": {
+        "segments": 4,
+        "length": 46.3,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "LED_A": {
+        "segments": 4,
+        "length": 68.2,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "CHG_STDBY": {
+        "segments": 4,
+        "length": 44,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "CHG_D2_A": {
+        "segments": 4,
+        "length": 71.6,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "CHG_CHRG": {
+        "segments": 3,
+        "length": 62.6,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "CHG_D1_A": {
+        "segments": 4,
+        "length": 57.8,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "VBUS": {
+        "segments": 10,
+        "length": 272.5,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "VBAT": {
+        "segments": 14,
+        "length": 1031.5,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "PROT_VM": {
+        "segments": 4,
+        "length": 42.9,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "PROT_BAT_N": {
+        "segments": 11,
+        "length": 271.3,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "PROT_VCC": {
+        "segments": 4,
+        "length": 50.1,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "OSC_THR": {
+        "segments": 4,
+        "length": 53.9,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "VSYS": {
+        "segments": 12,
+        "length": 1461.3,
+        "layers": [
+          1,
+          2
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "OSC_DIS": {
+        "segments": 4,
+        "length": 123.3,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10,
+          7.98
+        ]
+      },
+      "USB_CC2": {
+        "segments": 1,
+        "length": 4.2,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "LED_BREATH": {
+        "segments": 5,
+        "length": 58.8,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "PROT_FET_D": {
+        "segments": 4,
+        "length": 53.3,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "OSC_CV": {
+        "segments": 4,
+        "length": 24.4,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "TMR_OUT": {
+        "segments": 11,
+        "length": 778.4,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "CHG_PROG": {
+        "segments": 2,
+        "length": 35.5,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "PROT_OD": {
+        "segments": 4,
+        "length": 14.7,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "USB_CC1": {
+        "segments": 1,
+        "length": 4.2,
+        "layers": [
+          1
+        ],
+        "widths": [
+          10
+        ]
+      },
+      "LED_B": {
+        "segments": 3,
+        "length": 23.6,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "PROT_OC": {
+        "segments": 4,
+        "length": 51.6,
+        "layers": [
+          1
+        ],
+        "widths": [
+          7.98
+        ]
+      },
+      "GND": {
+        "segments": 156,
+        "length": 10784.4,
+        "layers": [
+          1,
+          2
+        ],
+        "widths": [
+          10
+        ]
+      }
+    }
+  },
+  "vias": {
+    "before": 61,
+    "after": 62
+  },
+  "ratlines": {
+    "before": {
+      "total": 75,
+      "byNet": {
+        "VBUS": 1,
+        "VBAT": 2,
+        "GND": 69,
+        "VSYS": 2,
+        "TMR_OUT": 1
+      }
+    },
+    "after": {
+      "total": 0,
+      "byNet": {}
+    }
+  },
+  "clientDrc": {
+    "beforePour": {
+      "source": "client-pcb",
+      "ok": true,
+      "complete": true,
+      "state": "passed",
+      "ruleSet": "JLCPCB Capability(Two Layers Board)",
+      "count": 0,
+      "counts": {
+        "error": 0,
+        "warning": 0,
+        "fatal": 0
+      },
+      "violations": [],
+      "groups": {
+        "Clearance Error": 0,
+        "Clearance Error in the same footprint": 0,
+        "Physical Error": 0,
+        "Differential Pair Error": 0,
+        "Connection Error": 0,
+        "Netlist Error": 0,
+        "Panel Interference": 0,
+        "Creepage Error": 0
+      },
+      "byRule": {},
+      "summary": "客户端 PCB DRC 0 违规（规则集 JLCPCB Capability(Two Layers Board)）"
+    },
+    "afterPour": {
+      "source": "client-pcb",
+      "ok": true,
+      "complete": true,
+      "state": "passed",
+      "ruleSet": "JLCPCB Capability(Two Layers Board)",
+      "count": 0,
+      "counts": {
+        "error": 0,
+        "warning": 0,
+        "fatal": 0
+      },
+      "violations": [],
+      "groups": {
+        "Clearance Error": 0,
+        "Clearance Error in the same footprint": 0,
+        "Physical Error": 0,
+        "Differential Pair Error": 0,
+        "Connection Error": 0,
+        "Netlist Error": 0,
+        "Panel Interference": 0,
+        "Creepage Error": 0
+      },
+      "byRule": {},
+      "summary": "客户端 PCB DRC 0 违规（规则集 JLCPCB Capability(Two Layers Board)）"
+    }
+  },
+  "pour": {
+    "ok": true,
+    "layers": [
+      {
+        "net": "GND",
+        "layer": 1,
+        "regions": 7,
+        "regionsWithIslands": 18,
+        "islands": 11,
+        "islandsRemaining": 0,
+        "islandAt": [
+          {
+            "bbox": [
+              326.8,
+              618.8,
+              335.4,
+              626.1
+            ],
+            "area": 29
+          },
+          {
+            "bbox": [
+              326.8,
+              533.9,
+              335.4,
+              541.2
+            ],
+            "area": 29
+          },
+          {
+            "bbox": [
+              864.1,
+              678.7,
+              921.9,
+              725
+            ],
+            "area": 1629
+          },
+          {
+            "bbox": [
+              898.1,
+              593.1,
+              1071.9,
+              760.9
+            ],
+            "area": 7974
+          },
+          {
+            "bbox": [
+              1519.1,
+              998.1,
+              1659.4,
+              1065.9
+            ],
+            "area": 4960
+          },
+          {
+            "bbox": [
+              1696.6,
+              941.6,
+              1740,
+              1011.9
+            ],
+            "area": 1707
+          },
+          {
+            "bbox": [
+              1701.9,
+              1048.1,
+              1731.1,
+              1090.9
+            ],
+            "area": 1135
+          },
+          {
+            "bbox": [
+              984.1,
+              1397.3,
+              990.6,
+              1433.4
+            ],
+            "area": 209
+          },
+          {
+            "bbox": [
+              984.1,
+              1302.1,
+              991.9,
+              1342.7
+            ],
+            "area": 259
+          },
+          {
+            "bbox": [
+              1028.1,
+              1302.1,
+              1061.9,
+              1440
+            ],
+            "area": 1975
+          },
+          {
+            "bbox": [
+              1031.1,
+              1029.1,
+              1038.9,
+              1037.9
+            ],
+            "area": 35
+          }
+        ]
+      },
+      {
+        "net": "GND",
+        "layer": 2,
+        "regions": 1,
+        "regionsWithIslands": 1,
+        "islands": 0,
+        "islandsRemaining": 0,
+        "islandAt": []
+      }
+    ],
+    "ratlines": {
+      "total": 0,
+      "byNet": {}
+    },
+    "connected": {
+      "GND": true
+    },
+    "errors": [],
+    "fillUnit": "10 mil（画布单位，已换算成 mil）",
+    "board": [
+      0,
+      0,
+      2165.4,
+      1574.8
+    ],
+    "border": [
+      "R",
+      20,
+      1554.8,
+      2125.4,
+      1534.8,
+      0,
+      0
+    ],
+    "summary": "GND 第 1 层 7 块（删除孤岛 11 块）；GND 第 2 层 1 块（删除孤岛 0 块）；GND 全部连通"
+  },
+  "readback": {
+    "source": "runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/reports/readback.json",
+    "segments": 413,
+    "arcs": 0,
+    "tracks": 176,
+    "vias": 62,
+    "before": {
+      "tracks": 71,
+      "vias": 61
+    },
+    "nowRouted": [
+      "TMR_OUT",
+      "VBAT",
+      "VBUS",
+      "VSYS"
+    ],
+    "stillUnrouted": [],
+    "ratlines": {
+      "total": 0,
+      "byNet": {}
+    },
+    "out": "runs/2026-12-11_opus-5.5_case01-L2/b4-autoroute/design-autorouted.json",
+    "lint": {
+      "pass": 28,
+      "of": 42,
+      "ratio": 0.6666666666666666,
+      "mustFail": [],
+      "fail": [
+        "WL-MECH-004",
+        "WL-PART-002",
+        "WL-PWR-003",
+        "WL-SIG-001",
+        "WL-RTE-002",
+        "WL-RTE-003",
+        "WL-RTE-004",
+        "WL-RTE-005",
+        "WL-RTE-010",
+        "WL-RTE-012",
+        "WL-RTE-014",
+        "WL-RTE-016",
+        "WL-RTE-017",
+        "WL-RTE-018"
+      ]
+    },
+    "drcLite": {
+      "errors": 10,
+      "warnings": 0,
+      "byCode": {
+        "DL-02": 10
+      }
+    },
+    "unconnected": []
+  },
+  "corners90": 8,
+  "elapsed_s": 463
+}

@@ -65,6 +65,13 @@ export function toMarkdown(r) {
     L.push('');
     L.push(...itemLines(o.items));
   }
+  const c = byId.client;
+  if (c) {
+    L.push('', '## 客户端检查（第 8 步的结果）', '', `结论：${mark(c.verdict)}。${c.summary}`);
+    const CN = { pcbDrc: 'PCB DRC（reports/pcb-drc.json）', schDrc: '原理图 DRC（reports/sch-drc.json）', pour: '铺铜（reports/pour.json）' };
+    for (const [k, p] of Object.entries(c.parts || {})) L.push(`- ${CN[k]}：${mark(p.verdict)}${p.log != null ? `，日志 #${p.log}` : ''}`);
+    L.push(...itemLines(c.items));
+  }
   if (o.knownFalse && o.knownFalse.length) {
     L.push('', '## 5. 已识别的误报', '');
     L.push('下面这些是官方脚本的已知误报，已降为警告，不算不通过。WishBoard 只识别这一种：记录体为空的删除记录；其他任何报错照常算错误。', '');

@@ -264,11 +264,12 @@ test('回归：L1 模板、B2 的最终 design.json 0 个死头，WL-RTE-018 通
   }
 });
 
-test('回归：B1（L2 回放）最终 design.json 0 个死头，剪掉的清单写进 meta.wishboard.routing.trimmed 和布线报告；非地过孔 0、drc 0', async () => {
+test('回归：B1（L2 回放）最终 design.json 0 个死头，剪掉的清单写进 meta.wishboard.routing.trimmed 和布线报告；VSYS 一对换层孔、drc 0', async () => {
   const b = await benchB1();
   assert.deepEqual(dead(b), []);
   assert.equal(b.drc_errors, 0);
-  assert.equal(b.vias.nonGndTotal, 0);
+  assert.equal(b.vias.nonGndTotal, 2);
+  assert.deepEqual(b.design.pcb.vias.filter((v) => v.net !== 'GND').map((v) => v.net), ['VSYS', 'VSYS']);
   assert.equal(b.lint.status['WL-RTE-018'], 'pass');
   const rec = b.design.meta.wishboard.routing.trimmed;
   const first = rec.filter((e) => e.pass === 1).map((e) => `${e.net}@${e.at.join(',')}`).sort();

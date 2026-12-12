@@ -1,0 +1,59 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js run --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1/project' --file '<repo>/src/client/scripts/teardrops.js' --pcb --args '{"fills":[{"net":"PROT_BAT_N","layer":1,"at":[1480,945],"points":[[1470,985],[1490,985],[1494.14,959.14],[1465.86,930.86]],"branchWidth":20,"trunkWidth":20,"length":40,"base":40},{"net":"PROT_VCC","layer":1,"at":[1740,915],"points":[[1724,911],[1724,919],[1740,923],[1740,907]],"branchWidth":8,"trunkWidth":8,"length":16,"base":16},{"net":"VBAT","layer":1,"at":[1795,530],"points":[[1755,520],[1755,540],[1795,550],[1795,510]],"branchWidth":20,"trunkWidth":20,"length":40,"base":40},{"net":"VBUS","layer":1,"at":[520,890],"points":[[545,900],[545,880],[520,870],[520,910]],"branchWidth":20,"trunkWidth":20,"length":25,"base":40},{"net":"VSYS","layer":1,"at":[700,435],"points":[[740,445],[740,425],[700,415],[700,455]],"branchWidth":20,"trunkWidth":20,"length":40,"base":40}],"replace":true,"save":true}' --timeout 600000
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:43:14
+{
+  "ok": true,
+  "value": {
+    "created": [
+      {
+        "id": "05bf31aa9a902914",
+        "net": "PROT_BAT_N",
+        "layer": 1,
+        "at": [
+          1480,
+          945
+        ]
+      },
+      {
+        "id": "dfd86e1b079bde87",
+        "net": "PROT_VCC",
+        "layer": 1,
+        "at": [
+          1740,
+          915
+        ]
+      },
+      {
+        "id": "d0abf7a5aed972ec",
+        "net": "VBAT",
+        "layer": 1,
+        "at": [
+          1795,
+          530
+        ]
+      },
+      {
+        "id": "da875109c54042e8",
+        "net": "VBUS",
+        "layer": 1,
+        "at": [
+          520,
+          890
+        ]
+      },
+      {
+        "id": "22f96f39f632adf2",
+        "net": "VSYS",
+        "layer": 1,
+        "at": [
+          700,
+          435
+        ]
+      }
+    ],
+    "errors": [],
+    "deleted": 0,
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-12 00:44:08  elapsed: 53.6 s

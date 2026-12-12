@@ -1,0 +1,13 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2'
+# cwd: <repo>
+# start: 2026-12-12 00:49:00
+第 5 步 floorplan 的检查结果
+· I1 [FP-A01] 位置：floorplan.blocks.prot / sw
+     问题：试布显示 VBAT 有 1 个小台阶（WL-RTE-016）；prot 与 sw 的 VBAT 锚点在 x 方向只差 10 mil（另一方向相距 245 mil），平面布局挪一下就能对齐
+     修改：选一个：A. sw 的 x 由 1325 改为 1335（试布：小台阶 1→0，总弯 52→50，线长 3166.1→3182，过孔不变）；B. prot 的 x 由 1360 改为 1350（试布：小台阶 1→0，总弯 52→50，线长 3166.1→3162，过孔不变）；C. 不改（接受这个小台阶）。选 A、B 要改 floorplan.json 并重新运行 check
+说明：板子 55 × 40 mm（2165.4 × 1574.8 mil），6 个块，安装孔：M2.5 接地 × 4
+说明：FP-A01：1 处同网络锚点差一点没对齐，试布验证有好处（试布 3 次；只是提示，不阻断；阈值 stepMax = 30 mil）
+结论：通过（0 个提醒）
+可选的小改动（FP-A01，选一个，不改也行）：上面 FP-A01 的“修改”里的每个挪法都已经试布验证过（括号里是试布的实际数字）。选 A/B 就改 floorplan.json 再运行 check；选“不改”就照下面的下一步继续
+下一步：第 6 步 expand。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L2
+# exit: 0  end: 2026-12-12 00:49:12  elapsed: 11.9 s

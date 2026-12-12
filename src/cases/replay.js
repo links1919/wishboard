@@ -88,10 +88,13 @@ export async function replayCase(id, o = {}) {
       const state = loadState(work);
       if (!state.current) { stopped = { step: null, reason: 'all-done', text: '全部步骤完成' }; break; }
       const step = getStep(state.current);
+      // 需要客户端的步骤（第 8、10 步）：回放是离线的，一律停在这里（加 o.client 才真的调用客户端，见任务 04 的运行记录）
+      if (step.needsClient && !o.client) {
+        stopped = { step: step.id, n: step.n, reason: 'needs-client', text: `需要客户端` };
+        break;
+      }
       if (!isImplemented(step.id)) {
-        stopped = step.needsClient
-          ? { step: step.id, n: step.n, reason: 'needs-client', text: `待客户端（${step.plannedIn || '未排期'}）` }
-          : { step: step.id, n: step.n, reason: 'not-implemented', text: `尚未实现（${step.plannedIn || '未排期'}）` };
+        stopped = { step: step.id, n: step.n, reason: 'not-implemented', text: `尚未实现（${step.plannedIn || '未排期'}）` };
         break;
       }
       const impl = await loadImpl(step.id);
@@ -210,10 +213,12 @@ export function summarizeVerify(rep, design = null) {
   const g = (id) => rep.gates.find((x) => x.id === id);
   const layout = g('layout');
   const spec = g('spec');
+  // 离线回放停在第 8 步，客户端检查关卡必然“跳过”（还没有客户端结果）：摘要里不列它，只在真的有结果时列出
+  const gates = rep.gates.filter((x) => x.id !== 'client' || x.verdict !== 'skip');
   return {
     verdict: rep.verdict,
-    gates: Object.fromEntries(rep.gates.map((x) => [x.id, x.verdict])),
-    summaries: Object.fromEntries(rep.gates.map((x) => [x.id, x.summary])),
+    gates: Object.fromEntries(gates.map((x) => [x.id, x.verdict])),
+    summaries: Object.fromEntries(gates.map((x) => [x.id, x.summary])),
     pipelineItems: g('pipeline').items.filter((i) => i.level === 'error').map((i) => i.text),
     layout: { passRate: layout.passRate, must: layout.must, should: layout.should },
     metrics: (spec.metrics || []).map((m) => ({ key: m.key, value: m.value, status: m.status, text: m.text })),

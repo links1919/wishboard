@@ -142,6 +142,7 @@
     "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 1，平移 (-30, -410)；C1 归属调整见 tools/blocks-from-baseline.js 的 EDITS"
   },
   "pcb": {
+    "throughHole": ["J1.1", "J1.2", "J1.3", "J1.4"],
     "place": { "J1": [190, 240, 270], "R1": [395, 280, 0], "R2": [395, 200, 0] },
     "tracks": [
       {
@@ -198,8 +199,9 @@
       "role": "user-facing",
       "ref": "J1",
       "facing": "-X",
-      "confirmed": false,
-      "note": "插口方向按封装外框伸出焊盘的一侧（封装 −Y）判断，未在客户端 3D 视图核对，待任务 04 确认"
+      "confirmed": true,
+      "evidence": { "checked": ["封装层坐标", "截图", "作者在客户端 3D 视图确认（2026-12-12）", "插口朝板外，伸出长度合理"], "pending": [] },
+      "note": "任务 04 在客户端 4.1.126 核对：封装 USB-SMD_TYPE-C-6PIN 的外形层 y −184.7～+83.0 mil，信号焊盘在 +82（后端），插口在封装 −Y；旋转 270° 后朝 −X。证据见 README"
     },
     "silk": [
       { "text": "USB-C 5V", "near": "J1", "kind": "interface" },
@@ -281,10 +283,10 @@
           { "num": "B9", "net": "VBUS", "at": [-59.835, 82.318], "width": 31.496, "height": 55.118, "layer": 1 },
           { "num": "A12", "net": "GND", "at": [108.275, 82.248], "width": 31.496, "height": 55.118, "layer": 1 },
           { "num": "B12", "net": "GND", "at": [-108.265, 82.248], "width": 31.496, "height": 55.118, "layer": 1 },
-          { "num": "3", "net": "GND", "at": [170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 1 },
-          { "num": "4", "net": "GND", "at": [-170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 1 },
-          { "num": "2", "net": "GND", "at": [170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 1 },
-          { "num": "1", "net": "GND", "at": [-170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 1 }
+          { "num": "3", "net": "GND", "at": [170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 12, "hole": { "type": "SLOT", "width": 19.686, "length": 47.244 } },
+          { "num": "4", "net": "GND", "at": [-170.075, -82.322], "width": 39.37, "height": 66.929, "layer": 12, "hole": { "type": "SLOT", "width": 19.686, "length": 47.244 } },
+          { "num": "2", "net": "GND", "at": [170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 12, "hole": { "type": "SLOT", "width": 19.686, "length": 47.244 } },
+          { "num": "1", "net": "GND", "at": [-170.075, 67.288], "width": 39.37, "height": 66.929, "layer": 12, "hole": { "type": "SLOT", "width": 19.686, "length": 47.244 } }
         ]
       },
       {
@@ -335,7 +337,7 @@
     {
       "title": "立创商城 C7507406（TYPE-C 6PIN）",
       "url": "https://www.szlcsc.com/",
-      "note": "封装与引脚取自官方库（基线 lib/resolved-3.json、geometry-v2.json）；机械图待任务 04 在客户端核对"
+      "note": "封装与引脚取自官方库（基线 lib/resolved-3.json、geometry-v2.json）；任务 04 在客户端核对了插口朝向（外形层），外壳固定脚 1～4 的钻孔由构建后回读写回；插口伸出板边的尺寸未核对（没有手册）"
     },
     {
       "title": "USB Type-C Cable and Connector Specification",

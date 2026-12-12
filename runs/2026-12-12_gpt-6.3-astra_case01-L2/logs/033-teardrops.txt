@@ -1,0 +1,50 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js run --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2/project' --file '<repo>/src/client/scripts/teardrops.js' --pcb --args '{"fills":[{"net":"PROT_BAT_N","layer":1,"at":[1500,1060],"points":[[1490,1100],[1510,1100],[1514.14,1074.14],[1485.86,1045.86]],"branchWidth":20,"trunkWidth":20,"length":40,"base":40},{"net":"PROT_VCC","layer":1,"at":[1760,1030],"points":[[1744,1026],[1744,1034],[1760,1038],[1760,1022]],"branchWidth":8,"trunkWidth":8,"length":16,"base":16},{"net":"VBAT","layer":1,"at":[1805,500],"points":[[1765,490],[1765,510],[1805,520],[1805,480]],"branchWidth":20,"trunkWidth":20,"length":40,"base":40},{"net":"VBUS","layer":1,"at":[520,580],"points":[[545,590],[545,570],[520,560],[520,600]],"branchWidth":20,"trunkWidth":20,"length":25,"base":40}],"replace":true,"save":true}' --timeout 600000
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:52:32
+{
+  "ok": true,
+  "value": {
+    "created": [
+      {
+        "id": "25031bc261786c71",
+        "net": "PROT_BAT_N",
+        "layer": 1,
+        "at": [
+          1500,
+          1060
+        ]
+      },
+      {
+        "id": "b0df53e5fa8af9d5",
+        "net": "PROT_VCC",
+        "layer": 1,
+        "at": [
+          1760,
+          1030
+        ]
+      },
+      {
+        "id": "899571694739198d",
+        "net": "VBAT",
+        "layer": 1,
+        "at": [
+          1805,
+          500
+        ]
+      },
+      {
+        "id": "4ef9e90adf9922ac",
+        "net": "VBUS",
+        "layer": 1,
+        "at": [
+          520,
+          580
+        ]
+      }
+    ],
+    "errors": [],
+    "deleted": 0,
+    "saved": true
+  }
+}
+# exit: 0  end: 2026-12-12 00:52:59  elapsed: 27.3 s

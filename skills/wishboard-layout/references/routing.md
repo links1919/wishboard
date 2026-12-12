@@ -245,7 +245,7 @@ lint 的统计口径：
 ### 6.4 焊盘到焊盘，少用 T 形接头；T 形接头要有泪滴（WL-RTE-017，P7，should，作者经验 E13）
 
 - **原则**：多端网络尽量像串珠一样从焊盘逐个连到焊盘，不在走线中段随意分叉；实在避免不了的走线中段 T 形接头，必须加泪滴加固铜皮连接。
-- **泪滴的落地方式**：design.json 与官方构建格式只有折线和过孔、没有泪滴图元，**泪滴由任务 04 在客户端生成**。本阶段在 `meta.layout.teardrops` 中写明每个 T 形接头的位置 `at`、网络 `net`、层 `layer`、主干线宽 `trunkWidth`、支线线宽 `branchWidth` 和说明 `note`（格式见 `schemas/teardrops.schema.json`、`wish schema teardrops` 与 [eprj3-mapping.md](eprj3-mapping.md) 第 4 节）。
+- **泪滴的落地方式**：design.json 与官方构建格式只有折线和过孔、没有泪滴图元；客户端 4.1.126 也没有泪滴 API，WishBoard 的第 8 步 build 按声明在客户端画成同网络的小块铜皮（WishBoard `docs/client.md` 第 6 节）。本阶段在 `meta.layout.teardrops` 中写明每个 T 形接头的位置 `at`、网络 `net`、层 `layer`、主干线宽 `trunkWidth`、支线线宽 `branchWidth` 和说明 `note`（格式见 `schemas/teardrops.schema.json`、`wish schema teardrops` 与 [eprj3-mapping.md](eprj3-mapping.md) 第 4 节）。
 - **自动检查**：找出所有 T 形接头——某段走线的端点落在同网络、同层另一段走线的**中段**（不在同网络焊盘内、也不在过孔处）。与 `meta.layout.teardrops` 在匹配容差 `teardropTol`（默认 **2 mil**，WishBoard 默认值，待校准，可在 `meta.layout.routeBeauty.teardropTol` 覆盖）内比对：
   - 存在未声明泪滴的 T 形接头：判为不通过，并列出每个接头的位置与网络；
   - 没有 T 形接头，或所有 T 形接头均已声明泪滴：判为通过，并在报告证据中列出已声明泪滴的数量。

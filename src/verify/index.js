@@ -1,5 +1,6 @@
 // wish verify：把各项检查汇总成一个结论。通过时工作目录进入“已校验”（verified）；done 要等第 10 步 export。
-// 关卡：流水线（前面的步骤都通过了吗）、规格达标（从实际器件值反算指标）、布局质量（wish lint-pcb）、官方检查（临时副本上运行）。
+// 关卡：流水线（前面的步骤都通过了吗）、规格达标（从实际器件值反算指标）、布局质量（wish lint-pcb）、官方检查（临时副本上运行），
+// 有 --work 时还有客户端检查（第 8 步的客户端 PCB DRC、原理图 DRC、铺铜结果；没有结果时跳过）。
 // 每个关卡的结论是 pass / fail / skip；有一个 fail 总结论就是 fail，没有 fail 且至少一个 pass 才是 pass。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,8 @@ import { findSkill, runOfficial, projectDirOf } from './official.js';
 import { mustUnknownHint } from './layout-hints.js';
 import { version } from '../cli/common.js';
 
-export const GATE_CN = { pipeline: '流水线', spec: '规格达标', layout: '布局质量', official: '官方检查' };
+export const GATE_CN = { pipeline: '流水线', spec: '规格达标', layout: '布局质量', official: '官方检查', client: '客户端检查' };
+export const CLIENT_WAIT_TEXT = '需要嘉立创EDA专业版 ≥ 4.1.126';
 export const VERDICT_CN = { pass: '通过', fail: '不通过', skip: '跳过' };
 const TOP_N = 5;
 
@@ -45,11 +47,11 @@ function pipelineGate(work) {
   const state = loadState(work);
   const before = STEPS.filter((s) => s.id !== 'verify' && s.id !== 'export' && applicable(s, state.level));
   const pending = before.filter((s) => !['passed', 'skipped'].includes(state.steps[s.id].status));
-  // 需要客户端的步骤（第 8 步 build）离线做不了，原因写成“待客户端”。L2 的第 7 步由离线布线器 wish route 完成，不再等客户端
-  const clientWait = (s) => (s.needsClient && !isImplemented(s.id) ? `第 ${s.n} 步 ${s.id} 待客户端（${s.plannedIn || '未排期'}）` : null);
+  // 需要客户端的步骤（第 8 步 build）还没做时，原因写成“需要客户端”：离线工具做不了，有客户端时由 wish check 执行（任务 04）
+  const clientWait = (s) => (s.needsClient && state.steps[s.id].status === 'pending' ? `第 ${s.n} 步 ${s.id} 需要客户端` : null);
   const items = pending.map((s) => ({
     level: 'error', text: clientWait(s) || `第 ${s.n} 步 ${s.id} 还没有通过（${state.steps[s.id].status}）`,
-    fix: clientWait(s) ? '离线工具做不了这一步，等任务 04 接入客户端' : isImplemented(s.id) ? '运行 wish next 看当前步骤' : `这一步尚未实现（${s.plannedIn || '未排期'}）`
+    fix: clientWait(s) ? '有客户端时运行 wish check 执行这一步；没有客户端就停在这里（离线部分已完成）' : isImplemented(s.id) ? '运行 wish next 看当前步骤' : `这一步尚未实现（${s.plannedIn || '未排期'}）`
   }));
   return {
     id: 'pipeline', verdict: pending.length ? 'fail' : 'pass', level: state.level,
@@ -154,9 +156,75 @@ function officialGate(projectFile, designFile, { requireOfficial, skillOptions }
   };
 }
 
-/** 最需要先修的几项：先看流水线，再看官方错误、指标不达标、布局 must，最后布局 should。 */
+/**
+ * 客户端检查关卡（任务 04）：汇总第 8 步在客户端里得到的 PCB DRC、原理图 DRC 和铺铜结果
+ * （<work>/reports/pcb-drc.json、sch-drc.json、pour.json，由 src/client/stage.js 写出）。
+ *   - 只在有 --work 时出现（结果都在工作目录里）；
+ *   - 三项结果都没有（没有客户端，或第 8 步还没做）→ 跳过；某一项没有 → 这一项记“跳过”，不算不通过；
+ *   - 第 8 步在 state.json 里是 pending（design.json 改过后被作废）→ 旧结果已过期，整关跳过，等第 8 步重做。
+ * 不通过的条件与第 8 步一致：PCB DRC 有违规、原理图 DRC 有 fatal/error、铺铜网络没有全部连通。
+ */
+function clientGate(work) {
+  const reports = path.join(work, 'reports');
+  const read = (name) => { const r = readJsonFile(path.join(reports, name)); return r.ok ? r.data : null; };
+  const [pcb, sch, pour] = [read('pcb-drc.json'), read('sch-drc.json'), read('pour.json')];
+  const skip = (summary) => ({ id: 'client', verdict: 'skip', summary, items: [], parts: {} });
+  if (!pcb && !sch && !pour) return skip(`没有第 8 步的客户端结果（reports/pcb-drc.json、sch-drc.json、pour.json）；${CLIENT_WAIT_TEXT}，没有客户端时跳过`);
+  const state = fs.existsSync(path.join(work, STATE_FILE)) ? loadState(work) : null;
+  if (state && state.steps.build && state.steps.build.status === 'pending') {
+    return skip('reports/ 里的客户端结果来自上一次构建，design.json 之后改过（第 8 步待重做），旧结果不算');
+  }
+  const items = [];
+  const parts = {};
+  const at = (v) => (v.at ? `(${v.at.join(', ')})` : '位置未知');
+  if (pcb) {
+    parts.pcbDrc = { verdict: pcb.count === 0 && pcb.ok !== false ? 'pass' : 'fail', count: pcb.count, ruleSet: pcb.ruleSet || null, log: pcb.log ?? null };
+    for (const v of (pcb.violations || []).slice(0, 10)) {
+      items.push({ level: 'error', code: 'PCB-DRC', text: `客户端 PCB DRC：${v.rule}，${at(v)}，第 ${(v.layers || []).join('/') || '?'} 层${v.refs && v.refs.length ? `，${v.refs.join('、')}` : ''}${v.net ? `（网络 ${v.net}）` : ''}`, fix: '改布局或走线后从对应步骤重来，第 8 步会重新构建、铺铜、DRC；详情见 reports/pcb-drc.json' });
+    }
+    if (pcb.count > 10) items.push({ level: 'error', code: 'PCB-DRC', text: `客户端 PCB DRC 另有 ${pcb.count - 10} 条违规`, fix: '见 reports/pcb-drc.json' });
+    if (pcb.ok === false && !pcb.count) items.push({ level: 'error', code: 'PCB-DRC', text: '客户端 PCB DRC 没有完成', fix: '重新运行第 8 步' });
+  } else parts.pcbDrc = { verdict: 'skip' };
+  if (sch) {
+    const c = sch.counts || {};
+    parts.schDrc = { verdict: sch.ok ? 'pass' : 'fail', counts: c, log: sch.log ?? null };
+    for (const v of (sch.violations || []).filter((x) => x.level === 'fatal' || x.level === 'error').slice(0, 10)) {
+      items.push({ level: 'error', code: 'SCH-DRC', text: `客户端原理图 DRC（${v.level}）：${v.rule}${v.refs && v.refs.length ? `，${v.refs.join('、')}` : ''}${v.text ? `：${v.text}` : ''}`, fix: '原理图来自功能块模板（blocks/<块>/block.json 的 sch），报告给开发者' });
+    }
+    for (const v of (sch.violations || []).filter((x) => x.level === 'warning').slice(0, 5)) {
+      items.push({ level: 'warning', code: 'SCH-DRC', text: `客户端原理图 DRC（警告）：${v.rule}${v.refs && v.refs.length ? `，${v.refs.join('、')}` : ''}`, fix: null });
+    }
+  } else parts.schDrc = { verdict: 'skip' };
+  if (pour) {
+    const bad = Object.entries(pour.connected || {}).filter(([, c]) => c !== true).map(([n]) => n);
+    const empty = (pour.layers || []).filter((l) => l.regions === 0);
+    parts.pour = { verdict: bad.length || empty.length ? 'fail' : 'pass', connected: pour.connected, layers: pour.layers, log: pour.log ?? null };
+    for (const n of bad) items.push({ level: 'error', code: 'POUR', text: `铺铜后 ${n} 没有全部连通（剩 ${(pour.ratlines && pour.ratlines.byNet && pour.ratlines.byNet[n]) || '?'} 条飞线）`, fix: `给没连上的 ${n} 焊盘加扇出或缝合过孔（第 7 步），重新运行第 8 步` });
+    for (const l of empty) items.push({ level: 'error', code: 'POUR', text: `${l.net} 第 ${l.layer} 层铺不出铜`, fix: '检查 meta.layout.pours' });
+    for (const l of pour.layers || []) {
+      if (l.islands) items.push({ level: 'info', code: 'POUR', text: `${l.net} 第 ${l.layer} 层：${l.regions} 块铜，删除了 ${l.islands} 个孤岛`, fix: null });
+    }
+  } else parts.pour = { verdict: 'skip' };
+  const CN = { pcbDrc: 'PCB DRC', schDrc: '原理图 DRC', pour: '铺铜' };
+  const desc = (k, p) => {
+    if (p.verdict === 'skip') return `${CN[k]}没有结果（跳过）`;
+    if (k === 'pcbDrc') return `${CN[k]} ${p.count} 条违规`;
+    if (k === 'schDrc') return `${CN[k]} ${p.counts.fatal || 0} 致命 / ${p.counts.error || 0} 错误 / ${p.counts.warning || 0} 警告`;
+    const nets = Object.entries(p.connected || {}).map(([n, c]) => `${n}${c === true ? '全部连通' : '没有连通'}`);
+    const isl = (p.layers || []).reduce((s, l) => s + (l.islands || 0), 0);
+    return `${CN[k]}${nets.join('、') || '—'}（删除孤岛 ${isl} 个）`;
+  };
+  const verdicts = Object.values(parts).map((p) => p.verdict);
+  return {
+    id: 'client', verdict: verdicts.includes('fail') ? 'fail' : verdicts.includes('pass') ? 'pass' : 'skip',
+    summary: Object.entries(parts).map(([k, p]) => desc(k, p)).join('；'),
+    parts, items
+  };
+}
+
+/** 最需要先修的几项：先看流水线，再看官方和客户端的错误、指标不达标、布局 must，最后是警告。 */
 export function topFixes(gates, n = TOP_N) {
-  const order = [['pipeline', 'error'], ['official', 'error'], ['spec', 'error'], ['layout', 'error'], ['layout', 'warning'], ['official', 'warning']];
+  const order = [['pipeline', 'error'], ['official', 'error'], ['client', 'error'], ['spec', 'error'], ['layout', 'error'], ['layout', 'warning'], ['official', 'warning'], ['client', 'warning']];
   const out = [];
   for (const [gid, level] of order) {
     const g = gates.find((x) => x.id === gid);
@@ -179,6 +247,7 @@ export function runVerify(o) {
     layoutGate(design, inputs.geometry),
     officialGate(inputs.project, inputs.design, { requireOfficial: !!o.requireOfficial, skillOptions: o.skillOptions })
   ];
+  if (inputs.work) gates.push(clientGate(inputs.work));
   const verdict = gates.some((g) => g.verdict === 'fail') ? 'fail' : gates.some((g) => g.verdict === 'pass') ? 'pass' : 'skip';
   const official = gates.find((g) => g.id === 'official');
   return {

@@ -1,0 +1,243 @@
+$ node bin/wish.js status --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2' --json
+# cwd: <repo>
+# start: 2026-12-12 00:57:23
+{
+  "work": "runs/2026-12-12_gpt-6.3-astra_case01-L2",
+  "level": "L2",
+  "current": null,
+  "verified": {
+    "at": "2026-12-12T08:56:47.988Z",
+    "hashes": {
+      "spec.json": "fa5f2bc87bee9297",
+      "design.json": "9e44929bb20e050f",
+      "geometry.json": "c5f18b6f98a751f1",
+      "project/": "ccf438ac5a38d834"
+    }
+  },
+  "verify_stale": null,
+  "done": true,
+  "steps": [
+    {
+      "n": 1,
+      "id": "spec",
+      "title": "写规格",
+      "actor": "model",
+      "actorText": "模型",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:58.232Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 1,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:58.232Z"
+    },
+    {
+      "n": 2,
+      "id": "confirm",
+      "title": "一次性向用户确认问题",
+      "actor": "model",
+      "actorText": "模型",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:58.884Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:58.884Z"
+    },
+    {
+      "n": 3,
+      "id": "architecture",
+      "title": "选功能块（架构）",
+      "actor": "model",
+      "actorText": "模型",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:48:59.487Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:48:59.487Z"
+    },
+    {
+      "n": 4,
+      "id": "compose",
+      "title": "由功能块生成 design.json（无布局）、geometry.json 和 bom.json",
+      "actor": "tool",
+      "actorText": "工具",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:00.130Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:00.130Z"
+    },
+    {
+      "n": 5,
+      "id": "floorplan",
+      "title": "摆放功能块（平面布局）",
+      "actor": "model",
+      "actorText": "模型",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:12.441Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:12.441Z"
+    },
+    {
+      "n": 6,
+      "id": "expand",
+      "title": "展开布局，写回 design.json",
+      "actor": "tool",
+      "actorText": "工具",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:13.066Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:13.066Z"
+    },
+    {
+      "n": 7,
+      "id": "route",
+      "title": "布线",
+      "actor": "tool",
+      "actorText": "工具（wish route）",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:49:17.938Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:49:17.938Z"
+    },
+    {
+      "n": 8,
+      "id": "build",
+      "title": "用官方 build.js 生成 .eprj3 工程（需要客户端）",
+      "actor": "tool",
+      "actorText": "工具",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": true,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:56:46.533Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 2,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:56:46.533Z"
+    },
+    {
+      "n": 9,
+      "id": "verify",
+      "title": "校验汇总（唯一能宣布完成的一步）",
+      "actor": "tool",
+      "actorText": "工具",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": false,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:56:47.988Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:56:47.988Z"
+    },
+    {
+      "n": 10,
+      "id": "export",
+      "title": "导出 Gerber、BOM 等生产文件（需要客户端）",
+      "actor": "tool",
+      "actorText": "工具",
+      "applicable": true,
+      "implemented": true,
+      "plannedIn": null,
+      "needsClient": true,
+      "status": "passed",
+      "attempts": 1,
+      "failures": 0,
+      "last": {
+        "at": "2026-12-12T08:57:23.853Z",
+        "ok": true,
+        "errors": 0,
+        "warnings": 0,
+        "codes": []
+      },
+      "passed_at": "2026-12-12T08:57:23.853Z"
+    }
+  ],
+  "notes": []
+}
+# exit: 0  end: 2026-12-12 00:57:24  elapsed: 0.2 s

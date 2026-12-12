@@ -22,8 +22,8 @@ node bin/wish.js case run 01 --replay --level L2
 
 **L1**（预期退出码 0）：
 
-- 第 1～7 步通过（L1 跳过第 5 步 floorplan），停在第 8 步 build：待客户端（任务 04）。
-- 接着运行 verify 的离线部分，总结论是**不通过**。唯一原因是“第 8 步 build 待客户端（任务 04）”，`state.verified` 为 false。
+- 第 1～7 步通过（L1 跳过第 5 步 floorplan），停在第 8 步 build：回放是离线的，不调用客户端。
+- 接着运行 verify 的离线部分，总结论是**不通过**。唯一原因是“第 8 步 build 需要客户端”，`state.verified` 为 false。
 - 其余三关：
   - 规格达标**通过**：周期 4.8995 s、充电电流 0.3077 A、LED 电流 0.0107 A；
   - 布局质量**通过**：33/35（94.3 %，不含 WL-RTE-014 为 32/34），must 级没有不通过、没有无法判断；
@@ -34,7 +34,7 @@ node bin/wish.js case run 01 --replay --level L2
 - 第 5 步放入 `golden/floorplan.json`，通过 floorplan 检查；第 6 步展开。
 - 第 7 步 route：离线布线器 `wish route` 布通 4 个块间网络（TMR_OUT、VBAT、VBUS、VSYS），GND 缝合过孔在布线之后补；
   工具走线写进 `routes.json`（带 `"auto": true`），完整报告在 `reports/route.json`。
-- 和 L1 一样停在第 8 步 build：待客户端（任务 04）。verify 的总结论同样只因为第 8 步而不通过。
+- 和 L1 一样停在第 8 步 build（离线回放不调用客户端）。verify 的总结论同样只因为第 8 步而不通过。
 - 布局质量**通过**：33/35（94.3 %，不含 WL-RTE-014 为 32/34），must 级没有不通过、没有无法判断；没有“待布线”的网络。
 - 第 5 步的 `golden/floorplan.json` 与 L1 板模板的布局**明显不同**：板子 55 × 40 mm（模板 54 × 37 mm）；usb、chg 下移到下半部，
   osc、led 从下排挪到上排并左右对调，prot、sw 仍在右侧贴上、下边。所以 L1 和 L2 两次回放是两块不同的板：L1 用模板的布局和人工走线，
@@ -45,7 +45,9 @@ node bin/wish.js case run 01 --replay --level L2
 
 - 第 1 步的提醒 SPEC-C05 是“没有成本目标”，工具自动加入问题 Q-COST。
 - 第 2 步没有人可以回答，按 `--assume-defaults` 用默认值，并在 `assumptions` 里记下 A-Q1…A-Q4、A-Q-COST。
-- `expected.json` 按关卡逐项比较，**不比较总结论**：总结论要等任务 04 才能通过，流水线关卡没有为此放宽。
+- `expected.json` 按关卡逐项比较，**不比较总结论**：离线回放的总结论总是因为第 8 步而不通过，流水线关卡没有为此放宽。
+- 用真实客户端从 `wish init` 跑到“完成”（第 8 步构建、第 10 步导出）的两份运行记录：
+  [`runs/2026-12-12_gpt-6.3-astra_case01-L1/`](../../runs/2026-12-12_gpt-6.3-astra_case01-L1/RUN.md)、[`runs/2026-12-12_gpt-6.3-astra_case01-L2/`](../../runs/2026-12-12_gpt-6.3-astra_case01-L2/RUN.md)。
 
 加 `--keep` 可以保留临时工作目录，再用 `wish status --work <目录>` 查看状态。
 

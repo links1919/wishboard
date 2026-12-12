@@ -38,10 +38,10 @@ test('must 级规则：没有不通过，也没有无法判断', () => {
   assert.deepEqual(bad.map((x) => `${x.id} ${x.status}`), []);
 });
 
-test('lint 通过率 ≥ 80 %（基线 13/39）；62 条规则下为 40/42（95.2 %，WL-RTE-014～018 全通过、整板 0 非地过孔）', () => {
+test('lint 通过率 ≥ 80 %（基线 13/39）；63 条规则下为 41/43（95.3 %，WL-RTE-014～018 全通过、整板 0 非地过孔）', () => {
   const pr = summary.passRate;
   assert.ok(pr.ratio >= 0.8, `${pr.pass}/${pr.of}`);
-  assert.deepEqual([pr.pass, pr.of], [40, 42]);
+  assert.deepEqual([pr.pass, pr.of], [41, 43]);
   assert.deepEqual(r.lint.results.filter((x) => x.status === 'fail').map((x) => x.id).sort(), ['WL-PART-002', 'WL-PWR-003']);
   for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-RTE-014', 'WL-RTE-015', 'WL-RTE-016', 'WL-RTE-017', 'WL-RTE-018']) {
     assert.equal(r.lint.results.find((x) => x.id === id).status, 'pass', id);

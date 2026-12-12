@@ -1,0 +1,19 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1'
+# cwd: <repo>
+# start: 2026-12-12 00:39:34
+第 8 步 build 的检查结果
+! W1 [BLD-T01] 位置：meta.layout.teardrops
+     问题：PROT_BAT_N 第 1 层：(1475, 900) 方向 (-1, 0) 的分支：周围空间不够，按铜间距复核后没有画泪滴
+     修改：不影响通过；想要这个泪滴，就让分支走线离别的网络远一点（改布局后重新布线）
+说明：离线预检通过（build.js --plan，日志 #026）：Plan: lipo-555-breathing — 35 symbols, 147 wire segments, 146 copper segments. Client import and gates not run.
+说明：几何缓存可靠：35 个器件、103 个焊盘逐个比较，差异都不超过 0.1 mil
+说明：构建时本地 DRC 的 D004（GND 未连通）是铺铜之前的预期结果，铺铜后由客户端飞线确认
+说明：构建成功（日志 #028）：35 个封装、146 段走线、67 个过孔
+说明：泪滴：声明 6 处，画了 5 块铜皮（日志 #029）；1 处没画（原因见提醒）
+说明：铺铜（日志 #030）：GND 第 1 层 6 块（删除孤岛 10 块）；GND 第 2 层 1 块（删除孤岛 0 块）；GND 全部连通
+说明：客户端 PCB DRC 0 违规（规则集 JLCPCB Capability(Two Layers Board)）（日志 #031）
+说明：客户端原理图 DRC：致命 0、错误 0、警告 1（ATTRMATCHCODE 1）（日志 #032）
+说明：构建后回读（日志 #036）：工程里有 13 个通孔焊盘，几何缓存都有钻孔数据
+结论：通过（1 个提醒）
+下一步：第 9 步 verify。运行 node bin/wish.js next --work runs/2026-12-12_gpt-6.3-astra_case01-L1
+# exit: 0  end: 2026-12-12 00:48:18  elapsed: 524.3 s

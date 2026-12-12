@@ -56,20 +56,20 @@ test('B1 的 golden 平面布局（真试布）：试布确认 VBAT 有 1 个小
   assert.equal(h.level, 'info', '只是提示，不阻断');
   assert.equal(results.length, 3, '当前布局 1 次 + 两个挪法各 1 次');
   const base = results[0];
-  assert.deepEqual([base.ok, base.bends, base.vias, base.drc, base.length], [true, 56, 0, 0, 3327.9], '当前布局的试布与 wish route 实测（bench:route B1）一致');
+  assert.deepEqual([base.ok, base.bends, base.vias, base.drc, base.length], [true, 52, 2, 0, 3166.1], '当前布局的试布与 wish route 实测（bench:route B1）一致');
   assert.deepEqual(base.steps, { VBAT: 1 });
   assert.match(h.msg, /试布显示 VBAT 有 1 个小台阶/);
   assert.match(h.msg, /sw 与 prot|prot 与 sw/);
   assert.match(h.msg, /VBAT 锚点在 x 方向只差 10 mil/);
-  assert.match(h.fix, /A\. sw 的 x 由 1325 改为 1335（试布：小台阶 1→0，总弯 56→\d+，线长 3327\.9→[\d.]+，过孔不变）/);
-  assert.match(h.fix, /B\. prot 的 x 由 1360 改为 1350（试布：小台阶 1→0，总弯 56→\d+，线长 3327\.9→[\d.]+，过孔不变）/);
+  assert.match(h.fix, /A\. sw 的 x 由 1325 改为 1335（试布：小台阶 1→0，总弯 52→\d+，线长 3166\.1→[\d.]+，过孔不变）/);
+  assert.match(h.fix, /B\. prot 的 x 由 1360 改为 1350（试布：小台阶 1→0，总弯 52→\d+，线长 3166\.1→[\d.]+，过孔不变）/);
   assert.match(h.fix, /C\. 不改/);
   assert.equal(r.issues.filter((i) => i.level === 'error').length, 0, '提示不阻断：没有任何错误');
   assert.ok(r.notes.some((n) => /FP-A01：1 处.*试布 3 次/.test(n)));
   // 选项里写的数字就是副本的试布结果
   const [, a, b] = results;
-  assert.match(h.fix, new RegExp(`线长 3327\\.9→${a.length}`));
-  assert.match(h.fix, new RegExp(`线长 3327\\.9→${b.length}`));
+  assert.match(h.fix, new RegExp(`线长 3166\\.1→${a.length}`));
+  assert.match(h.fix, new RegExp(`线长 3166\\.1→${b.length}`));
 });
 
 test('L1 模板（led y=40）：VSYS 锚点差 25 mil，但试布没有小台阶，不提示（防止误报）；只试布 1 次', () => {
@@ -201,4 +201,16 @@ test('nearMisses：同网络、不同块的锚点，一个方向差 0 < d ≤ st
   assert.deepEqual(nearMisses(r.placed, 5), [], '阈值小于差值：没有');
   // 与 buildContext 的 routeBeauty.stepMax 同一个默认值
   assert.equal(buildContext(makeBoard({ geometry: false })).layout.routeBeauty.stepMax.v, 30);
+});
+
+test('FP：只允许操作端伸出，不能缩回本体或让铜靠近板边', () => {
+  const ordered = composedB1.ordered.map((x) => x.id !== 'sw' ? x : { ...x, inst: { ...x.inst, pcb: clone(x.inst.pcb) } });
+  const pcb = ordered.find((x) => x.id === 'sw').inst.pcb;
+  const errors = () => checkB1(goldenFp, { composed: { ...composedB1, ordered } }).issues.filter((i) => i.level === 'error').map((i) => i.code);
+  assert.deepEqual(errors(), []);
+  pcb.place.SW1[1] += 10;
+  assert.ok(errors().includes('FP-E02'));
+  pcb.place.SW1[1] -= 10;
+  pcb.tracks[0].points[1][1] = 5;
+  assert.ok(errors().includes('FP-E03'));
 });

@@ -1,0 +1,420 @@
+{
+  "schema": "wishboard-verify/1",
+  "time": "2026-12-12T08:56:47.984Z",
+  "tool": {
+    "name": "wishboard",
+    "version": "0.3.0"
+  },
+  "official_skill": {
+    "version": "2.2.11",
+    "from": "~/.claude/skills/easyeda-eprj3",
+    "dir": "<home>/.claude/skills/easyeda-eprj3"
+  },
+  "inputs": {
+    "work": "runs/2026-12-12_gpt-6.3-astra_case01-L2",
+    "spec": "runs/2026-12-12_gpt-6.3-astra_case01-L2/spec.json",
+    "design": "runs/2026-12-12_gpt-6.3-astra_case01-L2/design.json",
+    "geometry": "runs/2026-12-12_gpt-6.3-astra_case01-L2/geometry.json",
+    "project": "runs/2026-12-12_gpt-6.3-astra_case01-L2/project"
+  },
+  "verdict": "pass",
+  "gates": [
+    {
+      "id": "pipeline",
+      "verdict": "pass",
+      "level": "L2",
+      "summary": "第 1～8 步都已通过或跳过（档位 L2）",
+      "items": []
+    },
+    {
+      "id": "spec",
+      "verdict": "pass",
+      "summary": "2 项达标，0 项不达标，0 项无法核对",
+      "items": [],
+      "metrics": [
+        {
+          "key": "charge_current",
+          "label": "充电电流",
+          "where": "functions[0].metrics[0]",
+          "unit": "A",
+          "min": 0.25,
+          "max": 0.4,
+          "status": "pass",
+          "value": 0.3076923076923077,
+          "how": "meta.wishboard.metrics.charge_current：R3 3.9k → tp4056.charge"
+        },
+        {
+          "key": "period",
+          "label": "呼吸周期",
+          "where": "functions[3].metrics[0]",
+          "unit": "s",
+          "min": 3,
+          "max": 6,
+          "status": "pass",
+          "value": 4.899509999999999,
+          "how": "meta.wishboard.metrics.period：R8 47k、R9 330k、C6 10uF → ne555.astable"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "layout",
+      "verdict": "pass",
+      "summary": "质量分（通过率）39/43（90.7 %）；must 级不通过 0 条、无法判断 0 条（都算不通过）；should 级不通过 4 条、无法判断 0 条（不卡关，只计入通过率）",
+      "counts": {
+        "pass": 39,
+        "fail": 4,
+        "unknown": 0,
+        "na": 7,
+        "manual": 13
+      },
+      "passRate": {
+        "pass": 39,
+        "of": 43,
+        "ratio": 0.9069767441860465,
+        "note": "不计“不适用”和“人工检查”"
+      },
+      "must": {
+        "fail": [],
+        "unknown": []
+      },
+      "should": {
+        "fail": [
+          "WL-PART-002",
+          "WL-PWR-003",
+          "WL-RTE-015",
+          "WL-RTE-016"
+        ],
+        "unknown": []
+      },
+      "unrouted": [],
+      "items": [
+        {
+          "level": "warning",
+          "code": "WL-PART-002",
+          "text": "WL-PART-002 按功率流和信号流排布，不折返（should，不通过）：按meta.layout.flow连接各块中心：USB-C 受电输入（5 V，只充电） (226.4, 580.0) → TP4056 单节锂电充电 (994.7, 492.7) → 电池座与锂电保护（DW01A + FS8205A） (1578.3, 1125.8) → 拨动电源开关 (1520.0, 151.3) → CMOS 555 无稳态振荡 (1101.1, 1256.7) → LED 呼吸驱动（RC 积分 + NPN） (623.8, 1220.2)；折线自交：TP4056 单节锂电充电→电池座与锂电保护（DW01A + FS8205A） 与 拨动电源开关→CMOS 555 无稳态振荡 交叉",
+          "fix": "按“输入 → 保护 → 充电或稳压 → 电池和开关 → 负载”的顺序重新排列功能块，或在 meta.layout.flow 中写明实际流向"
+        },
+        {
+          "level": "warning",
+          "code": "WL-PWR-003",
+          "text": "WL-PWR-003 电源主干按电流方向首尾相接（should，不通过）：VBUS J1.A9 → U1.4：走线 1081.0 mil，曼哈顿距离 892.4 mil，比值 1.21 ≤ 1.3；VBAT U1.5 → J2.1：走线 1872.5 mil，曼哈顿距离 1274.7 mil，比值 1.47 > 1.3",
+          "fix": "让主干器件顺着电流方向依次相邻摆放，缩短主干走线"
+        },
+        {
+          "level": "warning",
+          "code": "WL-RTE-015",
+          "text": "WL-RTE-015 避免短跳线式换层（should，不通过）：检查非地换层过孔 2 个，阈值 jumpMax = 300 mil（WishBoard 默认值，待校准）；豁免：GND 扇出/缝合过孔 66 个、导热过孔 0 个、穿越禁布区/安装孔禁布圆 0 处；可疑短跳线 1 处（≤ 300 mil）：VSYS：过孔 (1525.0, 535.0) ↔ (1525.0, 465.0)，层 2 跳线长度 70.0 mil",
+          "fix": "检查能否在同一层绕过去；可用 wish route --explain 对比"
+        },
+        {
+          "level": "warning",
+          "code": "WL-RTE-016",
+          "text": "WL-RTE-016 走线不做多余的弯（should，不通过）：检查 66 条连续走线链（共 52 个逻辑弯；45° 倒角 L 弯计 1 弯、倒角 Z 弯计 2 弯）；阈值：小台阶错开 < 30 mil（WishBoard 默认值，待校准），锯齿 150 mil（WishBoard 默认值，待校准） 内转向 ≥ 3 次（WishBoard 默认值，待校准）；可简化项按 drc-lite 真实几何复核；① 小台阶 1 处：VBAT 层 1 错开 10.0 mil（(1815.0, 905.0)→(1815.0, 705.0)→(1805.0, 695.0)→(1805.0, 500.0)）",
+          "fix": "可简化的走线建议改为：VBAT 层 1 改为 (1790.0, 930.0)→(1805.0, 915.0)→(1805.0, 500.0)（弯数 3→1）；VBUS 层 1 改为 (520.0, 580.0)→(555.0, 545.0)→(830.0, 545.0)（弯数 2→1）；VSYS 层 1 改为 (1190.0, 1070.0)→(1190.0, 1160.0)→(1225.0, 1195.0)→(1285.0, 1195.0)（弯数 2→1）；VSYS 层 1 改为 (1285.0, 1195.0)→(1285.0, 570.0)→(1320.0, 535.0)→(1525.0, 535.0)（弯数 2→1）；去掉 < 30 mil 错开的小台阶：偏差在焊盘铜皮范围内直接直线进入，或用单段 45°+正交替代中段台阶"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "official",
+      "verdict": "pass",
+      "summary": "validate 通过，erc 通过，netcheck 通过，drc 通过，intent 通过",
+      "skill": {
+        "dir": "<home>\\.claude\\skills\\easyeda-eprj3",
+        "from": "~/.claude/skills/easyeda-eprj3",
+        "version": "2.2.11"
+      },
+      "checks": [
+        {
+          "id": "validate",
+          "title": "工程文件格式",
+          "command": "node scripts/validate.js --dir <副本>/project --json",
+          "exit": 0,
+          "status": "pass",
+          "errors": [],
+          "warnings": [],
+          "summary": "0 个错误，0 个警告"
+        },
+        {
+          "id": "erc",
+          "title": "电气规则 ERC",
+          "command": "node scripts/erc.js --dir <副本>/project --design <副本>/design.json --json",
+          "exit": 0,
+          "status": "pass",
+          "errors": [],
+          "warnings": [],
+          "summary": "0 个错误，0 个警告，1 页原理图"
+        },
+        {
+          "id": "netcheck",
+          "title": "原理图与 PCB 网表一致",
+          "command": "node scripts/netcheck.js --dir <副本>/project --design <副本>/design.json --json",
+          "exit": 0,
+          "status": "pass",
+          "errors": [],
+          "warnings": [],
+          "summary": "网表一致（97 个引脚 ↔ 103 个焊盘）"
+        },
+        {
+          "id": "drc",
+          "title": "本地 DRC",
+          "command": "node scripts/drc.js --dir <副本>/project --design <副本>/design.json --json",
+          "exit": 0,
+          "status": "pass",
+          "errors": [],
+          "warnings": [
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad J1.3 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+              "ref": "J1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            },
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad J1.4 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+              "ref": "J1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            },
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad J1.2 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+              "ref": "J1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            },
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad J1.1 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+              "ref": "J1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            },
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad SW1.4 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+              "ref": "SW1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            },
+            {
+              "level": "warning",
+              "code": "D010",
+              "msg": "pad SW1.5 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+              "ref": "SW1",
+              "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+            }
+          ],
+          "summary": "0 个错误，6 个警告，得分 82（147 段走线，68 个过孔，2 块铺铜）",
+          "score": 82
+        },
+        {
+          "id": "intent",
+          "title": "设计意图",
+          "command": "node scripts/intent.js --design <副本>/design.json --json",
+          "exit": 0,
+          "status": "pass",
+          "errors": [],
+          "warnings": [],
+          "summary": "0 个错误，0 个警告，执行了 8 项检查"
+        }
+      ],
+      "items": [
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad J1.3 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        },
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad J1.4 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        },
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad J1.2 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        },
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad J1.1 has a -3.9 mil annular ring (copper 39.37, drill 47.244) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        },
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad SW1.4 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        },
+        {
+          "level": "warning",
+          "code": "drc",
+          "text": "drc D010：pad SW1.5 has a -3.9 mil annular ring (copper 55.118, drill 62.992) — min 4",
+          "fix": "grow the pad in the footprint (generate-footprint.js pads num:x:y:w:h[:drill]) so the ring reaches 4 mil"
+        }
+      ],
+      "knownFalse": []
+    },
+    {
+      "id": "client",
+      "verdict": "pass",
+      "summary": "PCB DRC 0 条违规；原理图 DRC 0 致命 / 0 错误 / 1 警告；铺铜GND全部连通（删除孤岛 10 个）",
+      "parts": {
+        "pcbDrc": {
+          "verdict": "pass",
+          "count": 0,
+          "ruleSet": "JLCPCB Capability(Two Layers Board)",
+          "log": "035"
+        },
+        "schDrc": {
+          "verdict": "pass",
+          "counts": {
+            "fatal": 0,
+            "error": 0,
+            "warning": 1
+          },
+          "log": "036"
+        },
+        "pour": {
+          "verdict": "pass",
+          "connected": {
+            "GND": true
+          },
+          "layers": [
+            {
+              "net": "GND",
+              "layer": 1,
+              "regions": 7,
+              "regionsWithIslands": 17,
+              "islands": 10,
+              "islandsRemaining": 0,
+              "islandAt": [
+                {
+                  "bbox": [
+                    326.8,
+                    618.8,
+                    335.4,
+                    626.1
+                  ],
+                  "area": 29
+                },
+                {
+                  "bbox": [
+                    326.8,
+                    533.9,
+                    335.4,
+                    541.2
+                  ],
+                  "area": 29
+                },
+                {
+                  "bbox": [
+                    864.1,
+                    678.7,
+                    921.9,
+                    725
+                  ],
+                  "area": 1638
+                },
+                {
+                  "bbox": [
+                    898.1,
+                    593.1,
+                    1071.9,
+                    760.9
+                  ],
+                  "area": 7993
+                },
+                {
+                  "bbox": [
+                    984.1,
+                    1397.3,
+                    991.9,
+                    1433.4
+                  ],
+                  "area": 251
+                },
+                {
+                  "bbox": [
+                    984.1,
+                    1302.1,
+                    991.9,
+                    1342.7
+                  ],
+                  "area": 259
+                },
+                {
+                  "bbox": [
+                    1028.1,
+                    1302.1,
+                    1061.9,
+                    1440
+                  ],
+                  "area": 2000
+                },
+                {
+                  "bbox": [
+                    1519.1,
+                    998.1,
+                    1659.4,
+                    1065.9
+                  ],
+                  "area": 4960
+                },
+                {
+                  "bbox": [
+                    1696.6,
+                    941.6,
+                    1740,
+                    1011.9
+                  ],
+                  "area": 1715
+                },
+                {
+                  "bbox": [
+                    1701.9,
+                    1048.1,
+                    1731.1,
+                    1090.9
+                  ],
+                  "area": 1135
+                }
+              ]
+            },
+            {
+              "net": "GND",
+              "layer": 2,
+              "regions": 1,
+              "regionsWithIslands": 1,
+              "islands": 0,
+              "islandsRemaining": 0,
+              "islandAt": []
+            }
+          ],
+          "log": "034"
+        }
+      },
+      "items": [
+        {
+          "level": "warning",
+          "code": "SCH-DRC",
+          "text": "客户端原理图 DRC（警告）：ATTRMATCHCODE，C3、C5、C7",
+          "fix": null
+        },
+        {
+          "level": "info",
+          "code": "POUR",
+          "text": "GND 第 1 层：7 块铜，删除了 10 个孤岛",
+          "fix": null
+        }
+      ]
+    }
+  ],
+  "top": []
+}

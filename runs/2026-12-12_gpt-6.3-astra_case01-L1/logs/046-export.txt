@@ -1,0 +1,34 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js run --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1/project' --file '<repo>/src/client/scripts/export.js' --pcb --args '{"base":"lipo-555-breathing","csv":true}' --timeout 600000
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:48:28
+{
+  "ok": true,
+  "value": {
+    "gerber": {
+      "name": "Gerber_lipo-555-breathing",
+      "size": 71259,
+      "fileRef": "outputs/Gerber_lipo-555-breathing.zip", "sha256": "bf48d97c3967bd593ef12ad0912b03772cf5cb7e558cc9109f8a67e978114b55"
+    },
+    "bom": {
+      "name": "BOM_lipo-555-breathing.xlsx",
+      "size": 8553,
+      "fileRef": "outputs/BOM_lipo-555-breathing.xlsx", "sha256": "da7337d242be1362d5ec67a921db0ddceb92b9ddc425682ad9806bfd8d329b36"
+    },
+    "pnp": {
+      "name": "PickAndPlace_lipo-555-breathing",
+      "size": 10446,
+      "fileRef": "outputs/PickAndPlace_lipo-555-breathing.xlsx", "sha256": "8a34e2357801c6f8286cbd947c89537da51103b4d93646c09783bddf86f4115d"
+    },
+    "bomCsv": {
+      "name": "BOM_lipo-555-breathing.csv",
+      "size": 3692,
+      "fileRef": "outputs/BOM_lipo-555-breathing.csv", "sha256": "b779c1e45ada85a35c1b67a06a221c3cdcd46ad140c34392222775f0cf0d1e3d"
+    },
+    "pnpCsv": {
+      "name": "PickAndPlace_lipo-555-breathing",
+      "size": 14684,
+      "fileRef": "outputs/PickAndPlace_lipo-555-breathing.csv", "sha256": "ecf7634260fedfff0947de01ba023e9cc0099c99fcd9ee29835399e405e22b77"
+    }
+  }
+}
+# exit: 0  end: 2026-12-12 00:48:56  elapsed: 28.6 s

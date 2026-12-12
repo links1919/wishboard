@@ -1,0 +1,102 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js run --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L1/project' --file '<repo>/src/client/scripts/zoom.js' --pcb --args '{"regions":[{"name":"teardrop-1-PROT_BAT_N","x1":1400,"y1":865,"x2":1560,"y2":1025},{"name":"teardrop-2-PROT_VCC","x1":1660,"y1":835,"x2":1820,"y2":995},{"name":"teardrop-3-VBAT","x1":1715,"y1":450,"x2":1875,"y2":610},{"name":"teardrop-4-VBUS","x1":440,"y1":810,"x2":600,"y2":970},{"name":"teardrop-5-VSYS","x1":620,"y1":355,"x2":780,"y2":515},{"name":"J1","x1":-60,"y1":640,"x2":360,"y2":1140},{"name":"J2","x1":1284,"y1":1005,"x2":1726,"y2":1497},{"name":"SW1","x1":1259,"y1":-166,"x2":1761,"y2":242},{"name":"H1","x1":-35,"y1":-35,"x2":365,"y2":365}]}' --timeout 600000
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:47:04
+{
+  "ok": true,
+  "value": {
+    "shots": [
+      {
+        "name": "teardrop-1-PROT_BAT_N",
+        "view": {
+          "left": 138.29321663019692,
+          "right": 157.70678336980308,
+          "top": 102.5,
+          "bottom": 86.5
+        },
+        "fileRef": "reports/img/zoom-teardrop-1-PROT_BAT_N.png", "sha256": "1231c426bfa9f76dfbaf91c0b50871b775642a6e3b500239250183320f254ef1"
+      },
+      {
+        "name": "teardrop-2-PROT_VCC",
+        "view": {
+          "left": 164.29321663019692,
+          "right": 183.70678336980308,
+          "top": 99.5,
+          "bottom": 83.5
+        },
+        "fileRef": "reports/img/zoom-teardrop-2-PROT_VCC.png", "sha256": "1226fc68adf5ef252d1c9ef2327bf22b470b72830df3dffa7d0b668606042358"
+      },
+      {
+        "name": "teardrop-3-VBAT",
+        "view": {
+          "left": 169.79321663019692,
+          "right": 189.20678336980308,
+          "top": 61,
+          "bottom": 45
+        },
+        "fileRef": "reports/img/zoom-teardrop-3-VBAT.png", "sha256": "beae9df41c057da7546a663bbb53c361904fddef29aca4fc5e474d3b8e4aa485"
+      },
+      {
+        "name": "teardrop-4-VBUS",
+        "view": {
+          "left": 42.29321663019694,
+          "right": 61.70678336980306,
+          "top": 97,
+          "bottom": 81
+        },
+        "fileRef": "reports/img/zoom-teardrop-4-VBUS.png", "sha256": "1d848a213857f5d8680b61c6cd732041d4729fa290140adc7106e2b3b9ca7ae9"
+      },
+      {
+        "name": "teardrop-5-VSYS",
+        "view": {
+          "left": 60.29321663019694,
+          "right": 79.70678336980306,
+          "top": 51.5,
+          "bottom": 35.5
+        },
+        "fileRef": "reports/img/zoom-teardrop-5-VSYS.png", "sha256": "42da2f46c2dafb87d163e4fd386f071f95f1f097297f6d74904508e01e1c5dee"
+      },
+      {
+        "name": "J1",
+        "view": {
+          "left": -15.333698030634572,
+          "right": 45.33369803063457,
+          "top": 114,
+          "bottom": 64
+        },
+        "fileRef": "reports/img/zoom-J1.png", "sha256": "6550056d0b3d968f3cbf79aec81e943666e81d529cf141ee5e925beb02f534c6"
+      },
+      {
+        "name": "J2",
+        "view": {
+          "left": 120.65164113785558,
+          "right": 180.3483588621444,
+          "top": 149.70000000000002,
+          "bottom": 100.5
+        },
+        "fileRef": "reports/img/zoom-J2.png", "sha256": "37176492cd7b3722549c5a57dcf909d639738ebdec06a0f967413595ac126f98"
+      },
+      {
+        "name": "SW1",
+        "view": {
+          "left": 125.9,
+          "right": 176.1,
+          "top": 24.486564472497747,
+          "bottom": -16.886564472497746
+        },
+        "fileRef": "reports/img/zoom-SW1.png", "sha256": "73c00119c5a6b8cde13bf6fc10a20b64e97d6eb9d8d92575f977c45f873700f8"
+      },
+      {
+        "name": "H1",
+        "view": {
+          "left": -7.766958424507656,
+          "right": 40.766958424507656,
+          "top": 36.5,
+          "bottom": -3.5
+        },
+        "fileRef": "reports/img/zoom-H1.png", "sha256": "5e0fd193aa5f9c70e7ef04aa46f8e7d1a4b9598e4ddbc62cab6ff3c21c322c6d"
+      }
+    ],
+    "how": "dmt_EditorControl.zoomTo"
+  }
+}
+# exit: 0  end: 2026-12-12 00:47:50  elapsed: 46.8 s

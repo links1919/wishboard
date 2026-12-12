@@ -58,11 +58,11 @@ test('status：文本和 --json 退出码 0；不是工作目录时为 2', () =>
   assert.equal(t.status, 0, t.stderr);
   assert.match(t.stdout, /当前：第 1 步 spec/);
   assert.match(t.stdout, /compose .*已实现/);
-  assert.match(t.stdout, /build .*未实现（任务 04）/);
+  assert.match(t.stdout, /build .*已实现（需要客户端）/);
   const j = JSON.parse(run(['status', '--work', work, '--json']).stdout);
   assert.equal(j.current, 'spec');
   assert.equal(j.steps.length, 10);
-  assert.equal(j.steps.find((s) => s.id === 'build').plannedIn, '任务 04');
+  assert.deepEqual([j.steps.find((s) => s.id === 'build').implemented, j.steps.find((s) => s.id === 'build').needsClient], [true, true]);
   assert.equal(run(['status', '--work', tmp()]).status, 2);
   assert.equal(run(['status']).status, 2);
 });
@@ -105,12 +105,14 @@ test('每个步骤都有步骤卡；wish next 输出的每张卡 ≤ 60 行（�
 test('check：尚未实现的步骤退出码 2；不能跳到后面的步骤（2）；未知步骤（2）', () => {
   const work = path.join(tmp(), 'w');
   run(['init', '--work', work, '--wish', 'x']);
+
   const todo = STEPS.find((s) => !isImplemented(s.id));
-  assert.ok(todo, '本任务中 compose 等步骤尚未实现');
-  moveTo(work, todo.id);
-  const r = run(['check', '--work', work]);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, new RegExp(`第 ${todo.n} 步 ${todo.id} 尚未实现`));
+  if (todo) {
+    moveTo(work, todo.id);
+    const r = run(['check', '--work', work]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, new RegExp(`第 ${todo.n} 步 ${todo.id} 尚未实现`));
+  } else assert.deepEqual(STEPS.filter((s) => !isImplemented(s.id)), []);
   assert.equal(run(['check', '--work', work, '--step', 'export']).status, 2);
   assert.equal(run(['check', '--work', work, '--step', 'nope']).status, 2);
 });

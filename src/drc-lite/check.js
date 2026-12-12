@@ -158,6 +158,6 @@ export function connectivity(design, geometry) {
     const islands = [...groups.values()].map((g) => g.sort()).sort((a, b) => b.length - a.length || a[0].localeCompare(b[0]));
     nets.push({ net, pads: pads.length, groups: islands.length, connected: islands.length === 1, islands, viaPour: pours.some((p) => p.net === net) });
   }
-  if (pours.length) notes.push(`按声明的铺铜计入连通：${pours.map((p) => `${p.net}（层 ${(p.layers || [p.layer]).join('、')}）`).join('、')}；铺铜在客户端生成（任务 04），实际连通以客户端为准`);
+  if (pours.length) notes.push(`按声明的铺铜计入连通：${pours.map((p) => `${p.net}（层 ${(p.layers || [p.layer]).join('、')}）`).join('、')}；铺铜由第 8 步 build 在客户端生成，实际连通以客户端铺铜后的飞线为准`);
   return { nets, unconnected: nets.filter((n) => !n.connected).map((n) => n.net), notes };
 }

@@ -1,4 +1,4 @@
-// 用例回放：用例 01 的 L1、L2 都跑到第 8 步 build（待客户端）并离线 verify（L2 的第 7 步由 wish route 离线布线）；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
+// 用例回放：用例 01 的 L1、L2 都跑到第 8 步 build（需要客户端）并离线 verify（L2 的第 7 步由 wish route 离线布线）；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,18 +19,18 @@ test('用例列表与按编号查找', () => {
   assert.throws(() => findCase('99'), /没有用例 99/);
 });
 
-test('用例 01（L1，默认档位）：一路跑到第 8 步 build 停下（待客户端），离线 verify 的各关卡与 expected.json 一致', async () => {
+test('用例 01（L1，默认档位）：一路跑到第 8 步 build 停下（需要客户端），离线 verify 的各关卡与 expected.json 一致', async () => {
   const r = await replayCase('01');
   assert.equal(r.ok, true, formatReplay(r));
   assert.equal(r.level, 'L1');
   assert.deepEqual(r.steps.map((s) => [s.step, s.ok]), [['spec', true], ['confirm', true], ['architecture', true], ['compose', true], ['expand', true], ['route', true]]);
-  assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '待客户端（任务 04）' });
+  assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '需要客户端' });
   assert.equal(r.steps[1].assumeDefaults, true);
   assert.equal(r.work, null, '不加 --keep 时临时目录已删除');
-  // 总结论不通过，原因只有“第 8 步 build 待客户端”；规格达标、布局质量通过；官方检查跳过
+  // 总结论不通过，原因只有“第 8 步 build 需要客户端”；规格达标、布局质量通过；官方检查跳过
   assert.equal(r.verify.verdict, 'fail');
   assert.deepEqual(r.verify.gates, { pipeline: 'fail', spec: 'pass', layout: 'pass', official: 'skip' });
-  assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 待客户端（任务 04）']);
+  assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 需要客户端']);
   assert.deepEqual(r.verify.layout.must, { fail: [], unknown: [] });
   assert.ok(r.verify.layout.passRate.ratio >= 0.8, JSON.stringify(r.verify.layout.passRate));
   assert.deepEqual(r.verify.unrouted, []);
@@ -49,9 +49,9 @@ test('用例 01（L2）：第 7 步由 wish route 离线布线，跑到第 8 步
     assert.equal(r.ok, true, formatReplay(r));
     assert.equal(r.level, 'L2');
     assert.deepEqual(r.steps.map((s) => [s.step, s.ok]), [['spec', true], ['confirm', true], ['architecture', true], ['compose', true], ['floorplan', true], ['expand', true], ['route', true]]);
-    assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '待客户端（任务 04）' });
+    assert.deepEqual(r.stopped, { step: 'build', n: 8, reason: 'needs-client', text: '需要客户端' });
     assert.deepEqual(r.verify.gates, { pipeline: 'fail', spec: 'pass', layout: 'pass', official: 'skip' });
-    assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 待客户端（任务 04）']);
+    assert.deepEqual(r.verify.pipelineItems, ['第 8 步 build 需要客户端']);
     assert.deepEqual(r.verify.layout.must, { fail: [], unknown: [] });
     assert.ok(r.verify.layout.passRate.ratio >= 0.8, JSON.stringify(r.verify.layout.passRate));
     assert.deepEqual(r.verify.unrouted, []);

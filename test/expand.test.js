@@ -72,7 +72,15 @@ test('安装孔：四角各一个 M2.5 接地孔，孔心离两条板边 165 mil
 test('meta.layout：connectors 取自块的 edge 声明（含朝向和待确认标记），丝印含 J2 的 +/−、SW1 的 ON/OFF、板名版本日期', () => {
   const ex = expand({ composed, floorplan: board.floorplan, routes: board.routes, intent: board.intent, library, spec, now: NOW });
   const c = Object.fromEntries(ex.design.meta.layout.connectors.map((x) => [x.ref, x]));
-  assert.equal(c.J1.edge, 'left'); assert.equal(c.J1.facing, '-X'); assert.equal(c.J1.confirmed, false);
+  assert.equal(c.J1.edge, 'left'); assert.equal(c.J1.facing, '-X');
+  assert.equal(c.J1.confirmed, undefined, '任务 04 在客户端确认了朝向（块里 confirmed: true），不再带待确认标记');
+  // 块里写 confirmed: false 时，connectors 带上待确认标记
+  const e = library.blocks.get('usbc-sink-5v');
+  const lib2 = { ...library, blocks: new Map(library.blocks) };
+  lib2.blocks.set('usbc-sink-5v', { ...e, block: { ...e.block, pcb: { ...e.block.pcb, edge: { ...e.block.pcb.edge, confirmed: false } } } });
+  const composed2 = compose({ spec, blocksDoc: board.blocks, library: lib2 });
+  const ex2 = expand({ composed: composed2, floorplan: board.floorplan, routes: board.routes, intent: board.intent, library: lib2, spec, now: NOW });
+  assert.equal(ex2.design.meta.layout.connectors.find((x) => x.ref === 'J1').confirmed, false);
   assert.equal(c.J2.edge, 'top'); assert.equal(c.J2.role, 'internal');
   assert.equal(c.SW1.edge, 'bottom');
   const silk = ex.design.meta.layout.silk.map((s) => s.text);

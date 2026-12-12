@@ -7,7 +7,7 @@
       "pass": 13,
       "fail": 23,
       "unknown": 3,
-      "na": 10,
+      "na": 11,
       "manual": 13
     },
     "passRate": "13 / 39"
@@ -20,6 +20,7 @@
     "WL-MECH-005": "unknown",
     "WL-MECH-006": "pass",
     "WL-MECH-007": "na",
+    "WL-MECH-008": "na",
     "WL-OUT-001": "manual",
     "WL-OUT-002": "fail",
     "WL-OUT-003": "fail",

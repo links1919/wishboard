@@ -1,0 +1,91 @@
+{
+ "ruleName": "JLCPCB Capability(Two Layers Board)",
+ "passed": false,
+ "detailed": {
+  "state": "failed",
+  "totalCount": 84,
+  "violations": [
+   {
+    "ruleName": "Common",
+    "errorType": "No Connection",
+    "layerIds": [
+     1
+    ],
+    "position": {
+     "x": 1452.205,
+     "y": 614
+    },
+    "obj1": "62d41e486c1db565e12",
+    "obj1Type": "SMD Pad",
+    "explanation": "Common",
+    "globalIndex": "err0"
+   },
+   {
+    "ruleName": "Common",
+    "errorType": "No Connection",
+    "layerIds": [
+     1
+    ],
+    "position": {
+     "x": 1477.8049999999998,
+     "y": 614
+    },
+    "obj1": "62d41e486c1db565e13",
+    "obj1Type": "SMD Pad",
+    "explanation": "Common",
+    "globalIndex": "err1"
+   },
+   {
+    "ruleName": "Common",
+    "errorType": "No Connection",
+    "layerIds": [
+     12
+    ],
+    "position": {
+     "x": 302,
+     "y": 135
+    },
+    "obj1": "20c25291afac7fc8",
+    "obj1Type": "Via",
+    "explanation": "Common",
+    "globalIndex": "err2"
+   }
+  ],
+  "groups": [
+   {
+    "name": "Clearance Error",
+    "count": 0
+   },
+   {
+    "name": "Clearance Error in the same footprint",
+    "count": 0
+   },
+   {
+    "name": "Physical Error",
+    "count": 0
+   },
+   {
+    "name": "Differential Pair Error",
+    "count": 0
+   },
+   {
+    "name": "Connection Error",
+    "count": 1
+   },
+   {
+    "name": "Netlist Error",
+    "count": 0
+   },
+   {
+    "name": "Panel Interference",
+    "count": 0
+   },
+   {
+    "name": "Creepage Error",
+    "count": 0
+   }
+  ]
+ },
+ "objects": {},
+ "_note": "探索阶段日志 #010：铺铜之前的 PCB DRC（GND 靠铺铜连通，铺铜前大量未连接）；violations 是客户端返回的前几条样本"
+}

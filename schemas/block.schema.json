@@ -561,6 +561,23 @@
               ],
               "description": "块未旋转时器件插口（或操作面）的朝向"
             },
+            "evidence": {
+              "type": "object", "required": ["checked", "pending"],
+              "properties": {
+                "checked": { "type": "array", "items": { "type": "string" } },
+                "pending": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "overhang": {
+              "type": "object", "additionalProperties": false,
+              "description": "从封装原点沿 facing 到操作端和本体前沿的距离（mil）；伸出及内缩限制用 mm",
+              "required": ["part", "tipMil", "bodyMil", "minMm", "maxInsetMm", "source"],
+              "properties": {
+                "part": { "type": "string" }, "source": { "type": "string" },
+                "tipMil": { "type": "number", "minimum": 0 }, "bodyMil": { "type": "number", "minimum": 0 },
+                "minMm": { "type": "number", "minimum": 0 }, "maxInsetMm": { "type": "number", "minimum": 0 }
+              }
+            },
             "confirmed": {
               "type": "boolean",
               "description": "false 表示朝向还没有用客户端或实物核对"

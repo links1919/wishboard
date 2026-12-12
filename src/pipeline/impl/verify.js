@@ -6,7 +6,7 @@ import { runVerify } from '../../verify/index.js';
 import { writeReports } from '../../verify/report.js';
 import { displayPath } from '../../lint/load.js';
 
-const CODE = { pipeline: 'VER-PIPE', spec: 'VER-SPEC', layout: 'VER-LAYOUT', official: 'VER-OFFICIAL' };
+const CODE = { pipeline: 'VER-PIPE', spec: 'VER-SPEC', layout: 'VER-LAYOUT', official: 'VER-OFFICIAL', client: 'VER-CLIENT' };
 
 export function run(ctx) {
   const opts = ctx.verify || {};

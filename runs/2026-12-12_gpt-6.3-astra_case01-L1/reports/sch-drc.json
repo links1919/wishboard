@@ -1,0 +1,50 @@
+{
+  "source": "client-sch",
+  "ok": true,
+  "complete": true,
+  "ruleSet": null,
+  "count": 1,
+  "counts": {
+    "fatal": 0,
+    "error": 0,
+    "warning": 1
+  },
+  "violations": [
+    {
+      "rule": "ATTRMATCHCODE",
+      "type": "warn",
+      "level": "warning",
+      "net": null,
+      "refs": [
+        "C3",
+        "C5",
+        "C7"
+      ],
+      "at": null,
+      "layers": [],
+      "objects": [
+        {
+          "id": "498ef2c76680d6c1",
+          "name": "C3($1I21)",
+          "sheet": "430439e8e619653d"
+        },
+        {
+          "id": "a02575c9ac1196ae",
+          "name": "C5($1I26)",
+          "sheet": "430439e8e619653d"
+        },
+        {
+          "id": "49ed06568fc4fde7",
+          "name": "C7($1I30)",
+          "sheet": "430439e8e619653d"
+        }
+      ]
+    }
+  ],
+  "groups": {},
+  "byRule": {
+    "ATTRMATCHCODE": 1
+  },
+  "summary": "客户端原理图 DRC：致命 0、错误 0、警告 1（ATTRMATCHCODE 1）",
+  "log": "032"
+}

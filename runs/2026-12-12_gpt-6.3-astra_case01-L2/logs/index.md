@@ -1,0 +1,54 @@
+# 命令日志
+
+| # | 标签 | 退出码 | 开始 | 耗时 | 日志 |
+|---|---|---|---|---|---|
+| 001 | wish-init | 0 | 2026-12-12 00:48:57 | 0.2 s | logs/001-wish-init.txt |
+| 002 | wish-status | 0 | 2026-12-12 00:48:57 | 0.2 s | logs/002-wish-status.txt |
+| 003 | wish-next-spec | 0 | 2026-12-12 00:48:57 | 0.2 s | logs/003-wish-next-spec.txt |
+| 004 | golden-spec | — | 2026-12-12 00:48:57 | 0 s | logs/004-golden-spec.txt |
+| 005 | wish-check-spec | 0 | 2026-12-12 00:48:58 | 0.2 s | logs/005-wish-check-spec.txt |
+| 006 | wish-status | 0 | 2026-12-12 00:48:58 | 0.2 s | logs/006-wish-status.txt |
+| 007 | wish-next-confirm | 0 | 2026-12-12 00:48:58 | 0.2 s | logs/007-wish-next-confirm.txt |
+| 008 | wish-check-confirm | 0 | 2026-12-12 00:48:58 | 0.2 s | logs/008-wish-check-confirm.txt |
+| 009 | wish-status | 0 | 2026-12-12 00:48:58 | 0.2 s | logs/009-wish-status.txt |
+| 010 | wish-next-architecture | 0 | 2026-12-12 00:48:59 | 0.2 s | logs/010-wish-next-architecture.txt |
+| 011 | golden-architecture | — | 2026-12-12 00:48:59 | 0 s | logs/011-golden-architecture.txt |
+| 012 | wish-check-architecture | 0 | 2026-12-12 00:48:59 | 0.2 s | logs/012-wish-check-architecture.txt |
+| 013 | wish-status | 0 | 2026-12-12 00:48:59 | 0.2 s | logs/013-wish-status.txt |
+| 014 | wish-next-compose | 0 | 2026-12-12 00:48:59 | 0.2 s | logs/014-wish-next-compose.txt |
+| 015 | wish-check-compose | 0 | 2026-12-12 00:48:59 | 0.3 s | logs/015-wish-check-compose.txt |
+| 016 | wish-status | 0 | 2026-12-12 00:49:00 | 0.2 s | logs/016-wish-status.txt |
+| 017 | wish-next-floorplan | 0 | 2026-12-12 00:49:00 | 0.2 s | logs/017-wish-next-floorplan.txt |
+| 018 | golden-floorplan | — | 2026-12-12 00:49:00 | 0 s | logs/018-golden-floorplan.txt |
+| 019 | wish-check-floorplan | 0 | 2026-12-12 00:49:00 | 11.9 s | logs/019-wish-check-floorplan.txt |
+| 020 | wish-status | 0 | 2026-12-12 00:49:12 | 0.2 s | logs/020-wish-status.txt |
+| 021 | wish-next-expand | 0 | 2026-12-12 00:49:12 | 0.2 s | logs/021-wish-next-expand.txt |
+| 022 | wish-check-expand | 0 | 2026-12-12 00:49:12 | 0.3 s | logs/022-wish-check-expand.txt |
+| 023 | wish-status | 0 | 2026-12-12 00:49:13 | 0.2 s | logs/023-wish-status.txt |
+| 024 | wish-next-route | 0 | 2026-12-12 00:49:13 | 0.2 s | logs/024-wish-next-route.txt |
+| 025 | wish-check-route | 0 | 2026-12-12 00:49:13 | 4.5 s | logs/025-wish-check-route.txt |
+| 026 | wish-status | 0 | 2026-12-12 00:49:17 | 0.2 s | logs/026-wish-status.txt |
+| 027 | wish-next-build | 0 | 2026-12-12 00:49:18 | 0.2 s | logs/027-wish-next-build.txt |
+| 029 | doctor | 0 | 2026-12-12 00:49:18 | 5.2 s | logs/029-doctor.txt |
+| 030 | build-plan | 0 | 2026-12-12 00:49:23 | 24 s | logs/030-build-plan.txt |
+| 031 | build-geometry | 0 | 2026-12-12 00:49:47 | 26.9 s | logs/031-build-geometry.txt.gz |
+| 032 | build | 0 | 2026-12-12 00:50:14 | 137.8 s | logs/032-build.txt |
+| 033 | teardrops | 0 | 2026-12-12 00:52:32 | 27.3 s | logs/033-teardrops.txt |
+| 034 | pour | 0 | 2026-12-12 00:52:59 | 29.8 s | logs/034-pour.txt |
+| 035 | pcb-drc | 0 | 2026-12-12 00:53:29 | 36.1 s | logs/035-pcb-drc.txt |
+| 036 | sch-drc | 0 | 2026-12-12 00:54:05 | 22.1 s | logs/036-sch-drc.txt |
+| 037 | screenshot-sch | 0 | 2026-12-12 00:54:27 | 24 s | logs/037-screenshot-sch.txt |
+| 038 | screenshot-pcb | 0 | 2026-12-12 00:54:51 | 33.3 s | logs/038-screenshot-pcb.txt |
+| 039 | zoom | 0 | 2026-12-12 00:55:25 | 53.8 s | logs/039-zoom.txt |
+| 040 | readback | 0 | 2026-12-12 00:56:18 | 27.6 s | logs/040-readback.txt.gz |
+| 028 | wish-check-build | 0 | 2026-12-12 00:49:18 | 448.2 s | logs/028-wish-check-build.txt |
+| 041 | wish-status | 0 | 2026-12-12 00:56:46 | 0.2 s | logs/041-wish-status.txt |
+| 042 | wish-next-verify | 0 | 2026-12-12 00:56:46 | 0.2 s | logs/042-wish-next-verify.txt |
+| 043 | wish-check-verify | 0 | 2026-12-12 00:56:46 | 1 s | logs/043-wish-check-verify.txt |
+| 044 | wish-status | 0 | 2026-12-12 00:56:48 | 0.2 s | logs/044-wish-status.txt |
+| 045 | wish-next-export | 0 | 2026-12-12 00:56:48 | 0.2 s | logs/045-wish-next-export.txt |
+| 047 | doctor | 0 | 2026-12-12 00:56:48 | 5.4 s | logs/047-doctor.txt |
+| 048 | export | 0 | 2026-12-12 00:56:54 | 29.2 s | logs/048-export.txt |
+| 046 | wish-check-export | 0 | 2026-12-12 00:56:48 | 35.5 s | logs/046-wish-check-export.txt |
+| 049 | wish-status | 0 | 2026-12-12 00:57:23 | 0.2 s | logs/049-wish-status.txt |
+| 050 | wish-status-final | 0 | 2026-12-12 00:57:24 | 0.2 s | logs/050-wish-status-final.txt |

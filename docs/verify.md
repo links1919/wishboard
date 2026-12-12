@@ -3,7 +3,7 @@
 ## 1. wish verify
 
 `wish verify` 是唯一能让工作目录进入“已校验”（`state.verified`）的命令；“完成”（done）还要第 10 步 export 通过，见 `docs/pipeline.md` 第 4.1 节。
-它把四个关卡的结论汇总成一个总结论，写出
+它把五个关卡的结论汇总成一个总结论，写出
 `reports/verify.json`（完整数据）和 `reports/verify.md`（中文）。
 
 ```bash
@@ -17,15 +17,16 @@ node bin/wish.js verify --design <design.json> [--spec <spec.json>] [--geometry 
 
 | 关卡 | 检查什么 | 跳过的条件 | 不通过的条件 |
 |---|---|---|---|
-| 流水线 | 第 1～8 步都已通过，或按档位跳过 | 没有 `--work` 或没有 state.json | 有步骤没通过（列出哪一步，以及是否尚未实现或待客户端，例如“第 8 步 build 待客户端（任务 04）”） |
+| 流水线 | 第 1～8 步都已通过，或按档位跳过 | 没有 `--work` 或没有 state.json | 有步骤没通过（列出哪一步，以及是否尚未实现或需要客户端，例如“第 8 步 build 需要客户端”） |
 | 规格达标 | 从 design.json 的实际器件值反算 spec 的量化指标（见第 2 节） | 没有 spec，或没有一项指标能反算 | 有指标不达标 |
 | 布局质量 | `wish lint-pcb`（带 geometry），摘要写质量分（通过率）、must 和 should 级的不通过与无法判断条数。expand 记下的块间待布线网络（`meta.wishboard.unrouted`）作为说明列出，标“待布线”，不算失败 | — | 没有 PCB 布局（`pcb.place` 为空）；没有 geometry（提示“缺少 geometry.json，先运行 compose，或用官方 `build.js --geometry` 导出”）；must 级有“不通过”或“无法判断”。should 级的不通过和无法判断不卡关，只计入通过率 |
 | 官方检查 | 官方 eprj3 Skill 的 `validate.js`、`erc.js --design`、`netcheck.js --design`、`drc.js --design`、`intent.js --design`，都加 `--json` | 没有 `--project`，或找不到官方 Skill | 任一脚本报错误（已识别的误报除外，见下文）；加了 `--require-official` 时“跳过”也算不通过 |
+| 客户端检查 | 读第 8 步 build 写的 `reports/pcb-drc.json`（客户端 PCB DRC）、`sch-drc.json`（原理图 DRC）、`pour.json`（铺铜连通），见 `docs/client.md` | 没有 `--work`；三份报告都没有（没有客户端时，提示“离线部分已经完成，可以停在这里”）；第 8 步状态是“未开始”（报告是上一次构建留下的，作废） | PCB DRC 有违规；原理图 DRC 有 fatal 或 error；铺铜网络没有全部连通。原理图 DRC 的警告照列，不卡关 |
 
 - **总结论**：有一个关卡不通过就是不通过；没有不通过、且至少一个关卡通过，才是通过。退出码 0 通过、1 不通过、2 输入错误。
-- **不通过时**列出最需要先修的 5 项，顺序：流水线 → 官方检查的错误 → 指标不达标 → 布局 must → 布局 should → 官方检查的警告。
+- **不通过时**列出最需要先修的 5 项，顺序：流水线 → 官方检查的错误 → 客户端检查的错误 → 指标不达标 → 布局 must → 布局 should → 官方检查的警告 → 客户端检查的警告。
 - **报告开头**写明输入文件、WishBoard 版本、官方 Skill 版本和时间（verify.md 用本地时间，verify.json 用 UTC）。
-- **在流水线里**（`wish check` 的第 9 步）：前 5 项作为问题列出，代码为 VER-PIPE（流水线）、VER-SPEC（指标）、VER-LAYOUT（布局）、VER-OFFICIAL（官方检查）。
+- **在流水线里**（`wish check` 的第 9 步）：前 5 项作为问题列出，代码为 VER-PIPE（流水线）、VER-SPEC（指标）、VER-LAYOUT（布局）、VER-OFFICIAL（官方检查）、VER-CLIENT（客户端检查）。
 - **状态**：带 `--work` 且流水线正停在第 9 步时，经由状态机记录结果，通过则写 `verified = { at, hashes }`（`done` 仍为 false，
   要等第 10 步 export）；其他情况只出报告，不改 state.json。
 

@@ -1,0 +1,46 @@
+$ node bin/wish.js next --work <home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2
+# cwd: <repo>
+# start: 2026-12-11 23:49:05
+WishBoard 第 2/10 步：confirm —— 一次性向用户确认问题（模型来做）
+工作目录：<home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2　档位：L2　本步已检查 0 次
+────────
+## 目标
+把 spec.json 里的问题一次性问用户，记下回答。
+
+## 输入
+- <home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2/spec.json 的 questions
+
+待问用户的问题共 5 条（一次性问完）：
+- Q1：电池容量大约多少 mAh？（默认：500）
+- Q2：板子最大宽度多少 mm？（默认：55）
+- Q3：板子最大高度多少 mm？（默认：40）
+- Q4：板子怎么固定？ 可选：grounded 接地安装孔；isolated 绝缘安装孔；none 不打孔（默认：grounded）
+- Q-COST：单板 BOM 的目标成本大约多少元（不含 PCB 和运费）？不设目标也可以（默认：无（不设））
+
+## 输出
+- 只改 spec.json 的 answers，写成 { "Q1": 回答, "Q2": 回答 }。
+- 回答是数字就写数字（写 500，不要写 "500mAh"）。
+- 有 field 的问题，工具会把回答填进对应字段，你不用填。
+
+## 怎么问
+- 把上面所有问题合成一条消息，一次问完。不要一条一条地问。
+- 每条都带上默认值，告诉用户“不回答就用默认值”。
+- “需要用户决定”的矛盾问题，必须由用户选，不能用默认值。
+
+## 没人可问时（评测、无人值守）
+- 运行 node bin/wish.js check --work <home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2 --assume-defaults
+- 工具使用默认值，并把每个默认值记进 assumptions。
+
+## 验收
+- 每个问题都有回答，或者用了 --assume-defaults。
+- 填入回答后，spec.json 仍然通过第 1 步的全部检查。
+
+## 常见错误
+- 把回答写进 questions，而不是 answers。
+- 替用户回答，或者只问了一部分。
+
+## 需要数值时
+用 node bin/wish.js calc，不要自己算。
+────────
+做完后运行：node bin/wish.js check --work <home>/AppData/Local/Temp/claude/s/053376202438/scratchpad/b4src/L2
+# exit: 0  end: 2026-12-11 23:49:05  elapsed: 0.2 s

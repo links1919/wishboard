@@ -1,0 +1,13 @@
+$ node bin/wish.js check --work '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2'
+# cwd: <repo>
+# start: 2026-12-12 00:56:48
+第 10 步 export 的检查结果
+说明：导出（日志 #048）：outputs/Gerber_lipo-555-breathing.zip（71983 字节）、outputs/BOM_lipo-555-breathing.xlsx（8553 字节）、outputs/PickAndPlace_lipo-555-breathing.xlsx（10446 字节）、outputs/BOM_lipo-555-breathing.csv（3692 字节）、outputs/PickAndPlace_lipo-555-breathing.csv（14676 字节）
+说明：✓ Gerber 板框尺寸：Gerber 55.001 × 40 mm；design.json 2165.4 × 1574.8 mil = 55.001 × 40 mm
+说明：✓ 钻孔数量：钻孔文件 81 个（去重后；其中槽孔 6 个；Drill_PTH_Through.DRL 81，Drill_PTH_Through_Via.DRL 68）；应为过孔 68 + 通孔焊盘 13 = 81
+说明：✓ BOM 行数与数量：BOM 23 行、合计 35 件；design.json parts 35 个
+说明：✓ 坐标文件覆盖贴片器件：坐标文件 35 行；贴片器件 30 个，全部覆盖
+说明：路径清理：替换 255 处；跳过含路径的哈希文件：无
+结论：通过（0 个提醒）
+全部步骤都已完成。
+# exit: 0  end: 2026-12-12 00:57:23  elapsed: 35.5 s

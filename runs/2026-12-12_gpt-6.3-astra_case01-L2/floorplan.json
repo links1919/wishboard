@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "board": { "width_mm": 55, "height_mm": 40 },
+  "mounting": { "type": "grounded", "screw": "M2.5", "count": 4 },
+  "blocks": {
+    "usb": { "x": 0, "y": 340, "rot": 0 },
+    "chg": { "x": 635, "y": 150, "rot": 0 },
+    "prot": { "x": 1360, "y": 650, "rot": 0 },
+    "sw": { "x": 1325, "y": 0, "rot": 0 },
+    "osc": { "x": 920, "y": 990, "rot": 0 },
+    "led": { "x": 335, "y": 1005, "rot": 0 }
+  },
+  "silk": { "boardName": "WishBoard-555", "version": "V1.0" }
+}

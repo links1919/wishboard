@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "wish": "做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电",
+  "name": "lipo-555-breathing",
+  "product": {
+    "name": "锂电池 555 呼吸灯板",
+    "summary": "单节锂电池供电、Type-C 充电的 LED 呼吸灯，用 555 定时器让 LED 缓慢变亮变暗"
+  },
+  "function": "Type-C 5 V 给单节锂电池充电；电池经开关给 555 振荡和 LED 驱动供电，LED 周期性缓慢亮灭",
+  "functions": [
+    {
+      "id": "charge",
+      "kind": "charger",
+      "desc": "线性锂电充电（TP4056 类），4.2 V 恒流恒压",
+      "metrics": [
+        {
+          "key": "charge_current",
+          "label": "充电电流",
+          "min": 0.25,
+          "max": 0.4,
+          "unit": "A",
+          "source": "assumption"
+        }
+      ]
+    },
+    {
+      "id": "protect",
+      "kind": "protection",
+      "desc": "电池过充、过放、过流和短路保护（裸电芯需要）"
+    },
+    {
+      "id": "power_sw",
+      "kind": "power-switch",
+      "desc": "拨动开关通断负载供电"
+    },
+    {
+      "id": "osc",
+      "kind": "oscillator",
+      "desc": "CMOS 555 无稳态振荡，产生慢速方波",
+      "metrics": [
+        {
+          "key": "period",
+          "label": "呼吸周期",
+          "min": 3,
+          "max": 6,
+          "unit": "s",
+          "source": "assumption"
+        }
+      ]
+    },
+    {
+      "id": "breath",
+      "kind": "led-driver",
+      "desc": "RC 积分加 NPN 驱动，让 LED 缓慢变亮变暗"
+    },
+    {
+      "id": "status",
+      "kind": "indicator",
+      "desc": "充电中、已充满两个指示灯"
+    }
+  ],
+  "mcu": null,
+  "power": {
+    "input": {
+      "type": "usb-c",
+      "v_min": 4.75,
+      "v_max": 5.25,
+      "current_mA": 500
+    },
+    "battery": {
+      "chemistry": "li-ion",
+      "cells": 1,
+      "capacity_mAh": 500
+    },
+    "rails": [
+      {
+        "name": "VBUS",
+        "v_min": 4.75,
+        "v_max": 5.25,
+        "current_mA": 500,
+        "source": "input",
+        "via": "direct"
+      },
+      {
+        "name": "VBAT",
+        "v_min": 3,
+        "v_max": 4.2,
+        "current_mA": 400,
+        "source": "battery",
+        "via": "direct"
+      },
+      {
+        "name": "VSYS",
+        "v_min": 3,
+        "v_max": 4.2,
+        "current_mA": 30,
+        "source": "VBAT",
+        "via": "switch"
+      }
+    ],
+    "current_mA": 400
+  },
+  "interfaces": [
+    {
+      "id": "usb",
+      "type": "usb-c",
+      "purpose": "5 V 充电（只充电，不传数据）",
+      "user_facing": true
+    },
+    {
+      "id": "bat",
+      "type": "battery-connector",
+      "purpose": "单节锂电池，JST PH2.0 两针",
+      "user_facing": false
+    },
+    {
+      "id": "sw",
+      "type": "switch",
+      "purpose": "电源开关",
+      "user_facing": true
+    },
+    {
+      "id": "led",
+      "type": "led",
+      "purpose": "呼吸灯",
+      "user_facing": false
+    }
+  ],
+  "mechanical": {
+    "layers": 2,
+    "thickness_mm": 1.6,
+    "max_width_mm": 55,
+    "max_height_mm": 40,
+    "mounting": {
+      "type": "grounded"
+    }
+  },
+  "package": "0603",
+  "constraints": [
+    {
+      "id": "C1",
+      "kind": "other",
+      "text": "锂电池供电",
+      "locked": true
+    },
+    {
+      "id": "C2",
+      "kind": "other",
+      "text": "能用 Type-C 充电",
+      "locked": true
+    },
+    {
+      "id": "C3",
+      "kind": "other",
+      "text": "用 555 定时器做呼吸灯",
+      "locked": true
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "用户只说锂电池，按单节 3.7 V 锂离子电芯（3.0～4.2 V）设计",
+      "field": "power.battery",
+      "source": "model"
+    },
+    {
+      "id": "A2",
+      "text": "裸电芯需要保护：加 DW01A + FS8205A 类保护电路",
+      "source": "model"
+    },
+    {
+      "id": "A3",
+      "text": "电池电压 3.0～4.2 V 低于 NE555 的 4.5 V 下限，改用 CMOS 555（例如 LMC555，1.5～15 V）",
+      "source": "model"
+    },
+    {
+      "id": "A4",
+      "text": "呼吸周期按常见呼吸灯节奏取 3～6 s",
+      "source": "model"
+    },
+    {
+      "id": "A5",
+      "text": "充电电流取 0.25～0.4 A：不超过 USB 默认的 500 mA，对 400 mAh 以上的电芯不超过 1C",
+      "source": "model"
+    },
+    {
+      "id": "A-Q1",
+      "text": "未询问用户，按默认值处理：电池容量大约多少 mAh？ → 500",
+      "field": "power.battery.capacity_mAh",
+      "value": 500,
+      "source": "default"
+    },
+    {
+      "id": "A-Q2",
+      "text": "未询问用户，按默认值处理：板子最大宽度多少 mm？ → 55",
+      "field": "mechanical.max_width_mm",
+      "value": 55,
+      "source": "default"
+    },
+    {
+      "id": "A-Q3",
+      "text": "未询问用户，按默认值处理：板子最大高度多少 mm？ → 40",
+      "field": "mechanical.max_height_mm",
+      "value": 40,
+      "source": "default"
+    },
+    {
+      "id": "A-Q4",
+      "text": "未询问用户，按默认值处理：板子怎么固定？ → grounded",
+      "field": "mechanical.mounting.type",
+      "value": "grounded",
+      "source": "default"
+    },
+    {
+      "id": "A-Q-COST",
+      "text": "未询问用户，按默认值处理：单板 BOM 的目标成本大约多少元（不含 PCB 和运费）？不设目标也可以 → 无（不设）",
+      "field": "cost.target_cny",
+      "value": null,
+      "source": "default"
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "q": "电池容量大约多少 mAh？",
+      "field": "power.battery.capacity_mAh",
+      "default": 500
+    },
+    {
+      "id": "Q2",
+      "q": "板子最大宽度多少 mm？",
+      "field": "mechanical.max_width_mm",
+      "default": 55
+    },
+    {
+      "id": "Q3",
+      "q": "板子最大高度多少 mm？",
+      "field": "mechanical.max_height_mm",
+      "default": 40
+    },
+    {
+      "id": "Q4",
+      "q": "板子怎么固定？",
+      "field": "mechanical.mounting.type",
+      "default": "grounded",
+      "options": [
+        {
+          "id": "grounded",
+          "text": "接地安装孔"
+        },
+        {
+          "id": "isolated",
+          "text": "绝缘安装孔"
+        },
+        {
+          "id": "none",
+          "text": "不打孔"
+        }
+      ]
+    },
+    {
+      "id": "Q-COST",
+      "q": "单板 BOM 的目标成本大约多少元（不含 PCB 和运费）？不设目标也可以",
+      "field": "cost.target_cny",
+      "default": null,
+      "added_by": "wish check"
+    }
+  ],
+  "cost": {
+    "target_cny": null
+  }
+}

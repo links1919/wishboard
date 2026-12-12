@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "counts": {
+    "fatalError": 0,
+    "error": 0,
+    "warn": 1
+  },
+  "total": 1,
+  "violations": [
+    {
+      "type": "warn",
+      "rule": "ATTRMATCHCODE",
+      "net": null,
+      "primitives": [
+        {
+          "name": "C3($1I21)",
+          "designator": null,
+          "sheet": "430439e8e619653d",
+          "id": "498ef2c76680d6c1"
+        },
+        {
+          "name": "C5($1I26)",
+          "designator": null,
+          "sheet": "430439e8e619653d",
+          "id": "a02575c9ac1196ae"
+        },
+        {
+          "name": "C7($1I30)",
+          "designator": null,
+          "sheet": "430439e8e619653d",
+          "id": "49ed06568fc4fde7"
+        }
+      ]
+    }
+  ]
+}

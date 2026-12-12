@@ -1,0 +1,43 @@
+$ node <home>/.claude/skills/easyeda-eprj3/scripts/eda.js sch-drc --dir '<repo>/runs/2026-12-12_gpt-6.3-astra_case01-L2/project'
+# cwd: <home>/.claude/skills/easyeda-eprj3
+# start: 2026-12-12 00:54:05
+{
+  "ok": true,
+  "value": {
+    "passed": true,
+    "counts": {
+      "fatalError": 0,
+      "error": 0,
+      "warn": 1
+    },
+    "total": 1,
+    "violations": [
+      {
+        "type": "warn",
+        "rule": "ATTRMATCHCODE",
+        "net": null,
+        "primitives": [
+          {
+            "name": "C3($1I21)",
+            "designator": null,
+            "sheet": "d7c2d0f572f457a9",
+            "id": "23bbaccf040966ca"
+          },
+          {
+            "name": "C5($1I26)",
+            "designator": null,
+            "sheet": "d7c2d0f572f457a9",
+            "id": "2851fcc1e9267fc7"
+          },
+          {
+            "name": "C7($1I30)",
+            "designator": null,
+            "sheet": "d7c2d0f572f457a9",
+            "id": "4a77eb7a66ef2047"
+          }
+        ]
+      }
+    ]
+  }
+}
+# exit: 0  end: 2026-12-12 00:54:27  elapsed: 22.1 s

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "tolerance": 0.1,
+  "footprints": 35,
+  "pads": 103,
+  "diffs": [],
+  "missing": [],
+  "extra": [],
+  "byBlock": {},
+  "summary": "几何缓存可靠：35 个器件、103 个焊盘逐个比较，差异都不超过 0.1 mil"
+}

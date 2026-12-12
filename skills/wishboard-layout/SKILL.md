@@ -96,8 +96,8 @@ node scripts/build.js --design design.json --dir <project> --geometry
   线宽按 IPC-2221 算出最小值（WL-RTE-001），再按 WishBoard 分级定干线宽度（WL-RTE-002），写入 `nets` 和 `netClasses`（WL-PWR-002）。
   默认不覆盖已有声明（`--force` 才覆盖）；输出中列出的窄线段，写入后官方 DRC 会报 D002，要先加宽。
 - 按 references/routing.md 第 8 节画线：先检查每个焊盘都有出口，再把电源主干和关键网络写进 `pcb.tracks`，然后处理其余网络。
-  推荐全部显式写 `pcb.tracks`；客户端自动布线会不会保留已有走线还没有验证。
-- 地焊盘各自打地过孔，同一器件上相邻、同层直连的同网络引脚可以共用一组过孔；过孔边缘离同网络焊盘 ≥ 6 mil（WL-RTE-007）；能在同一层走通的就不要打短跳线式换层（≤ `jumpMax`，默认 300 mil，WL-RTE-015）；拐角用 45°（WL-RTE-010）；长线横平竖直、45° 斜线只做拐角短倒角（≤ `diagMax`，默认 50 mil，WL-RTE-014）；走线不做多余小台阶、锯齿或可简化弯折（WL-RTE-016）；优先焊盘到焊盘串珠连接，无法避免的走线中段 T 形接头在 `meta.layout.teardrops` 中声明泪滴（WL-RTE-017，**泪滴由任务 04 在客户端生成**）；采样电阻用 Kelvin 接法（WL-RTE-011）；
+  推荐全部显式写 `pcb.tracks`。客户端自动布线（`eda.js route`）会保留已有走线，但不按声明的线宽、连 GND 也走线、间距只按工艺下限（WishBoard `docs/route-bench.md` B4），只作备用。
+- 地焊盘各自打地过孔，同一器件上相邻、同层直连的同网络引脚可以共用一组过孔；过孔边缘离同网络焊盘 ≥ 6 mil（WL-RTE-007）；能在同一层走通的就不要打短跳线式换层（≤ `jumpMax`，默认 300 mil，WL-RTE-015）；拐角用 45°（WL-RTE-010）；长线横平竖直、45° 斜线只做拐角短倒角（≤ `diagMax`，默认 50 mil，WL-RTE-014）；走线不做多余小台阶、锯齿或可简化弯折（WL-RTE-016）；优先焊盘到焊盘串珠连接，无法避免的走线中段 T 形接头在 `meta.layout.teardrops` 中声明泪滴（WL-RTE-017；WishBoard 流水线的第 8 步 build 按声明在客户端画成同网络铜皮）；采样电阻用 Kelvin 接法（WL-RTE-011）；
   布完在空白处补地缝合过孔，写进 `pcb.vias`（WL-RTE-012）。
 - 检查走线离板边距离、绕行、底层用法、换层过孔、焊盘出线、差分对（WL-RTE-003～005、008、009，WL-SIG-003）。
 
@@ -106,6 +106,7 @@ node scripts/build.js --design design.json --dir <project> --geometry
 node scripts/eda.js pour --dir <project> --net GND --outline x1,y1,x2,y2 --layers 1,2
 ```
 需要修改板框（例如圆角，WL-OUT-001）时，在铺铜之前改。铺完检查孤岛（WL-RTE-006）。
+在 WishBoard 流水线里不用手工运行：第 8 步 build 按 `meta.layout.pours` 铺铜、删除孤岛、读飞线确认连通（WishBoard `docs/client.md` 第 7 节）。
 持续电流 ≥ 1 A 的电源网络在顶层用铺铜承载（WL-RTE-013）。每次铺铜的参数都记进 `meta.layout.pours`，重建后按记录重铺。
 
 **第 8 步：丝印和标识（构建后，在客户端）。**

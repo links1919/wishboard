@@ -1,0 +1,249 @@
+{
+  "schema": "wishboard-client/1",
+  "client": "4.1.126.e878aa07",
+  "skill": {
+    "dir": "<home>\\.claude\\skills\\easyeda-eprj3",
+    "version": "2.2.11"
+  },
+  "steps": {
+    "plan": {
+      "ok": true,
+      "log": "030"
+    },
+    "geometry": {
+      "ok": true,
+      "pads": 103,
+      "footprints": 35,
+      "diffs": 0,
+      "byBlock": {},
+      "log": "031"
+    },
+    "build": {
+      "ok": true,
+      "force": false,
+      "log": "032",
+      "pcb": {
+        "parts": 35,
+        "tracks": 147,
+        "vias": 68
+      }
+    },
+    "teardrops": {
+      "declared": 6,
+      "drawn": 4,
+      "skipped": [
+        "PROT_BAT_N 第 1 层：(1495, 1015) 方向 (-1, 0) 的分支：周围空间不够，按铜间距复核后没有画泪滴",
+        "VSYS 第 1 层：(1285, 1195) 处没有直通的主干（0 段穿过、3 段在此结束，没有方向相反的两段），梯形泪滴不适用"
+      ],
+      "errors": [],
+      "log": "033",
+      "method": "同网络 FILL 铜皮（客户端没有泪滴 API）"
+    },
+    "pour": {
+      "ok": true,
+      "layers": [
+        {
+          "net": "GND",
+          "layer": 1,
+          "regions": 7,
+          "regionsWithIslands": 17,
+          "islands": 10,
+          "islandsRemaining": 0,
+          "islandAt": [
+            {
+              "bbox": [
+                326.8,
+                618.8,
+                335.4,
+                626.1
+              ],
+              "area": 29
+            },
+            {
+              "bbox": [
+                326.8,
+                533.9,
+                335.4,
+                541.2
+              ],
+              "area": 29
+            },
+            {
+              "bbox": [
+                864.1,
+                678.7,
+                921.9,
+                725
+              ],
+              "area": 1638
+            },
+            {
+              "bbox": [
+                898.1,
+                593.1,
+                1071.9,
+                760.9
+              ],
+              "area": 7993
+            },
+            {
+              "bbox": [
+                984.1,
+                1397.3,
+                991.9,
+                1433.4
+              ],
+              "area": 251
+            },
+            {
+              "bbox": [
+                984.1,
+                1302.1,
+                991.9,
+                1342.7
+              ],
+              "area": 259
+            },
+            {
+              "bbox": [
+                1028.1,
+                1302.1,
+                1061.9,
+                1440
+              ],
+              "area": 2000
+            },
+            {
+              "bbox": [
+                1519.1,
+                998.1,
+                1659.4,
+                1065.9
+              ],
+              "area": 4960
+            },
+            {
+              "bbox": [
+                1696.6,
+                941.6,
+                1740,
+                1011.9
+              ],
+              "area": 1715
+            },
+            {
+              "bbox": [
+                1701.9,
+                1048.1,
+                1731.1,
+                1090.9
+              ],
+              "area": 1135
+            }
+          ]
+        },
+        {
+          "net": "GND",
+          "layer": 2,
+          "regions": 1,
+          "regionsWithIslands": 1,
+          "islands": 0,
+          "islandsRemaining": 0,
+          "islandAt": []
+        }
+      ],
+      "connected": {
+        "GND": true
+      },
+      "ratlines": {
+        "total": 0,
+        "byNet": {}
+      },
+      "log": "034"
+    },
+    "pcbDrc": {
+      "ok": true,
+      "count": 0,
+      "byRule": {},
+      "ruleSet": "JLCPCB Capability(Two Layers Board)",
+      "log": "035"
+    },
+    "schDrc": {
+      "ok": true,
+      "counts": {
+        "fatal": 0,
+        "error": 0,
+        "warning": 1
+      },
+      "byRule": {
+        "ATTRMATCHCODE": 1
+      },
+      "log": "036"
+    },
+    "screenshots": [
+      "reports/img/sch-P1.png",
+      "reports/img/pcb.png",
+      "reports/img/zoom-teardrop-1-PROT_BAT_N.png",
+      "reports/img/zoom-teardrop-2-PROT_VCC.png",
+      "reports/img/zoom-teardrop-3-VBAT.png",
+      "reports/img/zoom-teardrop-4-VBUS.png",
+      "reports/img/zoom-J1.png",
+      "reports/img/zoom-J2.png",
+      "reports/img/zoom-SW1.png",
+      "reports/img/zoom-H1.png"
+    ],
+    "holes": {
+      "count": 13,
+      "missingInCache": [],
+      "log": "040"
+    }
+  },
+  "logs": [
+    {
+      "step": "plan",
+      "log": "030"
+    },
+    {
+      "step": "geometry",
+      "log": "031"
+    },
+    {
+      "step": "build",
+      "log": "032"
+    },
+    {
+      "step": "teardrops",
+      "log": "033"
+    },
+    {
+      "step": "pour",
+      "log": "034"
+    },
+    {
+      "step": "pcb-drc",
+      "log": "035"
+    },
+    {
+      "step": "sch-drc",
+      "log": "036"
+    },
+    {
+      "step": "screenshot-sch",
+      "log": "037"
+    },
+    {
+      "step": "screenshot-pcb",
+      "log": "038"
+    },
+    {
+      "step": "zoom",
+      "log": "039"
+    },
+    {
+      "step": "readback",
+      "log": "040"
+    }
+  ],
+  "ok": true,
+  "at": "2026-12-12T08:56:46.531Z"
+}

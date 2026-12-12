@@ -103,6 +103,8 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
       const ref = x.mapRef(pcb.edge.ref);
       const c = { ref, role: pcb.edge.role || 'user-facing', edge: G.NORMAL_EDGE[T.dir(sideDir(pcb.edge.side))], facing };
       if (c.role === 'internal') c.cableFrom = facing;
+      if (pcb.edge.overhang) c.overhang = pcb.edge.overhang;
+      if (pcb.edge.evidence) c.evidence = pcb.edge.evidence;
       if (pcb.edge.confirmed === false) c.confirmed = false;
       if (pcb.edge.note) c.note = pcb.edge.note;
       connectors.push(c);
@@ -164,12 +166,17 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
           const T = makeTransform({ x: c[0], y: c[1], rot: 0 });
           for (const v of inst.pcb.vias) vias.push({ net: v.net, at: T.pt(v.at), diameter: v.diameter, drill: v.drill });
           for (const k of inst.pcb.keepouts) keepouts.push({ ...transformKeepout(k, T, null), ref });
-          // 原理图：安装孔不画框，排在页面右侧（x ≈ 1130，框外的空白列）
-          const sx = 1110; const sy = 700 - 60 * i;
+          // 原理图：安装孔排在页面右侧（x ≈ 1130，功能块框外的空白列），每个孔一个框。
+          // 任务 04 实测：不画框时官方 build.js 的原理图版面检查报 L002（器件不在任何块框内）错误，构建不通过；
+          // 官方只把宽、高都大于 80 的矩形当作块框，而右侧空白列只有 65 宽（功能块框排到 x = 1105，A4 图框宽 1170），
+          // 所以框取 82 × 85，右边超出图框边线 18（只影响外观，官方检查不报错）。四个框上下间隔 5，不与功能块框重叠。
+          // 器件范围包括位号文字（在符号上方约 27～34）：符号放在框内偏下（oy = sy − 20），位号和下方的 GND 符号都留在框里。
+          const sx = 1110; const sy = 700 - 90 * i; const oy = sy - 20;
           const lp = inst.sch.place[localRef];
-          design.sch.place[ref] = [lp[0] + sx, lp[1] + sy, lp[2] || 0];
-          for (const w of inst.sch.wires || []) design.sch.wires.push({ net: w.net, points: w.points.map(([px, py]) => [px + sx, py + sy]), ...(w.label !== undefined ? { label: w.label } : {}) });
-          for (const f of inst.sch.flags || []) design.sch.flags.push({ net: f.net, at: [f.at[0] + sx, f.at[1] + sy], kind: f.kind });
+          design.sch.place[ref] = [lp[0] + sx, lp[1] + oy, lp[2] || 0];
+          if (design.sch.frames) design.sch.frames[String(design.blocks.length)] = [1106, sy - 25, 1188, sy + 60];
+          for (const w of inst.sch.wires || []) design.sch.wires.push({ net: w.net, points: w.points.map(([px, py]) => [px + sx, py + oy]), ...(w.label !== undefined ? { label: w.label } : {}) });
+          for (const f of inst.sch.flags || []) design.sch.flags.push({ net: f.net, at: [f.at[0] + sx, f.at[1] + oy], kind: f.kind });
           for (const gp of inst.geometry.parts) geometry.parts.push({ ...clone(gp), ref });
           for (const fp of inst.geometry.footprints) geometry.footprints.push({ ...clone(fp), ref });
           holes.push({ ref, at: c, r: g.keepoutR, drill: g.drill, pad: g.pad });

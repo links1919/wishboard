@@ -303,8 +303,9 @@
       "role": "internal",
       "ref": "J2",
       "facing": "+Y",
-      "confirmed": false,
-      "note": "JST PH 侧插座：按 ePH.pdf 第 4 页侧视图判断插口在加固片一侧（封装 −Y），块内旋转 180° 后朝 +Y；未核对 3D 模型，待任务 04 在客户端确认"
+      "confirmed": true,
+      "evidence": { "checked": ["封装层坐标", "截图", "作者在客户端 3D 视图确认（2026-12-12）", "方向正确"], "pending": [] },
+      "note": "JST PH 侧插座：插口在加固片一侧（封装 −Y，ePH.pdf 第 4 页侧视图），块内旋转 180° 后朝 +Y。任务 04 在客户端 4.1.126 按封装外形层和焊盘核对（信号焊盘 +115.2，加固片 −115.2），证据见 README；作者在客户端 3D 视图确认方向正确，2026-12-12"
     },
     "powerPaths": [
       { "net": "BAT_N", "from": "J2.2", "to": "Q1.7", "current_mA": "${max_mA}" }
@@ -524,7 +525,7 @@
       "title": "JST PH 系列产品目录（ePH.pdf）",
       "url": "https://www.jst-mfg.com/product/pdf/eng/ePH.pdf",
       "section": "第 4 页 Header (SMT type) – Side entry type（S2B-PH-SM4-TB）",
-      "note": "侧视图：信号脚从壳体后方伸出，插口在加固片一侧。据此判断插口朝封装坐标 −Y（加固片焊盘 3、4 一侧）。没有核对 3D 模型，待任务 04 在客户端确认"
+      "note": "侧视图：信号脚从壳体后方伸出，插口在加固片一侧。据此判断插口朝封装坐标 −Y（加固片焊盘 3、4 一侧）。任务 04 在客户端按封装外形层核对，确认无误（作者在客户端 3D 视图确认方向正确，2026-12-12）"
     },
     {
       "title": "DW01A 数据手册（Fortune Semiconductor）",

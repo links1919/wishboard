@@ -143,3 +143,17 @@ test('WL-OUT-003 通过：器件离板边 ≥ 40 mil，板边连接器豁免', (
 test('WL-OUT-003 不通过：电阻外框离下板边 25 mil', () => {
   expectStatus(makeBoard({ parts: [{ id: 'R1', fp: 'R0603', at: [500, 50, 0], pins: { 1: 'VCC', 2: 'GND' } }] }), 'WL-OUT-003', 'fail');
 });
+
+function lever(y, tipMil = 195.945) {
+  const overhang = { part: '拨杆', tipMil, bodyMil: 86.614, minMm: 1, maxInsetMm: 0.2 };
+  const connectors = [{ ref: 'SW1', role: 'user-facing', facing: '-Y', overhang }];
+  return makeBoard({ parts: [sw([500, y, 0])], meta: { layout: { connectors } } });
+}
+test('WL-MECH-008：拨杆缩在板内', () => expectStatus(lever(200), 'WL-MECH-008', 'fail'));
+test('WL-MECH-008：恰好伸出 1 mm', () => expectStatus(lever(90, 90 + mm2mil(1)), 'WL-MECH-008', 'pass'));
+test('WL-MECH-008：本体出板或内缩超过 0.2 mm', () => {
+  for (const y of [85, 95]) expectStatus(lever(y), 'WL-MECH-008', 'fail');
+});
+test('WL-OUT-003：拨杆可以出板，铜不能贴边', () => {
+  expectStatus(lever(35), 'WL-OUT-003', 'fail');
+});

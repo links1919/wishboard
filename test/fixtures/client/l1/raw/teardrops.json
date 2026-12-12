@@ -1,0 +1,52 @@
+{
+  "created": [
+    {
+      "id": "05bf31aa9a902914",
+      "net": "PROT_BAT_N",
+      "layer": 1,
+      "at": [
+        1480,
+        945
+      ]
+    },
+    {
+      "id": "dfd86e1b079bde87",
+      "net": "PROT_VCC",
+      "layer": 1,
+      "at": [
+        1740,
+        915
+      ]
+    },
+    {
+      "id": "d0abf7a5aed972ec",
+      "net": "VBAT",
+      "layer": 1,
+      "at": [
+        1795,
+        530
+      ]
+    },
+    {
+      "id": "da875109c54042e8",
+      "net": "VBUS",
+      "layer": 1,
+      "at": [
+        520,
+        890
+      ]
+    },
+    {
+      "id": "22f96f39f632adf2",
+      "net": "VSYS",
+      "layer": 1,
+      "at": [
+        700,
+        435
+      ]
+    }
+  ],
+  "errors": [],
+  "deleted": 0,
+  "saved": true
+}
