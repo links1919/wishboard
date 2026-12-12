@@ -1,0 +1,18 @@
+import * as G from '../geom/index.js';
+
+export const ZONE_MARGIN = 20;
+export function sensitiveZones(ctx) {
+  const shielded = new Set(ctx.layout.classes.shielded);
+  return ctx.partList.filter(p => p.kind === 'crystal' || (p.kind === 'inductor' && !shielded.has(p.id)))
+    .map(part => ({ part, rect: part.bbox && G.expandRect(part.bbox, ZONE_MARGIN),
+      own: new Set(part.pads.map(p => p.net).filter(Boolean)) }));
+}
+
+export function foreignCopper(ctx, { rect, own }) {
+  const tracks = new Map();
+  for (const s of ctx.segments) {
+    if (!own.has(s.net) && G.copperSegHitsRect(s.a, s.b, s.width, rect)) tracks.set(s.track.index, s.track);
+  }
+  const vias = ctx.vias.filter(v => !own.has(v.net) && G.pointRectDist(v.at, rect) < v.diameter / 2);
+  return { tracks: [...tracks.values()], vias };
+}

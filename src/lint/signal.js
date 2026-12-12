@@ -1,3 +1,4 @@
+import { sensitiveZones, foreignCopper } from './zones.js';
 // 信号类规则：WL-SIG-001、002、003、005、006（WL-SIG-004 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph } from './netgraph.js';
@@ -175,55 +176,38 @@ function sig005(ctx) {
   return { status, evidence: items.map((i) => i[1]).concat('净空尺寸以模组手册为准；铺铜是否避开要在客户端确认（构建后用 add-region.js 画禁布区）'), fix: status === PASS ? null : '把模组天线伸出或贴齐板边，按手册在 meta.layout.keepouts 中声明天线净空区，区内所有层不走线、不打过孔、不放器件' };
 }
 
-/** WL-SIG-006 晶振、电感下方的铜 */
+
+/** WL-SIG-006 晶振、非屏蔽电感下方的铜 */
 function sig006(ctx) {
-  const targets = ctx.partList.filter((p) => p.kind === 'crystal' || p.kind === 'inductor');
-  if (!targets.length) return na(['没有晶振或电感（位号 X、Y、L）']);
+  const targets = sensitiveZones(ctx);
+  if (!targets.length) return ctx.partList.some(p => p.kind === 'inductor') ? { status: PASS, evidence: ['屏蔽电感保留地'], fix: null } : na(['没有晶振或电感']);
   const g = needGeometry(ctx);
   if (g) return g;
-  const shielded = new Set(ctx.layout.classes.shielded);
   const items = [];
-  for (const t of targets) {
-    if (!t.bbox) { items.push([UNKNOWN, `${t.id}：没有坐标或封装数据`]); continue; }
-    const isX = t.kind === 'crystal';
-    const shield = !isX && shielded.has(t.id);
-    const kind = isX ? '晶振' : (shield ? '屏蔽电感' : `非屏蔽电感${ctx.layout.classes.hasKey('shielded') ? '' : '（未声明 classes.shielded，按非屏蔽处理）'}`);
-    const ownNets = new Set(t.pads.map((p) => p.net).filter(Boolean));
+  for (const zone of targets) {
+    const { part: t, rect: need } = zone;
+    if (!need) { items.push([UNKNOWN, `${t.id}：没有坐标或封装数据`]); continue; }
+    const kind = t.kind === 'crystal' ? '晶振' : '非屏蔽电感';
     const ko = ctx.layout.keepouts.find((k) => k.ref === t.id) || null;
     const keepGround = !!(ko && ko.keepGround && ko.reason);
     const sub = [];
-    // 1. 正下方任何层都不走信号线（本器件焊盘的引出段除外）
-    const bad = [];
-    for (const s of ctx.segments) {
-      if (!G.copperSegHitsRect(s.a, s.b, s.width, t.bbox)) continue;
-      const leadOut = ownNets.has(s.net) && t.pads.some((p) => p.net === s.net && (G.pointInRect(s.a, p.rect, 0.01) || G.pointInRect(s.b, p.rect, 0.01)));
-      if (leadOut) continue;
-      if (ctx.isGround(s.net) && (shield || keepGround)) continue;
-      bad.push(s.track);
-    }
-    const badU = [...new Map(bad.map((x) => [x.index, x])).values()];
-    sub.push([badU.length ? FAIL : PASS, badU.length ? `外框下方有走线 ${badU.map((x) => `#${x.index}（${x.net}，层 ${x.layer}）`).join('、')}` : '外框下方没有走线（本器件焊盘的引出段除外）']);
-    // 2. 过孔
-    const vias = ctx.vias.filter((v) => G.pointRectDist(v.at, t.bbox) < v.diameter / 2 && !(ctx.isGround(v.net) && (shield || keepGround)));
-    sub.push([vias.length ? FAIL : PASS, vias.length ? `外框下方有过孔 ${vias.map((v) => `${v.net}@${pt(v.at)}`).join('、')}` : '外框下方没有过孔']);
-    // 3. 禁铺区声明
-    if (shield) sub.push([PASS, '屏蔽电感保留地，不需要禁铺区']);
+    const { tracks: badU, vias } = foreignCopper(ctx, zone);
+    sub.push([badU.length ? FAIL : PASS, badU.length ? `外扩框有其他网络走线 ${badU.map(x => `#${x.index}（${x.net}，层 ${x.layer}）`).join('、')}` : '无其他网络走线']);
+    sub.push([vias.length ? FAIL : PASS, vias.length ? `外扩框有其他网络过孔 ${vias.map(v => `${v.net}@${pt(v.at)}`).join('、')}` : '无其他网络过孔']);
+    // 禁铺区声明独立于走线检查
+    if (!ko) sub.push([FAIL, `meta.layout.keepouts 中没有 ref = "${t.id}" 的禁铺区（应覆盖外框外扩 20 mil：${rectText(need)}）`]);
+    else if (keepGround) sub.push([PASS, `${ko.id} 声明保留地（keepGround），依据：${ko.reason}——偏离 WishBoard 默认值，需在运行记录中写明`]);
     else {
-      const need = G.expandRect(t.bbox, 20);
-      if (!ko) sub.push([FAIL, `meta.layout.keepouts 中没有 ref = "${t.id}" 的禁铺区（应覆盖外框外扩 20 mil：${rectText(need)}）`]);
-      else if (keepGround) sub.push([PASS, `${ko.id} 声明保留地（keepGround），依据：${ko.reason}——偏离 WishBoard 默认值，需在运行记录中写明`]);
-      else {
-        const covers = G.rectInRect(need, ko.rect, 0.5);
-        const allLayers = ko.layers === 'all' || (ko.layers.includes(1) && ko.layers.includes(2));
-        const copper = ko.prohibit.some((p) => ['COPPER', 'FILL', 'PLANE', 'POUR'].includes(p));
-        const ok = covers && allLayers && copper;
-        sub.push([ok ? PASS : FAIL, `${ko.id}：${covers ? '覆盖外框外扩 20 mil' : `没有覆盖外框外扩 20 mil（需要 ${rectText(need)}）`}；${allLayers ? '所有层' : `只有层 ${ko.layers.join('、')}`}；禁止 ${ko.prohibit.join('、')}${copper ? '' : '（缺少 COPPER）'}`]);
-      }
+      const covers = G.rectInRect(need, ko.rect, 0.5);
+      const allLayers = ko.layers === 'all' || (ko.layers.includes(1) && ko.layers.includes(2));
+      const copper = ko.prohibit.some((p) => ['COPPER', 'FILL', 'PLANE', 'POUR'].includes(p));
+      const ok = covers && allLayers && copper;
+      sub.push([ok ? PASS : FAIL, `${ko.id}：${covers ? '覆盖外框外扩 20 mil' : `没有覆盖外框外扩 20 mil（需要 ${rectText(need)}）`}；${allLayers ? '所有层' : `只有层 ${ko.layers.join('、')}`}；禁止 ${ko.prohibit.join('、')}${copper ? '' : '（缺少 COPPER）'}`]);
     }
     items.push([combine(sub.map((s) => s[0])), `${t.id}（${kind}）：${sub.map((s) => s[1]).join('；')}`]);
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]).concat('铺铜实际是否避开要在客户端确认；禁铺区构建后可以用 add-region.js 画出'), fix: status === PASS ? null : '晶振和非屏蔽电感正下方所有层不走线、不打过孔，并在 meta.layout.keepouts 中声明禁铺区（外框外扩 ≥ 20 mil）；手册明确要求保留地时写 keepGround 和 reason' };
+  return { status, evidence: items.map((i) => i[1]).concat('铺铜实际是否避开要在客户端确认；禁铺区构建后可以用 add-region.js 画出'), fix: status === PASS ? null : '晶振和非屏蔽电感外框外扩 20 mil 内不走其他网络的线、不打其他网络的过孔，并在 meta.layout.keepouts 中声明禁铺区（外框外扩 ≥ 20 mil）；手册明确要求保留地时写 keepGround 和 reason' };
 }
 
 export const rules = { 'WL-SIG-001': sig001, 'WL-SIG-002': sig002, 'WL-SIG-003': sig003, 'WL-SIG-005': sig005, 'WL-SIG-006': sig006 };

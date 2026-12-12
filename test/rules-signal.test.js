@@ -89,3 +89,11 @@ test('WL-SIG-006 屏蔽电感保留地；非屏蔽电感下方连 GND 走线也�
   expectStatus(makeBoard({ parts: [l1], tracks: gnd, meta: { layout: { classes: { shielded: ['L1'] } } } }), 'WL-SIG-006', 'pass');
   expectStatus(makeBoard({ parts: [l1], tracks: gnd }), 'WL-SIG-006', 'fail');
 });
+
+test('WL-SIG-006 自网非引出段和过孔不拦截，外扩带内检查异网铜', () => {
+  const board = (net, vn) => makeBoard({ parts: [x1], tracks: [track(net, [[500,630],[900,630]],10,2)],
+    vias: [via(vn,700,770)], meta: { layout: { keepouts: [x1Ko] } } });
+  expectStatus(board('XIN','XOUT'),'WL-SIG-006','pass');
+  expectStatus(board('LED','XOUT'),'WL-SIG-006','fail');
+  expectStatus(board('XIN','LED'),'WL-SIG-006','fail');
+});

@@ -542,6 +542,7 @@ export function routeDesign(design, geometry, opts = {}) {
       reason: r.reason, verify: r.verify, floorplan: opts.floorplan || null, spec: opts.spec || null, context: opts.context || 'standalone',
       infoOf: (n) => info.get(n) || null, tryOption: opts.tryOption !== undefined ? opts.tryOption : standaloneTry(design, geometry, opts)
     }));
+    if (opts.explainFailures) failures.at(-1).explain = explainNet(S, info.get(net));
   }
 
   // ---------------------------------------------------------------- T 形接头泪滴声明（03g 第 3.4 节）

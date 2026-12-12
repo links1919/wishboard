@@ -342,7 +342,7 @@ function parsePourRect(path) {
 }
 
 /** 作者在 EasyEDA 里设的规则：默认安全间距（取矩阵里出现最多的值）、最小线宽、最小孔径、过孔默认尺寸。 */
-function readAuthorRules(pcb) {
+export function readAuthorRules(pcb) {
   const out = {};
   const pick = (kind) => Object.entries(pcb.rules).filter(([k]) => k.startsWith(`${kind}/`)).map(([k, v]) => ({ name: k.slice(kind.length + 1), ...v }));
   const def = (list) => list.find((r) => r.state === 'DEFAULT') || list[0];

@@ -1,0 +1,46 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from '../args.js';
+import { InputError } from '../../lint/load.js';
+
+async function exam([cmd,...args],io) {
+  try {
+    const { pack, load, json, read, external } = await import('../../exam/pack.js');
+    if (cmd === 'pack') {
+      const a = parseArgs(args,{ positional: 1, values: ['out','mode','hole-edge-mm','hole-drill-mm','hole-pad-mm'] });
+      if (!a._[0] || !a.out) throw Error('需要原理图副本和 --out 新目录');
+      const holes = {};
+      for (const key of ['edge','drill','pad']) {
+        const v = a[`hole-${key}-mm`];
+        if (v !== undefined) holes[key] = Number(v);
+      }
+      io.stdout(pack(a._[0],a.out,a.mode,holes).join('、'));
+    } else if (cmd === 'baseline' && args.length === 1) {
+      const { baseline } = await import('../../exam/placement.js');
+      const dir = external(args[0]), file = path.join(dir,'placement.json');
+      if (read(file).some(p => p.x !== null || p.y !== null || p.rot !== null || p.side !== null)) throw Error('只能填空模板');
+      fs.writeFileSync(file,json(baseline(load(dir))));
+      io.stdout('已填写程序笨摆放');
+    } else throw Error('需要 pack 或 baseline');
+    return 0;
+  } catch (e) { throw new InputError(e.message); }
+}
+
+async function place([cmd,...args],io) {
+  if (['check','try'].includes(cmd) && !args.length) {
+    const { attempt } = await import('../../exam/run.js');
+    try { io.stdout(attempt(process.cwd(),cmd)); return 0; }
+    catch (e) { io.stderr(e.message); return 1; }
+  }
+  if (cmd !== 'score') throw new InputError('需要 check、try 或 score');
+  const a = parseArgs(args,{ positional: 1, values: ['pack','ref','out','name','others'] });
+  if (!a._[0] || !a.pack) throw new InputError('需要 placement.json 和 --pack 考场目录');
+  const { score } = await import('../../exam/score.js');
+  try { io.stdout(score(a._[0],a)); return 0; }
+  catch (e) { throw new InputError(e.message); }
+}
+
+export const commands = [
+  { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], examples: ['node bin/wish.js exam pack --help'], run: exam },
+  { name: 'place', summary: '检查、试布或考后评分', usage: ['node bin/wish.js place check', 'node bin/wish.js place try', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
+];

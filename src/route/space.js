@@ -1,3 +1,4 @@
+import { sensitiveZones } from '../lint/zones.js';
 // 布线空间：网格、按线宽预计算的“能走”表、过孔表、按规则算的代价场，以及工具已布的铜（auto）。
 //   - 固定障碍来自 drc-lite 的 buildObstacles：别的网络的焊盘、走线、过孔，禁布区；板边用 pcb.rules.edgeClearance；
 //   - 每种线宽两张表：fixed（只有固定障碍）和 live（再加上工具已布的走线和过孔）。拆线时 live 从 fixed 重建；
@@ -8,8 +9,7 @@ import { buildContext } from '../lint/context.js';
 import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
 
 const COPPER = new Set(['pad', 'track', 'via']);
-/** 晶振、非屏蔽电感下方禁走线区：器件外框外扩多少（mil）。和 WL-SIG-006 的禁铺区要求一致。 */
-export const ZONE_MARGIN = 20;
+export { ZONE_MARGIN } from '../lint/zones.js';
 const TRACK_BAN = ['COPPER', 'TRACK', 'FILL', 'PLANE'];
 const VIA_BAN = ['COPPER', 'VIA'];
 export const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -74,13 +74,10 @@ export class Space {
    */
   buildZones() {
     this.zones = [];
-    const shielded = new Set(this.ctx.layout.classes.shielded);
-    for (const p of this.ctx.partList) {
-      if (!(p.kind === 'crystal' || (p.kind === 'inductor' && !shielded.has(p.id))) || !p.bbox) continue;
-      const rect = G.expandRect(p.bbox, ZONE_MARGIN);
+    for (const { part: p, rect, own } of sensitiveZones(this.ctx)) {
+      if (!rect) continue;
       const pads = p.pads.filter((q) => q.net);
       const shape = { type: 'poly', points: [[rect.x1, rect.y1], [rect.x2, rect.y1], [rect.x2, rect.y2], [rect.x1, rect.y2]] };
-      const own = new Set(pads.map((q) => q.net));
       const obstacle = { id: `zone ${p.id}`, kind: 'zone', net: null, ref: p.id, layers: [1, 2], shape, allowNets: own };
       this.zones.push({ ref: p.id, rect, shape, own, owners: pads.map((q) => ({ at: q.at, code: this.codeOf(q.net) })), obstacle });
       this.fixedObs.push(obstacle);

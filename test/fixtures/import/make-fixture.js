@@ -157,7 +157,7 @@ function pcbDoc({ breakNetlist }) {
 }
 
 /** 生成 .epro2 字节。 */
-export function buildFixture({ breakNetlist = false } = {}) {
+export function buildFixture({ breakNetlist = false, blank = false } = {}) {
   const lines = [
     ...footprintDoc('fp-hdr', 'HDR-1x2', [tht('1', 0), tht('2', -100)], box(-40, 40, 40, -140)),
     ...footprintDoc('fp-r', 'R0603', [smd('1', -35), smd('2', 35)], box(-60, 30, 60, -30)),
@@ -169,7 +169,7 @@ export function buildFixture({ breakNetlist = false } = {}) {
     ...deviceDoc('dev-c', 'C0603', { Symbol: 'sym-2pin', Footprint: 'fp-r', 'Supplier Part': 'C000003' }),
     ...deviceDoc('dev-gnd', 'Ground-GND', { Symbol: 'sym-gnd', 'Global Net Name': 'GND' }),
     ...schematicDoc(),
-    ...pcbDoc({ breakNetlist })
+    ...(blank ? [] : pcbDoc({ breakNetlist }))
   ];
   const epru = Buffer.from(`${lines.join('\n')}\n`, 'utf8');
   const project = Buffer.from(JSON.stringify({ title: '迷你测试工程', editorVersion: '4.1.126' }), 'utf8');
