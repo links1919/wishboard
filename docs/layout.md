@@ -58,7 +58,7 @@ node bin/wish.js compose --spec <spec.json> --blocks <blocks.json> [--design 旧
 | FP-M01 | 块占用了安装孔区：孔心 ± 154 mil 的方形，加上禁布圆 |
 | FP-K01 | 块进入板级禁布区 |
 | FP-W01（提醒） | 坐标不在 5 mil 网格上 |
-| FP-A01（提示，info 级，不卡关） | 同一块间网络的两个块锚点在一个方向上只差 0 ～ `routeBeauty.stepMax`（默认 30 mil，WishBoard 默认值，待校准，可在 `meta.layout.routeBeauty` 覆盖）而另一个方向上相距更远：布线器只能拐一个小台阶（WL-RTE-016）。提示给出具体挪法（“一块向 x+ 移 N mil，或另一块向 x− 移 N mil”），每个挪法先在平面布局副本上跑 `checkFloorplan`，只列出不引入其他 FP 问题、也不产生新的同类提示的挪法；两个都不行就不提示。 |
+| FP-A01（提示，info 级，不卡关） | 同一块间网络的两个块锚点在一个方向上只差 0 ～ `routeBeauty.stepMax`（默认 30 mil，WishBoard 默认值，待校准，可在 `meta.layout.routeBeauty` 覆盖）而另一个方向上相距更远。**先试布，有效才提示**：有候选时在内存里 expand + wish route 试布（第 5 步 check 提供试布函数，`src/pipeline/impl/trial.js`），该网络试布后确实有小台阶（WL-RTE-016）才继续；每个挪法（一块移 N mil 对齐）先在副本上跑 `checkFloorplan`（不引出其他 FP 问题），再在副本上重新试布，只有“该网络小台阶减少、整板总弯不增加、非地过孔不增加、drc-lite 0、线长增加 ≤ 2 %”才列出，选项里写出试布得到的数字（“试布：小台阶 1→0，总弯 56→54，线长 3327.9→3337.9，过孔不变”）；两个挪法都不满足就不提示；没有候选时不试布。锚点差几 mil 但试布没有小台阶（布线器直接接焊盘）不提示 |
 
 安装孔不写在 `blocks` 里。expand 按 `mounting` 在四角各放一个 `mounting-holes` 块（H1～H4）。孔心离板边的距离取以下三者中最大的一个，再向上取到 5 mil 网格：
 

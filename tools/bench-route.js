@@ -20,6 +20,8 @@ import { loadLibrary } from '../src/blocks/load.js';
 import { loadBoard } from '../src/boards/index.js';
 import { compose } from '../src/compose/index.js';
 import { expand } from '../src/floorplan/expand.js';
+import { checkFloorplan } from '../src/floorplan/check.js';
+import { makeTrial } from '../src/pipeline/impl/trial.js';
 import { routeDesign } from '../src/route/router.js';
 import { autoRoutes } from '../src/pipeline/impl/route.js';
 import { replayCase } from '../src/cases/replay.js';
@@ -34,7 +36,8 @@ import { previewSvg } from './preview-svg.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD = '555-breathing-typec';
-const SPEC = path.join(ROOT, 'cases', '01-555-breathing-typec', 'golden', 'spec.json');
+const GOLDEN = path.join(ROOT, 'cases', '01-555-breathing-typec', 'golden');
+const SPEC = path.join(GOLDEN, 'spec.json');
 const BASELINE = path.join(ROOT, 'runs', '2026-12-06_opus-5.5_555', 'design');
 const NOW = new Date('2026-12-08T00:00:00Z');
 const BEAUTY_RULE_IDS = new Set(['WL-RTE-016', 'WL-RTE-017', 'WL-RTE-018']);
@@ -255,6 +258,20 @@ export function humanBoard() {
   return { design: ex.design, geometry: ex.geometry, tracks, vias, spec, library, board: b, composed, trim: ex.trim };
 }
 
+/** B1 的 golden 平面布局在第 5 步产生的 FP-A01 提示（先试布再提示）：返回提示原文、试布次数和耗时。 */
+function b1AlignHint(spec, library) {
+  const blocksDoc = readJson(path.join(GOLDEN, 'blocks.json'));
+  const floorplan = readJson(path.join(GOLDEN, 'floorplan.json'));
+  const composed = compose({ spec, blocksDoc, library });
+  let runs = 0;
+  const real = makeTrial({ composed, library, spec });
+  const trial = (f) => { runs += 1; return real(f); };
+  const t0 = Date.now();
+  const r = checkFloorplan({ floorplan, composed, library, spec, trial });
+  const ms = Date.now() - t0;
+  return { runs, ms, hints: r.issues.filter((i) => i.code === 'FP-A01').map((i) => `${i.msg}。${i.fix}`) };
+}
+
 /** B1：用例 01 的 L2 回放，第 7 步由 wish route 布线。 */
 export async function benchB1() {
   const t0 = Date.now();
@@ -269,11 +286,12 @@ export async function benchB1() {
     const autoVias = design.pcb.vias.slice(a.vias.from, a.vias.from + a.vias.count).map((v) => ({ ...v, kind: report.fanout.added.some((f) => f.at[0] === v.at[0] && f.at[1] === v.at[1]) ? 'fanout' : 'route' }));
     const h = humanBoard();
     const fp = design.meta.wishboard.floorplan;
+    const align = b1AlignHint(h.spec, h.library);
     return summary('B1', {
       design, geometry, report, autoTracks, autoVias, cmp: h, cmpTracks: h.tracks, cmpVias: h.vias, samePlacement: false, trim: report.trim || null, cmpTrim: h.trim,
       stitchVias: design.pcb.vias.length - (a.vias.from + a.vias.count),
       elapsed: report.elapsed_ms,
-      note: `平面布局 golden/floorplan.json：板子 ${r1(design.board.width / 39.37)} × ${r1(design.board.height / 39.37)} mm，${Object.entries(fp.blocks).map(([k, v]) => `${k} (${v.x}, ${v.y})${v.rot ? ` rot ${v.rot}` : ''}`).join('、')}；对比对象为 L1 板模板（54 × 37 mm，自 03g 起同样由 wish route 自动布线）。L2 回放全程 ${Date.now() - t0} ms（第 1～7 步），其中布线 ${report.elapsed_ms} ms`
+      note: `平面布局 golden/floorplan.json：板子 ${r1(design.board.width / 39.37)} × ${r1(design.board.height / 39.37)} mm，${Object.entries(fp.blocks).map(([k, v]) => `${k} (${v.x}, ${v.y})${v.rot ? ` rot ${v.rot}` : ''}`).join('、')}；对比对象为 L1 板模板（54 × 37 mm，自 03g 起同样由 wish route 自动布线）。L2 回放全程 ${Date.now() - t0} ms（第 1～7 步），其中布线 ${report.elapsed_ms} ms；第 5 步 FP-A01 先试布再提示：试布 ${align.runs} 次，多出 ${align.ms} ms${align.hints.length ? `，提示：${align.hints.join(' ｜ ')}` : '，没有提示'}`
     });
   } finally {
     fs.rmSync(path.dirname(r.work), { recursive: true, force: true });

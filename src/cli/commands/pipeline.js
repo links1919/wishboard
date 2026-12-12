@@ -119,7 +119,7 @@ async function check(argv, io) {
   for (const n of r.result.notes || []) lines.push(`说明：${n}`);
   lines.push(summaryLine(r.result.issues));
   if (r.ok && r.result.issues.some((i) => i.code === 'FP-A01')) {
-    lines.push('可选的小改动（FP-A01，选一个，不改也行）：上面 FP-A01 的“修改”里列了挪法。选 A/B 就改 floorplan.json 再运行 check；选“不改”就照下面的下一步继续');
+    lines.push('可选的小改动（FP-A01，选一个，不改也行）：上面 FP-A01 的“修改”里的每个挪法都已经试布验证过（括号里是试布的实际数字）。选 A/B 就改 floorplan.json 再运行 check；选“不改”就照下面的下一步继续');
   }
   if (r.ok) {
     if (r.state.current) {

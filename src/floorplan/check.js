@@ -2,8 +2,9 @@
 //   FP-S01 格式；FP-B01/B02 实例缺位置或多写；FP-D01/D02 板子尺寸没取整或超出 spec 上限；
 //   FP-O01 块出板框；FP-G01 块外框重叠或间隙不足；FP-E01/E02 必须贴边的块没贴边或朝外的一侧没对着板边；
 //   FP-M01 占用安装孔禁布圆；FP-K01 进入禁布区（天线净空等）；FP-W01 坐标不在 5 mil 网格（提醒）；
-//   FP-A01（只是提示，不阻断）同网络锚点差一点没对齐：两个块的同网络锚点在一个方向上只差 0～stepMax（默认 30 mil），布线器只能拐一个小台阶；
-//   给出“哪个块向哪个方向移多少 mil”两种挪法，每种都先在副本上跑一遍本检查，只列不会引出其他 FP 问题、也不会弄歪别的对齐的挪法。
+//   FP-A01（只是提示，不阻断）同网络锚点差一点没对齐：两个块的同网络锚点在一个方向上只差 0～stepMax（默认 30 mil）；
+//   先试布验证（调用方传入 trial，见 src/pipeline/impl/trial.js）：该网络试布后确实有小台阶，才给出“哪个块向哪个方向移多少 mil”的两种挪法，
+//   每种挪法先在副本上跑一遍本检查、再在副本上试布，只列“小台阶减少、总弯不增加、非地过孔不增加、drc-lite 0、线长增加 ≤ 2 %”的挪法，选项里写出试布的实际数字。
 import * as G from '../geom/index.js';
 import { issue } from '../pipeline/issues.js';
 import { validateWith } from '../schema/index.js';
@@ -47,9 +48,11 @@ export function templateTooBig(boardId, floorplan, spec) {
  * @param {object} o
  * @param {string|null} [o.boardId] L1：布局来自这个板模板（尺寸超限时的建议不同）
  * @param {object|null} [o.routeBeauty] meta.layout 形状的对象（L1 板模板的 layout-intent.json），FP-A01 读其中的 routeBeauty.stepMax_mil 覆盖值；默认 30 mil
- * @param {boolean} [o.hints] false：不生成 FP-A01 提示（FP-A01 在副本上试挪法时自己用，避免递归）
+ * @param {boolean} [o.hints] false：不生成 FP-A01 提示
+ * @param {((floorplan: object) => object)|null} [o.trial] 试布函数（src/pipeline/impl/trial.js 的 makeTrial）：在内存里展开并布线，返回实测指标。
+ *   FP-A01 必须先试布验证；没有提供试布函数时不给 FP-A01 提示，也不会为了提示去布线
  */
-export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null, routeBeauty = null, hints = true }) {
+export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null, routeBeauty = null, hints = true, trial = null }) {
   const issues = [];
   const notes = [];
   const schemaErrors = validateWith('floorplan', floorplan);
@@ -180,8 +183,8 @@ export function checkFloorplan({ floorplan, composed, library, spec = null, boar
     }
   }
   notes.push(`板子 ${floorplan.board.width_mm} × ${floorplan.board.height_mm} mm（${W} × ${H} mil），${placed.length} 个块，安装孔：${mount.type === 'none' ? '不打' : `${mount.screw} ${mount.type === 'grounded' ? '接地' : '绝缘'} × 4`}`);
-  if (hints && !issues.some((i) => i.level === 'error')) {
-    const a01 = alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline: issues });
+  if (hints && trial && !issues.some((i) => i.level === 'error')) {
+    const a01 = alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline: issues, trial });
     issues.push(...a01.issues);
     notes.push(...a01.notes);
   }
@@ -228,20 +231,42 @@ export function nearMisses(placed, stepMax) {
 }
 
 const f1 = (v) => String(Math.round(v * 10) / 10);
-const DIR_TEXT = { x: ['x+', 'x−'], y: ['y+', 'y−'] };
+
+const sumOf = (m, nets) => nets.reduce((x, n) => x + (m[n] || 0), 0);
 
 /**
- * FP-A01：同网络锚点差一点没对齐。
- * 每个“差一点”有两种挪法：让 b 所在的块移 d 对齐到 a，或让 a 所在的块移 d 对齐到 b。
- * 每种挪法都在 floorplan 的副本上重新跑 checkFloorplan，只有不引出新的 FP 问题（重叠、出板、禁布、坐标不在网格等）、
- * 也不制造新的“差一点没对齐”的挪法才列出；两种都不行就不提示。
+ * FP-A01：同网络锚点差一点没对齐——先试布，有效才提示（任务 03g 审核意见二）。
+ * 只比较锚点坐标会误报：布线器优先直接接焊盘，常常根本不走锚点，锚点差几 mil 不等于真有小台阶。
+ * 所以：
+ *   1. 没有“差一点”的候选就不试布（平时不多花时间）；
+ *   2. 有候选时先按当前平面布局试布一次（trial：expand + wish route，不写文件），该网络没有 WL-RTE-016 的小台阶就不继续；
+ *      （可简化项不用单独判断：只有小台阶能让“小台阶数减少”，没有小台阶的网络不可能有挪法通过下面的条件）
+ *   3. 每个挪法先在副本上跑 checkFloorplan（不引出新的 FP 问题、不制造新的“差一点”），再在副本上试布，同时满足才列出：
+ *      该网络小台阶数减少、整板总弯数不增加、非地过孔不增加、drc-lite 0 错误且全部连通、线长增加不超过 2 %；
+ *   4. 选项里写出试布得到的实际数字；两个挪法都不满足就不提示。
  */
-function alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline }) {
+const LENGTH_TOLERANCE = 0.02;
+
+function alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, placed, baseline, trial }) {
   const stepMax = stepMaxOf(routeBeauty);
   const misses = nearMisses(placed, stepMax);
   if (!misses.length) return { issues: [], notes: [] };
   const missKeys = new Set(misses.map((m) => m.key));
   const baseKeys = new Set(baseline.map((i) => `${i.code}|${i.where}`));
+  const memo = new Map();
+  let runs = 0;
+  const tryFp = (fp) => {
+    const k = JSON.stringify(fp);
+    if (!memo.has(k)) {
+      runs += 1;
+      let r;
+      try { r = trial(fp); } catch (e) { r = { ok: false, why: e.message }; }
+      memo.set(k, r || { ok: false });
+    }
+    return memo.get(k);
+  };
+  const base = tryFp(floorplan);
+  if (!base.ok) return { issues: [], notes: [`FP-A01：有 ${misses.length} 处同网络锚点差一点没对齐，但当前布局试布没有布通，不提示（试布 ${runs} 次）`] };
   const group = new Map();
   for (const m of misses) {
     const delta = m.a.at[m.k] - m.b.at[m.k]; // b 所在的块移动 delta 就对齐到 a
@@ -251,6 +276,9 @@ function alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, 
   }
   const issues = [];
   for (const g of group.values()) {
+    const nets = [...new Set(g.nets)].filter((n) => (base.steps[n] || 0) > 0);
+    if (!nets.length) continue; // 试布里这些网络没有小台阶：锚点差几 mil 并没有变成小台阶
+    const stepsBefore = sumOf(base.steps, nets);
     const options = [];
     for (const [inst, delta] of [[g.b.inst, g.delta], [g.a.inst, -g.delta]]) {
       const copy = JSON.parse(JSON.stringify(floorplan));
@@ -261,17 +289,28 @@ function alignHints({ floorplan, composed, library, spec, boardId, routeBeauty, 
       const fresh = r.issues.filter((i) => !baseKeys.has(`${i.code}|${i.where}`));
       if (fresh.length) continue;
       if (nearMisses(r.placed, stepMax).some((m) => !missKeys.has(m.key))) continue;
-      options.push({ inst, delta, key, from, to: from + delta });
+      const t = tryFp(copy);
+      if (!t.ok || t.unconnected > 0 || t.drc !== 0) continue;
+      const stepsAfter = sumOf(t.steps, nets);
+      if (!(stepsAfter < stepsBefore)) continue;
+      if (t.bends > base.bends || t.vias > base.vias) continue;
+      if (t.length > base.length * (1 + LENGTH_TOLERANCE) + 1e-9) continue;
+      options.push({ inst, delta, key, from, to: from + delta, stepsBefore, stepsAfter, bendsAfter: t.bends, lengthAfter: t.length, viasAfter: t.vias });
     }
     if (!options.length) continue;
     const d = Math.abs(g.delta);
-    const dirText = (o) => `${o.inst} 向 ${DIR_TEXT[g.axis][o.delta > 0 ? 0 : 1]} 移 ${f1(Math.abs(o.delta))} mil（${o.key} ${f1(o.from)} → ${f1(o.to)}）`;
-    const nets = [...new Set(g.nets)].join('、');
+    const netText = nets.join('、');
+    const optText = (o) => `${o.inst} 的 ${o.key} 由 ${f1(o.from)} 改为 ${f1(o.to)}（试布：小台阶 ${o.stepsBefore}→${o.stepsAfter}，总弯 ${base.bends}→${o.bendsAfter}，线长 ${f1(base.length)}→${f1(o.lengthAfter)}，${o.viasAfter === base.vias ? '过孔不变' : `过孔 ${base.vias}→${o.viasAfter}`}）`;
     issues.push(issue('FP-A01', 'info', `floorplan.blocks.${g.a.inst} / ${g.b.inst}`,
-      `${g.a.inst} 与 ${g.b.inst} 的 ${nets} 锚点在 ${g.axis} 方向只差 ${f1(d)} mil（另一方向相距 ${f1(g.other)} mil）：布线器只能拐一个小台阶（WL-RTE-016），平面布局挪一下就能对齐`,
-      `选一个：${options.map((o, i) => `${'ABC'[i]}. ${dirText(o)}`).join('；')}，${nets} 两端锚点即可对齐，省掉一个小台阶；${'ABC'[options.length]}. 不改（接受这个小台阶）。选 ${options.map((_, i) => 'ABC'[i]).join('、')} 要改 floorplan.json 并重新运行 check`));
+      `试布显示 ${netText} 有 ${stepsBefore} 个小台阶（WL-RTE-016）；${g.a.inst} 与 ${g.b.inst} 的 ${netText} 锚点在 ${g.axis} 方向只差 ${f1(d)} mil（另一方向相距 ${f1(g.other)} mil），平面布局挪一下就能对齐`,
+      `选一个：${options.map((o, i) => `${'ABC'[i]}. ${optText(o)}`).join('；')}；${'ABC'[options.length]}. 不改（接受这个小台阶）。选 ${options.map((_, i) => 'ABC'[i]).join('、')} 要改 floorplan.json 并重新运行 check`));
   }
-  return { issues, notes: issues.length ? [`FP-A01：${issues.length} 处同网络锚点差一点没对齐（只是提示，不阻断；阈值 stepMax = ${stepMax} mil）`] : [] };
+  return {
+    issues,
+    notes: [issues.length
+      ? `FP-A01：${issues.length} 处同网络锚点差一点没对齐，试布验证有好处（试布 ${runs} 次；只是提示，不阻断；阈值 stepMax = ${stepMax} mil）`
+      : `FP-A01：有 ${misses.length} 处同网络锚点差一点没对齐，试布验证没有好处（没有小台阶，或挪法不能减少小台阶），不提示（试布 ${runs} 次）`]
+  };
 }
 
 function opp(d) {

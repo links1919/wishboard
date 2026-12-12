@@ -193,7 +193,7 @@ test('FP-W01 坐标不在 5 mil 网格（提醒，不阻止）', () => {
   const fp = clone(board.floorplan); fp.blocks.led.x = 767;
   const i = one(fp, 'FP-W01');
   assert.equal(i.level, 'warning');
-  assert.match(i.fix, /改成 \(765, 65\)/);
+  assert.match(i.fix, /改成 \(765, 40\)/);
 });
 
 test('FP-D02 在 L1（布局来自板模板）：不能让模型“改成 ≤ 上限”，改为回第 2 步问用户能否放宽；L2 的建议不变', () => {
