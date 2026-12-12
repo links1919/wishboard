@@ -31,7 +31,7 @@ function out003(ctx) {
   // 仅面向操作端的那一边允许贴边；本体退距由 WL-MECH-008 约束。
   const moving = new Map(ctx.layout.connectors.filter((c) => c.overhang).map((c) => [c.ref, G.NORMAL_EDGE[c.facing]]));
   const declared = new Set(ctx.layout.connectors.map((c) => String(c.ref)));
-  const exempt = (p) => declared.has(p.id) || p.kind === 'connector' || p.kind === 'switch' || p.kind === 'mountingHole';
+  const exempt = (p) => declared.has(p.id) || p.kind === 'connector' || p.kind === 'switch' || p.kind === 'mountingHole' || p.kind === 'header';
   const list = ctx.partList.filter((p) => p.bbox && (moving.has(p.id) || !exempt(p)));
   if (!list.length) return na(['没有需要检查的非边缘器件']);
   const bad = [];
@@ -46,7 +46,7 @@ function out003(ctx) {
     if (ne.dist < LIMIT) bad.push({ id: p.id, ...ne });
   }
   const exemptIds = ctx.partList.filter((p) => p.bbox && !moving.has(p.id) && exempt(p)).map((p) => p.id);
-  const head = `检查 ${list.length} 个器件${moving.size ? `（${[...moving.keys()].join("、")} 仅操作侧豁免）` : ""}；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔）`;
+  const head = `检查 ${list.length} 个器件${moving.size ? `（${[...moving.keys()].join("、")} 仅操作侧豁免）` : ""}；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔、排针 header）`;
   if (bad.length) {
     bad.sort((a, b) => a.dist - b.dist);
     return fail([head, listText(bad.map((b) => `${b.id} 外框距${EDGE_CN[b.edge]}板边 ${f1(b.dist)} mil < ${LIMIT} mil`))], `把这些器件向板内移动，外框到板边 ≥ ${LIMIT} mil`);

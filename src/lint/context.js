@@ -11,11 +11,18 @@ export function isNC(net) {
   return net === null || net === undefined || net === '' || /^NC$/i.test(String(net));
 }
 
+/** 位号 H1、H2… 既可能是安装孔，也常被用作排针（Header）。只有 ≤ 1 个引脚、或型号写明是孔/螺丝孔时才当安装孔。 */
+function holeLike(part) {
+  const pins = part && part.pins && typeof part.pins === 'object' ? Object.keys(part.pins).length : 0;
+  if (/mount|hole|screw|安装孔|螺丝|螺孔/i.test(String(part.ic || ''))) return true;
+  return pins <= 1;
+}
+
 /** 按位号前缀和型号给器件分类。meta.layout.connectors 中声明的器件按声明归为连接器或开关。 */
 export function classify(part) {
   const id = String(part.id || '');
   const ic = String(part.ic || '');
-  if (/^(MH|H)\d+$/i.test(id)) return 'mountingHole';
+  if (/^MH\d+$/i.test(id) || (/^H\d+$/i.test(id) && holeLike(part))) return 'mountingHole';
   if (/^TP\d+/i.test(id)) return 'testPoint';
   if (/^(J|CN|CON|USB)\d+/i.test(id)) return 'connector';
   if (/^(SW|KEY|BTN|BUTTON|S)\d+/i.test(id)) return 'switch';
@@ -30,6 +37,24 @@ export function classify(part) {
   if (/^(D|LED|VD|ZD|TVS)\d+/i.test(id)) return 'diode';
   if (/^(F|FU|PTC)\d+/i.test(id)) return 'fuse';
   return 'other';
+}
+
+const HEADER_NAME = /HDR|PIN[-_ ]?HEADER|BOARD[-_ ]?TO[-_ ]?BOARD|BTB|排针|排母|插针/i;
+
+/**
+ * 排针、板对板插针（header 类）：型号像排针、并且是 2.54 mm（100 mil）间距的通孔器件。
+ * 只在 kind 为 other 时判断；需要焊盘几何（要看间距和通孔），没有 geometry 时一律不推断。
+ * header 只豁免 WL-OUT-003 的板边距离，不当作对外连接器（不进 WL-MECH-001/004）。
+ */
+export function isHeaderPart(part) {
+  if (!part || part.kind !== 'other' || !HEADER_NAME.test(String(part.ic || ''))) return false;
+  const tht = (part.pads || []).filter((p) => p.tht === true);
+  if (tht.length < 2) return false;
+  let min = Infinity;
+  for (let i = 0; i < tht.length; i += 1) {
+    for (let j = i + 1; j < tht.length; j += 1) min = Math.min(min, G.dist(tht[i].at, tht[j].at));
+  }
+  return min >= 96 && min <= 104;
 }
 
 /** 带 PCB 天线或陶瓷天线的模组（按型号推断）。 */
@@ -62,7 +87,9 @@ function normLayout(meta) {
       count: Number.isFinite(Number(mounting.count)) && mounting.count !== undefined ? Number(mounting.count) : null,
       type: mounting.type === 'isolated' ? 'isolated' : 'grounded',
       typeDeclared: mounting.type === 'isolated' || mounting.type === 'grounded',
-      washer: mounting.washer !== false
+      // 默认不带垫圈（作者经验 E14：M3 螺钉 + 铜柱，不用垫圈）；只有声明 washer: true 才按垫圈外径算禁布半径
+      washer: mounting.washer === true,
+      screwSource: mounting.screwSource ? String(mounting.screwSource) : null
     },
     connectors: Array.isArray(L.connectors) ? L.connectors.filter((c) => isObj(c) && c.ref) : [],
     flow: Array.isArray(L.flow) ? L.flow.map(String) : null,
@@ -84,6 +111,7 @@ function normLayout(meta) {
         kind: String(k.kind || 'generic'),
         ref: k.ref || null,
         rect: G.rect(...k.rect.map(Number)),
+        polygon: Array.isArray(k.polygon) && k.polygon.length >= 3 ? k.polygon.map((p) => [Number(p[0]), Number(p[1])]) : null,
         layers: Array.isArray(k.layers) ? k.layers.map(Number) : 'all',
         prohibit: Array.isArray(k.prohibit) ? k.prohibit.map((p) => String(p).toUpperCase()) : ['COPPER', 'TRACK', 'VIA', 'COMPONENT'],
         keepGround: k.keepGround === true,
@@ -248,6 +276,7 @@ export function buildContext({ design, geometry = null }) {
         allPads.push(pad);
       }
     }
+    if (isHeaderPart(part)) part.kind = 'header';
     parts.set(id, part);
   }
 
@@ -284,7 +313,7 @@ export function buildContext({ design, geometry = null }) {
 
   const ctx = {
     design, geometry, hasGeometry: !!geometry,
-    board: { width: W, height: H, layers, rect: { x1: 0, y1: 0, x2: W, y2: H }, valid: W > 0 && H > 0 },
+    board: { width: W, height: H, layers, rect: { x1: 0, y1: 0, x2: W, y2: H }, valid: W > 0 && H > 0, cornerRadius: G.cornerRadiusOf(design) },
     pcbRules, mode: pcb.mode || 'routed', layout, meta,
     parts, partList: [...parts.values()], pads: allPads, tracks, segments, vias,
     blocks: (Array.isArray(design.blocks) ? design.blocks : []).filter(isObj).map((b, i) => ({

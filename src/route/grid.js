@@ -30,6 +30,7 @@ export function pointInPoly(p, poly) {
 export function pointShapeDist(p, s) {
   if (s.type === 'circle') return G.dist(p, s.c) - s.r;
   if (s.type === 'seg') return G.pointSegDist(p, s.a, s.b) - s.w / 2;
+  if (s.type === 'oval') return G.pointSegDist(p, s.a, s.b) - s.r;
   if (pointInPoly(p, s.points)) return 0;
   let d = Infinity;
   const pts = s.points;
@@ -130,13 +131,41 @@ export function rasterize(g, map, o, code, R, gnd = 0) {
   }
 }
 
+// 晶振、非屏蔽电感下方的禁走线区：别的网络谁都不能进，区里的格子只给“离得最近的、自己的焊盘”所在的网络走
+// （格子里只能存一个网络编号，所以按到各焊盘的距离把区分给各个网络；owners 为空就是谁都不能进）。
+function zoneCode(g, c, owners) {
+  if (!owners.length) return HARD;
+  const [x, y] = g.xy(c);
+  let best = Infinity; let code = HARD;
+  for (const o of owners) {
+    const d = (o.at[0] - x) ** 2 + (o.at[1] - y) ** 2;
+    if (d < best) { best = d; code = o.code; }
+  }
+  return code;
+}
+
+/** 线宽表：把禁走线区画进两层。R 是格子中心到区的最小距离（线半宽）。 */
+export function rasterizeZone(g, map, shape, owners, R, gnd = 0) {
+  const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
+  g.forEachNear(shape, R + m, (c) => {
+    const code = zoneCode(g, c, owners);
+    mark(map, c, code, gnd);
+    mark(map, g.N + c, code, gnd);
+  });
+}
+
+/** 过孔表（一层）：过孔半径 R 内不得进入别的网络的禁走线区。 */
+export function rasterizeZoneVia(g, map, shape, owners, R, gnd = 0) {
+  g.forEachNear(shape, R + 0.01, (c) => mark(map, c, zoneCode(g, c, owners), gnd));
+}
+
 /** 板边：格子中心到四条板边的最小距离 < lim 的格子记为 HARD（两层）。 */
-export function markEdges(g, map, lim) {
+export function markEdges(g, map, lim, r = 0) {
   for (let j = 0; j < g.ny; j += 1) {
     const y = j * g.step;
     for (let i = 0; i < g.nx; i += 1) {
       const x = i * g.step;
-      if (Math.min(x, y, g.W - x, g.H - y) < lim - 1e-9) {
+      if (G.pointEdgeDist(x, y, g.W, g.H, r) < lim - 1e-9) {
         const c = j * g.nx + i;
         map[c] = HARD; map[g.N + c] = HARD;
       }

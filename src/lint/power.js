@@ -19,6 +19,8 @@ function pwr001(ctx) {
   if (!ics.length) return na(['没有 IC（位号 U）']);
   const g = needGeometry(ctx);
   if (g) return g;
+  // 两级（作者实物板校准 2026-12-12，must = 功能缺陷）：> MUST_LIMIT 才是 must；两层板在 150–250 mil 之间为 should
+  const MUST_LIMIT = 250;
   const LIMIT = ctx.board.layers >= 4 ? 250 : 150;
   const caps = ctx.partList.filter((p) => p.kind === 'capacitor' && p.pads.length === 2);
   const items = [];
@@ -40,11 +42,13 @@ function pwr001(ctx) {
         }
       }
       const label = `${ic.id}（${ic.ic}）${net}（${how}，${icPads.map((p) => `${ic.id}.${p.num}`).join('、')}）`;
-      if (!cands.length) { items.push([FAIL, `${label}：没有找到一端接 ${net}、另一端接地或接该 IC 回流脚的电容`]); continue; }
+      if (!cands.length) { items.push([FAIL, `${label}：没有找到一端接 ${net}、另一端接地或接该 IC 回流脚的电容`, 'must']); continue; }
       cands.sort((x, y) => x.d - y.d);
       const b = cands[0];
       const msg = `${label}：最近的 ${b.c.id} 的 ${net} 焊盘 ${pt(b.a.at)} 到 ${ic.id}.${b.ip.num} ${f1(b.d)} mil`;
-      items.push(b.d <= LIMIT ? [PASS, `${msg} ≤ ${LIMIT} mil`] : [FAIL, `${msg} > ${LIMIT} mil`]);
+      if (b.d <= LIMIT) items.push([PASS, `${msg} ≤ ${LIMIT} mil`]);
+      else if (b.d <= MUST_LIMIT) items.push([FAIL, `${msg} > ${LIMIT} mil 目标，但 ≤ ${MUST_LIMIT} mil（should 级）`, 'should']);
+      else items.push([FAIL, `${msg} > ${MUST_LIMIT} mil（must 级）`, 'must']);
       for (const ip of icPads) {
         const d = Math.min(...cands.map((c) => G.dist(c.a.at, ip.at)));
         if (d > LIMIT && icPads.length > 1) hints.push(`${ic.id}.${ip.num}（${net}）${LIMIT} mil 内没有电容（最近 ${f1(d)} mil）`);
@@ -54,10 +58,12 @@ function pwr001(ctx) {
   if (!items.length) return na(['IC 的引脚中没有识别出电源网络']);
   const status = combine(items.map((i) => i[0]));
   const ev = items.map((i) => i[1]);
-  ev.push(`判据：${ctx.board.layers >= 4 ? '四层及以上' : '两层板'}，电容电源焊盘到同网络 IC 焊盘中心距 ≤ ${LIMIT} mil；电源脚多的 IC 只要求每个电源网络有一颗电容在范围内`);
+  ev.push(`判据：${ctx.board.layers >= 4 ? '四层及以上' : '两层板'}，电容电源焊盘到同网络 IC 焊盘中心距 ≤ ${LIMIT} mil 为目标（should）；> ${MUST_LIMIT} mil 才是 must（WishBoard 默认值，待校准；作者实物板校准 2026-12-12）；电源脚多的 IC 只要求每个电源网络有一颗电容在范围内`);
   if (hints.length) ev.push(`提示（不计入结论）：${listText(hints)}`);
   ev.push('未检查：电源入口储能电容到入口的距离（≤ 500 mil）、电容与 IC 之间是否经过过孔');
-  return { status, evidence: ev, fix: status === PASS ? null : `把去耦电容移到电源脚旁 ${LIMIT} mil 内（目标 50–100 mil），同层直连，地焊盘就近打地过孔` };
+  const out = { status, evidence: ev, fix: status === PASS ? null : `把去耦电容移到电源脚旁 ${LIMIT} mil 内（目标 50–100 mil），同层直连，地焊盘就近打地过孔` };
+  if (status === FAIL && !items.some((i) => i[0] === FAIL && i[2] === 'must')) out.severity = 'should';
+  return out;
 }
 
 /** WL-PWR-002 电源网络在 design.json 中声明线宽下限 */

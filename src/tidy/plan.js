@@ -222,8 +222,8 @@ export function validateCandidate(placements, ctx, constraints, { blockTitle = n
   for (const id of movedIds) {
     const g = geomMap.get(id);
     const orig = ctx.parts.get(id);
-    const origEdge = Math.min(...Object.values(G.edgeDistances(orig.bbox, W, H)));
-    const newEdge = Math.min(...Object.values(G.edgeDistances(g.bbox, W, H)));
+    const origEdge = Math.min(...Object.values(G.edgeDistances(orig.bbox, W, H, constraints.board.cornerRadius || 0)));
+    const newEdge = Math.min(...Object.values(G.edgeDistances(g.bbox, W, H, constraints.board.cornerRadius || 0)));
     const floorEdge = origEdge >= 40 - 1e-6 ? 40 : Math.max(edgeMin, origEdge - 0.5);
     if (newEdge < floorEdge - 1e-6) return { ok: false, reason: `${id} 距板边 ${r1(newEdge)} mil < ${r1(floorEdge)} mil` };
     if (newEdge < 40 - 1e-6) edgeViol += 1;

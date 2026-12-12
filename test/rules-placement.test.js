@@ -63,7 +63,18 @@ test('WL-PWR-001 通过：去耦电容的 VCC 焊盘距 U1.8 70 mil', () => {
   expectStatus(makeBoard({ parts: [u1, C('C1', 1200, 775)] }), 'WL-PWR-001', 'pass');
 });
 test('WL-PWR-001 不通过：去耦电容距 U1.8 370 mil', () => {
-  expectStatus(makeBoard({ parts: [u1, C('C1', 1500, 775)] }), 'WL-PWR-001', 'fail');
+  const r = expectStatus(makeBoard({ parts: [u1, C('C1', 1500, 775)] }), 'WL-PWR-001', 'fail');
+  assert.equal(r.severity, 'must');
+});
+test('WL-PWR-001 分级：两层板 150–250 mil 是 should（目标 150 mil），> 250 mil 才是 must（作者实物板校准 2026-12-12）', () => {
+  const mid = expectStatus(makeBoard({ parts: [u1, C('C1', 1330, 775)] }), 'WL-PWR-001', 'fail'); // 距 U1.8 约 200 mil
+  assert.equal(mid.severity, 'should');
+  assert.equal(mid.severityDeclared, 'must');
+  const far = expectStatus(makeBoard({ parts: [u1, C('C1', 1430, 775)] }), 'WL-PWR-001', 'fail'); // 约 300 mil
+  assert.equal(far.severity, 'must');
+});
+test('WL-PWR-001 分级：四层板 250 mil 以内通过', () => {
+  expectStatus(makeBoard({ layers: 4, parts: [u1, C('C1', 1330, 775)] }), 'WL-PWR-001', 'pass');
 });
 
 // ---------------------------------------------------------------- WL-PWR-002

@@ -1,6 +1,6 @@
 // 可制造性类规则：WL-DFM-001～005。
 import * as G from '../geom/index.js';
-import { pass, fail, na, unknown, needGeometry, listText, f1, placedParts } from './common.js';
+import { pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides } from './common.js';
 
 const PASSIVE = new Set(['resistor', 'capacitor', 'inductor', 'ferrite']);
 const SMALL_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode']);
@@ -20,6 +20,7 @@ function dfm001(ctx) {
   for (let i = 0; i < list.length; i += 1) {
     for (let j = i + 1; j < list.length; j += 1) {
       const a = list[i]; const b = list[j];
+      if (oppositeSides(a, b)) continue; // 一个只在顶面、一个只在底面：不在同一面贴片，间距不适用（背面器件，wish import）
       const ov = G.intersectRect(a.bbox, b.bbox);
       const gap = ov ? 0 : G.rectGap(a.bbox, b.bbox);
       const tag = ov ? '外框重叠（官方 D013）' : `${f1(gap)} mil`;
@@ -27,7 +28,7 @@ function dfm001(ctx) {
       else if (((isSmall(a) && BIG_KINDS.has(b.kind)) || (isSmall(b) && BIG_KINDS.has(a.kind))) && gap < 20) smallBig.push({ gap, t: `${a.id}–${b.id} ${tag}` });
     }
   }
-  const ev = [`检查 ${list.length} 个器件、${(list.length * (list.length - 1)) / 2} 对外框间隙（外框是 --geometry 的 bbox，可能包含丝印框，比真实本体略大）`];
+  const ev = [`检查 ${list.length} 个器件、${list.reduce((n, a, i) => n + list.slice(i + 1).filter((b) => !oppositeSides(a, b)).length, 0)} 对同面外框间隙（外框是 --geometry 的 bbox，可能包含丝印框，比真实本体略大；一面在顶、一面在底的不比较）`];
   if (!general.length && !smallBig.length) return pass(ev.concat('所有外框间隙 ≥ 12 mil，小件到连接器、开关、IC ≥ 20 mil'));
   general.sort((x, y) => x.gap - y.gap);
   smallBig.sort((x, y) => x.gap - y.gap);
@@ -113,14 +114,18 @@ function dfm003(ctx) {
   return pass(ev);
 }
 
-const onGrid = (v) => Math.abs(v / 5 - Math.round(v / 5)) < 1e-6;
-
 /** WL-DFM-004 坐标落在网格上，或与相连焊盘对齐 */
 function dfm004(ctx) {
   const list = ctx.partList.filter((p) => p.place);
   if (!list.length) return na(['pcb.place 为空']);
-  const off = list.filter((p) => !onGrid(p.place[0]) || !onGrid(p.place[1]));
-  const ev = [`${list.length} 个器件中 ${off.length} 个坐标不在 5 mil 网格上${off.length ? `：${off.map((p) => p.id).join('、')}` : ''}`];
+  // wish import 把原点平移到了板框左下角（meta.wishboard.import.origin，工程坐标 = design 坐标 + origin）；网格按作者原来的坐标判断，否则板高不是 5 mil 整数倍时全部器件都“不在网格上”
+  const meta = ctx.design && ctx.design.meta;
+  const org = meta && meta.wishboard && meta.wishboard.import && Array.isArray(meta.wishboard.import.origin) && meta.wishboard.import.origin.length === 2 ? meta.wishboard.import.origin.map(Number) : null;
+  const [ox, oy] = org && org.every(Number.isFinite) ? org : [0, 0];
+  const gridTol = org ? 0.002 : 1e-6; // 导入坐标取了 3 位小数，平移量也是 3 位小数
+  const onG = (v) => Math.abs(v / 5 - Math.round(v / 5)) < gridTol;
+  const off = list.filter((p) => !onG(p.place[0] + ox) || !onG(p.place[1] + oy));
+  const ev = [`${list.length} 个器件中 ${off.length} 个坐标不在 5 mil 网格上${org ? '（按导入前工程里的坐标判断）' : ''}${off.length ? `：${off.map((p) => p.id).join('、')}` : ''}`];
   if (!off.length) return pass(ev);
   if (!ctx.hasGeometry) return unknown(ev.concat('缺少 --geometry，无法检查焊盘对齐'));
   const bad = [];

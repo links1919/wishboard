@@ -16,8 +16,10 @@ const why = clientUnavailable();
 test('真实客户端：L1 设计的第 8 步（构建、几何比较、泪滴、铺铜、两种 DRC、截图、回读）和第 10 步（导出、四项核对）',
   { skip: why ? `跳过：${why}` : false, timeout: 30 * 60 * 1000 }, async (t) => {
     const w = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-real-'));
+    // 测试结束后删掉工作目录（以前每跑一次在系统临时目录里留一个 wish-real-*）；失败时想看命令日志，设 WISH_KEEP_WORK=1 保留
+    t.after(() => { if (process.env.WISH_KEEP_WORK !== '1') fs.rmSync(w, { recursive: true, force: true }); });
     for (const f of ['design.json', 'geometry.json']) fs.copyFileSync(path.join(FIX, f), path.join(w, f));
-    t.diagnostic(`工作目录：${w}（命令日志在 logs/）`);
+    t.diagnostic(`工作目录：${w}（命令日志在 logs/；测试结束后删除，WISH_KEEP_WORK=1 保留）`);
     const client = connect({ logDir: path.join(w, 'logs') });
     if (!client.ok) { t.skip(`跳过：客户端不可用（${client.reason}）`); return; }
     t.diagnostic(`客户端 ${client.version}，官方 Skill ${client.skill.version}`);

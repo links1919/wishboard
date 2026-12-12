@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wishboard/import.schema.json",
+  "title": "wish import 写进 design.json 的扩展字段",
+  "description": "wish import（读嘉立创 EDA 专业版 .epro2）把官方 design.json 表达不了的内容放在 meta 下：meta.layout.board（圆角板框）、meta.layout.keepouts[].polygon / POUR 令牌（多边形、只禁铺铜的禁布区）、meta.wishboard.bottomParts（背面器件）、meta.wishboard.import（导入记录）。本格式描述的是 design.meta 里这几处的结构；drc-lite、wish route、lint、预览按这些字段处理圆角和多边形禁布区，官方 build.js 不认识它们（只放顶层、只建矩形板框，需要客户端处理，见 docs/import.md）。",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "layout": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "board": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cornerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "description": "板框四个角的圆角半径，mil；0 或不写 = 直角。超过短边一半时按短边一半处理。"
+            }
+          }
+        },
+        "keepouts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x1, y1, x2, y2]，mil；有 polygon 时是它的外接矩形（lint 和铺铜检查按矩形用）" },
+              "polygon": {
+                "type": "array",
+                "minItems": 3,
+                "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                "description": "多边形顶点 [[x, y], …]，mil，板坐标；drc-lite、wish route 按多边形判断，优先于 rect"
+              },
+              "layers": {
+                "oneOf": [
+                  { "const": "all" },
+                  { "type": "array", "items": { "enum": [1, 2] } }
+                ]
+              },
+              "prohibit": {
+                "type": "array",
+                "items": { "enum": ["COPPER", "TRACK", "VIA", "COMPONENT", "FILL", "PLANE", "POUR"] },
+                "description": "禁止的内容。POUR = 只禁止铺铜（走线、过孔不受限）：EasyEDA 区域的 prohibitType COPPER 在导入时写成 POUR；COPPER = 禁止一切铜（铺铜、走线、过孔、焊盘）。"
+              },
+              "ref": { "type": "string", "description": "所属器件位号；这个器件自己的焊盘不受该禁布区限制" }
+            }
+          }
+        }
+      }
+    },
+    "wishboard": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "bottomParts": {
+          "type": "object",
+          "description": "背面器件：位号 → 记录。pcb.place 里的角度是 −原角度，geometry 里的焊盘已沿 x 镜像、层为 2；原始角度和 PCB 里的位号记在这里，供客户端按“放到背面”重建。",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["side", "angle"],
+            "additionalProperties": true,
+            "properties": {
+              "side": { "const": "bottom" },
+              "angle": { "type": "number", "description": "EasyEDA 里的原始角度，度" },
+              "pcbRef": { "type": "string", "description": "PCB 里的位号（和原理图位号不同时才有区别）" }
+            }
+          }
+        },
+        "import": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "导入记录：来源、网表取自哪边与比对结果、位号对照、安装孔/禁布区/铺铜/泪滴的原始信息、作者用的线宽与设计规则。不参与检查，供 B5 基准和 04c 回读使用。"
+        }
+      }
+    }
+  }
+}

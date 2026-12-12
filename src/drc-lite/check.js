@@ -76,7 +76,7 @@ export function runDrcLite(design, geometry, opt = {}) {
   // 铜到板边
   if (board.W > 0 && board.H > 0) {
     for (const o of copper) {
-      const d = edgeDistance(o.shape, board.W, board.H);
+      const d = edgeDistance(o.shape, board.W, board.H, board.r || 0);
       if (d < Number(rules.edgeClearance) - 1e-6) {
         errors.push({ code: 'DL-05', title: CODES['DL-05'], a: label(o), b: '板框', distance: Math.round(d * 100) / 100, threshold: rules.edgeClearance, at: where(o).map((v) => Math.round(v * 10) / 10),
           text: `${label(o)} 的铜边离板边 ${f1(d)} mil < ${rules.edgeClearance} mil` });

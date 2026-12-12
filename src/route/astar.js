@@ -245,7 +245,7 @@ export function search(S, P) {
     const s = heap.pop();
     if (closed[s] === gen) continue;
     closed[s] = gen;
-    if (++expanded > limit) { aborted = true; break; }
+    if (++expanded > limit) { aborted = true; if (S.counters) S.counters.limitHits += 1; break; }
     const gcur = gs[s];
     const d = s % 9;
     const lc = (s - d) / 9;

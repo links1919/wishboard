@@ -10,7 +10,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "bench:route": "node tools/bench-route.js"
+    "bench:route": "node tools/bench-route.js",
+    "bench:scale": "node tools/bench-scale.js"
   },
   "engines": {
     "node": ">=20"

@@ -132,13 +132,13 @@
 | 字段 | 用于规则 | 格式与说明 |
 |---|---|---|
 | `version` | — | 格式版本，目前为 1 |
-| `mounting` | WL-MECH-002、003、007 | `screw`：M2、M2.5、M3；`count`：孔数；`type`：`"grounded"`（默认）或 `"isolated"`；`washer`：是否带平垫圈，默认 true（禁布半径按垫圈外径，否则按盘头直径） |
+| `mounting` | WL-MECH-002、003、007 | `screw`：M2、M2.5、M3；`count`：孔数；`type`：`"grounded"`（默认）或 `"isolated"`；`washer`：是否带平垫圈，默认 false（作者经验 E14：M3 螺钉 + 铜柱，不带垫圈；禁布半径 = 螺钉头或铜柱半径，M3 默认 3.0 mm）；声明 true 才按垫圈外径 / 2 + 0.3 mm；`screwSource`：螺钉规格的来源说明（导入器按孔径推断时写“按孔径推断”，只用于证据文字） |
 | `connectors[]` | WL-MECH-001、005、006，WL-OUT-003 | `ref`；`role`：`user-facing` 或 `internal`，省略按对外处理；`edge`：left/right/top/bottom，只作记录；`facing`：`+X`、`-X`、`+Y`、`-Y`（板坐标），顶面操作的按键和开关写 `+Z`；`cableFrom`：对内连接器的线缆来向，取值同 `facing`；`plugWidth_mil`：插头护套宽，省略时取座子宽加 2 mm |
 | `flow` | WL-PART-002 | 功能块标题的流向顺序；与 `blocks[]` 顺序一致时可以省略 |
 | `powerPaths[]` | WL-PWR-003，WL-RTE-001、002、008、013；`wish trace-width` | `net`；`from`：起点焊盘 `位号.脚号`；`to`：终点焊盘，字符串或数组；`current_mA`：持续电流 |
 | `sensitiveNets` | WL-SIG-001 | 高阻抗、敏感网络名 |
 | `classes` | WL-PART-004、WL-THM-002、WL-PWR-005、WL-SIG-006 | 器件位号分类：`hot` 热源、`heatSensitive` 怕热器件、`noisy` 噪声源、`sensitive` 敏感器件、`protection` 接口保护器件、`shielded` 屏蔽电感 |
-| `keepouts[]` | WL-SIG-005、006、WL-RTE-012 | 矩形禁布区：`id`；`kind`：`antenna`、`crystal`、`inductor` 或其他；`ref`：所属器件位号；`rect`：`[x1, y1, x2, y2]`，单位 mil，板坐标；`layers`：`"all"` 或层号数组，省略为 all；`prohibit`：`COPPER`、`TRACK`、`VIA`、`COMPONENT`、`FILL`、`PLANE` 的子集，省略为前四项；`keepGround`：手册要求保留地时写 true，同时必须写 `reason`；`reason`：依据 |
+| `keepouts[]` | WL-SIG-005、006、WL-RTE-012 | 矩形禁布区：`id`；`kind`：`antenna`、`crystal`、`inductor` 或其他；`ref`：所属器件位号；`rect`：`[x1, y1, x2, y2]`，单位 mil，板坐标；`layers`：`"all"` 或层号数组，省略为 all；`polygon`：可选，多边形顶点 `[[x, y], …]`（导入器写，`rect` 是它的外接矩形；drc-lite 和布线器按多边形判断）；`prohibit`：`COPPER`、`TRACK`、`VIA`、`COMPONENT`、`FILL`、`PLANE`、`POUR` 的子集，省略为前四项（`POUR` = 只禁铺铜，走线和过孔不受限，`wish import` 把 EasyEDA 区域的 COPPER 写成它）；`keepGround`：手册要求保留地时写 true，同时必须写 `reason`；`reason`：依据 |
 | `pours[]` | WL-RTE-001、002、012、013 | 构建后要重放的矩形铺铜：`net`；`layers`：层号数组（或单个 `layer`），省略为顶层；`outline`：`[x1, y1, x2, y2]`，单位 mil，与 `eda.js pour --outline` 一致；`neck_mil`：避让其他网络后的最窄处，省略时按矩形短边估计 |
 | `stitching.pitch_mil` | WL-RTE-012 | 地缝合过孔的网格间距，默认 200 mil（约 5 mm） |
 | `throughHole` | WL-RTE-007、WL-MECH-004 | 确实是通孔的焊盘（`位号.脚号`）或器件（`位号`）。官方 `--geometry` 对库器件不输出钻孔，lint 靠这里区分通孔和贴片。这是临时做法：以后打算从构建好的工程中自动提取钻孔信息（任务 03），到时这个字段只用来覆盖自动结果 |

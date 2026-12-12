@@ -26,7 +26,7 @@ function mech001(ctx) {
     if (!p.bbox) { items.push([UNKNOWN, `${p.id}：没有坐标或封装数据`]); continue; }
     const role = p.decl?.role || 'user-facing';
     const roleHow = p.decl?.role ? '声明' : '未声明，按对外处理';
-    const outside = p.pads.filter((pd) => !G.rectInRect(pd.rect, ctx.board.rect, 0.01)).map((pd) => `${p.id}.${pd.num}`);
+    const outside = p.pads.filter((pd) => !G.rectInRect(pd.rect, ctx.board.rect, 0.01) || G.rectCornerDistance(pd.rect, ctx.board.width, ctx.board.height, ctx.board.cornerRadius || 0) < -0.01).map((pd) => `${p.id}.${pd.num}`);
     if (outside.length) { items.push([FAIL, `${p.id}：焊盘 ${outside.join('、')} 超出板框`]); continue; }
     const f = ctx.facingOf(p);
     if (role === 'internal') {
@@ -56,7 +56,10 @@ function mech001(ctx) {
   return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '对照规格书确定插口方向，写进 meta.layout.connectors（role、edge、facing）；对外连接器贴最近的板边、插口朝外，焊盘留在板框内' };
 }
 
-/** WL-MECH-002 板上设置安装孔 */
+/**
+ * WL-MECH-002 板上设置安装孔
+ * 分级（作者确认 2026-12-12：must = 功能缺陷）：板上完全没有安装孔 = must；孔数不足、孔径超出该规格的可接受范围 = should。
+ */
 function mech002(ctx) {
   const Wmm = G.mil2mm(ctx.board.width);
   const Hmm = G.mil2mm(ctx.board.height);
@@ -71,27 +74,32 @@ function mech002(ctx) {
     ev.push('parts 中没有位号以 H、MH 开头的器件，也没有只有一个钻孔焊盘的器件');
     return fail(ev, `按 ${spec.name}（${spec.how}）在四角各放一个 Φ${spec.clearanceMm} mm 的安装孔，作为 parts[] 中的器件 H1…H4；空间不够时至少对角放两个，并在 meta.layout.mounting.count 中写明`);
   }
+  // 每项 [状态, 文字, 级别]；级别 'should' 的不通过只算 should
   const items = [];
   const n = holes.length;
   const declaredCount = ctx.layout.mounting.count;
   if (n >= 4) items.push([PASS, `安装孔 ${n} 个：${holes.map((h) => h.id).join('、')}`]);
   else if (n >= 2 && declaredCount === n) items.push([PASS, `安装孔 ${n} 个（meta.layout.mounting.count 声明为 ${declaredCount}，少于默认 4 个）`]);
-  else if (n >= 2) items.push([FAIL, `安装孔只有 ${n} 个，默认要求四角各一个；确实放不下时在 meta.layout.mounting.count 中声明数量并说明`]);
-  else items.push([FAIL, `安装孔只有 ${n} 个，至少需要 2 个`]);
+  else if (n >= 2) items.push([FAIL, `安装孔只有 ${n} 个，默认要求四角各一个；确实放不下时在 meta.layout.mounting.count 中声明数量并说明（should 级）`, 'should']);
+  else items.push([FAIL, `安装孔只有 ${n} 个，至少需要 2 个（should 级；板上有安装孔，功能上已能固定）`, 'should']);
+  const range = `${spec.name} 可接受 Φ${spec.holeMinMm}–${spec.holeMaxMm} mm（Φ3.0 为作者实物验证，Φ${spec.clearanceMm} 为 ISO 273 精密级）`;
   for (const h of holes) {
     const pad = [...h.pads].sort((a, b) => (b.w * b.h) - (a.w * a.h))[0];
     if (!ctx.hasGeometry || !pad) { items.push([UNKNOWN, `${h.id}：缺少焊盘几何数据，无法核对孔径`]); continue; }
     if (!pad.holeKnown) { items.push([UNKNOWN, `${h.id}：geometry 没有钻孔信息（库器件的 --geometry 输出不含钻孔），无法核对孔径`]); continue; }
     const holeMm = G.mil2mm(pad.hole || 0);
-    if (Math.abs(holeMm - spec.clearanceMm) <= 0.05) items.push([PASS, `${h.id}：钻孔 Φ${holeMm.toFixed(2)} mm，符合 ${spec.name} 的 ISO 273 精密级 Φ${spec.clearanceMm} mm`]);
-    else items.push([FAIL, `${h.id}：钻孔 Φ${holeMm.toFixed(2)} mm，与 ${spec.name}（${spec.how}）的 ISO 273 精密级 Φ${spec.clearanceMm} mm 不符`]);
+    if (holeMm >= spec.holeMinMm - 0.005 && holeMm <= spec.holeMaxMm + 0.005) items.push([PASS, `${h.id}：钻孔 Φ${holeMm.toFixed(2)} mm，在 ${range} 内`]);
+    else items.push([FAIL, `${h.id}：钻孔 Φ${holeMm.toFixed(2)} mm，超出 ${range}（should 级）`, 'should']);
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: ev.concat(items.map((i) => i[1])), fix: status === PASS ? null : `孔数和孔径按 ${spec.name} 修正` };
+  const mustFail = items.some((i) => i[0] === FAIL && i[2] !== 'should');
+  const out = { status, evidence: ev.concat(items.map((i) => i[1])), fix: status === PASS ? null : `孔数和孔径按 ${spec.name} 修正` };
+  if (status === FAIL && !mustFail) out.severity = 'should';
+  return out;
 }
 
-/** 一个禁布圆内有哪些不该有的东西。allowGround：接地孔允许 GND 铜和 GND 过孔进入。 */
-function circleIntruders(ctx, center, R, { selfId = null, allowGround = true }) {
+/** 一个禁布圆内有哪些东西。GND 铜（走线、过孔、焊盘）单独列出，由调用方按孔类型决定算不算越界。 */
+function circleIntruders(ctx, center, R, { selfId = null } = {}) {
   const parts = [];
   for (const p of ctx.partList) {
     if (p.id === selfId || !p.bbox) continue;
@@ -101,28 +109,58 @@ function circleIntruders(ctx, center, R, { selfId = null, allowGround = true }) 
   const groundTracks = [];
   for (const s of ctx.segments) {
     if (G.pointSegDist(center, s.a, s.b) - s.width / 2 >= R) continue;
-    if (allowGround && ctx.isGround(s.net)) groundTracks.push(s.track);
+    if (ctx.isGround(s.net)) groundTracks.push(s.track);
     else tracks.push(s.track);
   }
   const vias = [];
+  const groundVias = [];
   for (const v of ctx.vias) {
     if (G.dist(center, v.at) - v.diameter / 2 >= R) continue;
-    if (allowGround && ctx.isGround(v.net)) continue;
-    vias.push(v);
+    if (ctx.isGround(v.net)) groundVias.push(v);
+    else vias.push(v);
+  }
+  const pads = [];
+  const groundPads = [];
+  for (const pd of ctx.pads) {
+    if (pd.ref === selfId || !pd.rect) continue;
+    if (!G.circleHitsRect(center, R, pd.rect)) continue;
+    if (pd.net && ctx.isGround(pd.net)) groundPads.push(pd);
+    else pads.push(pd);
   }
   const uniq = (arr) => [...new Map(arr.map((t) => [t.index, t])).values()];
-  return { parts, tracks: uniq(tracks), groundTracks: uniq(groundTracks), vias };
+  return { parts, tracks: uniq(tracks), groundTracks: uniq(groundTracks), vias, groundVias, pads, groundPads };
 }
 
-function intrudersText(x) {
+const padText = (pd) => `${pd.ref}.${pd.num}（${pd.net || '无网络'}）`;
+
+/** 非 GND 铜（走线、过孔、焊盘）的文字，must 级。 */
+function copperText(x) {
   const bits = [];
-  if (x.parts.length) bits.push(`器件 ${x.parts.join('、')}`);
+  if (x.pads.length) bits.push(`焊盘 ${x.pads.map(padText).join('、')}`);
   if (x.tracks.length) bits.push(`走线 ${x.tracks.map((t) => `#${t.index}（${t.net}）`).join('、')}`);
   if (x.vias.length) bits.push(`过孔 ${x.vias.map((v) => `${v.net}@${pt(v.at)}`).join('、')}`);
   return bits.join('，');
 }
 
-/** WL-MECH-003 安装孔的位置与禁布圆 */
+/** GND 铜的文字（绝缘孔里算 should 级）。 */
+function groundCopperText(x) {
+  const bits = [];
+  if (x.groundPads.length) bits.push(`GND 焊盘 ${x.groundPads.map(padText).join('、')}`);
+  if (x.groundTracks.length) bits.push(`GND 走线 ${x.groundTracks.map((t) => `#${t.index}`).join('、')}`);
+  if (x.groundVias.length) bits.push(`GND 过孔 ${x.groundVias.map((v) => pt(v.at)).join('、')}`);
+  return bits.join('，');
+}
+
+const hasGroundCopper = (x) => x.groundPads.length || x.groundTracks.length || x.groundVias.length;
+const hasForeignCopper = (x) => x.pads.length || x.tracks.length || x.vias.length;
+
+/**
+ * WL-MECH-003 安装孔的位置与禁布圆
+ * 分级（作者确认 2026-12-12：must = 功能缺陷）：
+ *   must：禁布圆内有非 GND 铜（焊盘、走线、过孔，GND 允许）——螺钉或铜柱压上去会短路；
+ *   should：螺钉头没有整个落在板内（孔心到板边 < 禁布半径）、圆内有器件本体、绝缘孔里有 GND 铜。
+ * 禁布半径 = 螺钉头或铜柱半径，M3 默认 3.0 mm（WishBoard 默认值，待校准）；只有声明 washer: true 才按垫圈外径算。
+ */
 function mech003(ctx) {
   const g = needGeometry(ctx);
   if (g) return g;
@@ -131,26 +169,31 @@ function mech003(ctx) {
   const typeText = `${type === 'grounded' ? '接地孔' : '绝缘孔'}${ctx.layout.mounting.typeDeclared ? '' : '（默认）'}`;
   const R = spec.radius;
   const c = spec.minEdge;
-  const head = `${spec.name}（${spec.how}），${spec.washer ? '带平垫圈' : '不带垫圈'}，禁布半径 ${f1(R)} mil，孔心到板边至少 ${f1(c)} mil；${typeText}`;
+  const head = `${spec.name}（${spec.how}），${spec.washer ? '带平垫圈（meta.layout.mounting.washer: true）' : '不带垫圈（默认；作者经验 E14：螺钉 + 铜柱）'}，禁布半径 ${f1(R)} mil = ${spec.keepoutMm.toFixed(2)} mm（WishBoard 默认值，待校准），孔心到板边至少 ${f1(c)} mil（螺钉头整个落在板内，should）；${typeText}`;
   const holes = mountingHoles(ctx);
+  // 每项 [状态, 文字, 级别]
   const items = [];
-  const allowGround = type === 'grounded';
+  const isolated = type !== 'grounded';
   if (holes.length) {
     for (const h of holes) {
       const center = holeCenter(h);
       if (!center) { items.push([UNKNOWN, `${h.id}：没有坐标`]); continue; }
-      const d = G.edgeDistances({ x1: center[0], y1: center[1], x2: center[0], y2: center[1] }, ctx.board.width, ctx.board.height);
+      const d = G.edgeDistances({ x1: center[0], y1: center[1], x2: center[0], y2: center[1] }, ctx.board.width, ctx.board.height, ctx.board.cornerRadius || 0);
       const minD = Math.min(...Object.values(d));
       const near = Object.entries(d).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([e, v]) => `${EDGE_CN[e]} ${f1(v)}`).join('、');
-      const x = circleIntruders(ctx, center, R, { selfId: h.id, allowGround });
-      const bad = x.parts.length || x.tracks.length || x.vias.length;
+      const x = circleIntruders(ctx, center, R, { selfId: h.id });
       const msg = `${h.id} 孔心 ${pt(center)}，到相邻板边 ${near} mil`;
-      if (minD < c - 0.01) items.push([FAIL, `${msg}，小于 ${f1(c)} mil`]);
-      if (bad) items.push([FAIL, `${msg}；禁布圆内有 ${intrudersText(x)}`]);
-      if (!bad && minD >= c - 0.01) items.push([PASS, `${msg}，禁布圆内没有其他器件${allowGround ? '和非 GND 铜' : '、走线和过孔'}${x.groundTracks.length ? `（GND 走线 ${x.groundTracks.map((t) => `#${t.index}`).join('、')} 进入，接地孔允许）` : ''}`]);
+      const bad = [];
+      if (hasForeignCopper(x)) { items.push([FAIL, `${msg}；禁布圆内有非 GND 铜：${copperText(x)}（must）`, 'must']); bad.push(1); }
+      if (minD < c - 0.01) { items.push([FAIL, `${msg}，小于 ${f1(c)} mil，螺钉头伸出板外（should）`, 'should']); bad.push(1); }
+      if (x.parts.length) { items.push([FAIL, `${msg}；禁布圆内有器件 ${x.parts.join('、')}（按 bbox 判断，should）`, 'should']); bad.push(1); }
+      if (isolated && hasGroundCopper(x)) { items.push([FAIL, `${msg}；绝缘孔的禁布圆内有 ${groundCopperText(x)}（should）`, 'should']); bad.push(1); }
+      if (!bad.length) {
+        const gnd = hasGroundCopper(x) ? `（${groundCopperText(x)} 进入，接地孔允许）` : '';
+        items.push([PASS, `${msg}，禁布圆内没有非 GND 铜和器件${gnd}`]);
+      }
     }
-    const status = combine(items.map((i) => i[0]));
-    return { status, evidence: [head, ...items.map((i) => i[1])], fix: status === PASS ? null : '移开禁布圆内的器件和走线，或调整孔位' };
+    return mech003Result(items, '移开禁布圆内的非 GND 铜（焊盘、走线、过孔）；螺钉头伸出板外或圆内有器件时调整孔位或移开器件');
   }
   // 还没有孔：在四角放假想的禁布圆
   const W = ctx.board.width; const H = ctx.board.height;
@@ -159,14 +202,23 @@ function mech003(ctx) {
   const ev = [head, '板上还没有安装孔，在四角放假想的禁布圆检查是否已被占用：'];
   let occupied = 0;
   for (const [name, center] of corners) {
-    const x = circleIntruders(ctx, center, R, { allowGround });
-    const bad = x.parts.length || x.tracks.length || x.vias.length;
+    const x = circleIntruders(ctx, center, R);
+    const bad = hasForeignCopper(x) || x.parts.length || (isolated && hasGroundCopper(x));
     if (bad) occupied += 1;
-    const gnd = x.groundTracks.length ? `；另有 GND 走线 ${x.groundTracks.map((t) => `#${t.index}`).join('、')} 经过（接地孔允许 GND 铜，但孔会把走线截断，需要改走）` : '';
-    ev.push(`${name} ${pt(center)}：${bad ? `被占用——${intrudersText(x)}` : '空'}${gnd}`);
+    const what = [hasForeignCopper(x) ? copperText(x) : '', x.parts.length ? `器件 ${x.parts.join('、')}` : '', isolated && hasGroundCopper(x) ? groundCopperText(x) : ''].filter(Boolean).join('，');
+    const gnd = !isolated && hasGroundCopper(x) ? `；另有 ${groundCopperText(x)} 经过（接地孔允许 GND 铜，但孔会把走线截断，需要改走）` : '';
+    ev.push(`${name} ${pt(center)}：${bad ? `被占用——${what}` : '空'}${gnd}`);
   }
-  if (occupied) return fail(ev, '先腾出四角再补安装孔：移开角上的器件和非 GND 走线');
+  if (occupied) return fail(ev, '先腾出四角再补安装孔：移开角上的器件和非 GND 铜');
   return fail(ev.concat('四角都空着，但板上仍然没有安装孔（见 WL-MECH-002）'), '在四角放安装孔');
+
+  function mech003Result(list, fix) {
+    const status = combine(list.map((i) => i[0]));
+    const mustFail = list.some((i) => i[0] === FAIL && i[2] === 'must');
+    const out = { status, evidence: [head, ...list.map((i) => i[1])], fix: status === PASS ? null : fix };
+    if (status === FAIL && !mustFail) out.severity = 'should';
+    return out;
+  }
 }
 
 /** WL-MECH-004 连接器固定脚附近和本体下方不穿线 */

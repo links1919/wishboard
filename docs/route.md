@@ -64,6 +64,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
   `-2` 板边、禁布区（谁都不能走，诊断搜索也不能穿过）；`-3` 只允许地网络的禁布区（例如接地安装孔的禁布圆）。
 - 线宽来自 design.json 的 `nets`、`netClasses`；没有声明时用 `pcb.rules.trackWidth`。收窄宽度 wn = max(`pcb.rules.trackWidth`, 按声明的持续电流用 IPC-2221 算出的线宽)，只在 wn 小于线宽时才有收窄。
 - 过孔另有一张表（一层）：外径 + 间距在两层都放得下；不在禁布区；不压焊盘；离同网络焊盘边缘 ≥ 6 mil。
+- **晶振和非屏蔽电感的下方禁走别的网络（硬约束，WL-SIG-006 的 must 部分）**：和 `WL-SIG-006` 用同一套识别（位号 X、Y、XTAL、OSC 或型号像晶振的器件；位号 L 的电感，`meta.layout.classes.shielded` 里声明的屏蔽电感除外）。禁区 = 器件外框 + 20 mil，**顶层和底层都禁**；器件**自己的网络**（它焊盘上的网络）可以走进来，别的网络的走线和过孔一律不行，GND 也不例外（除非 GND 就是器件自己焊盘上的网络）；GND 扇出过孔同样不进禁区。WishBoard 自己的板子和导入的板子都适用。格子里这块区域按“谁离得近谁能走”处理：禁区内的每个格子归属最近的本器件焊盘的网络（Voronoi 划分），只有这个网络能走；器件没有带网络的焊盘时整块禁止。输出前复核（`querySegment`）把禁区当成一个带 `allowNets` 的障碍，距离 < 0 即违规；失败诊断会写“X1 下方的禁走线区（晶振或非屏蔽电感，WL-SIG-006，别的网络不许进）”。测试：`test/route.test.js` 的晶振/电感禁区用例。
 
 ### 3.2 寻路：A*
 
@@ -256,6 +257,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 - **报告**（`--report`、`reports/route.json`）另外有：耗时 `elapsed_ms`、A* 展开的状态数、统计（`stats`，过孔分换层、扇出、缝合三类）、
   优化轮记录（`optimization`：每轮改进的网络、采用的拓扑、代价前后对比、过孔变化）、绕远（`detours`，比值 > 3 的带 `warn: true`）、斜线正交化例外（`diagExceptions`：通道太窄无法换成横平竖直时保留的原斜线及原因）、缝合过孔（`stitch`：补了几个、复核去掉几个、没补的原因）、
   复核（检查了几段走线、几个过孔、退回了哪些网络）、drc-lite、连通性、失败诊断（`failures`），以及 `--explain` 输出的代价解释与草图对比（`explain`）。
+- **程序接口的三个可选项**（`routeDesign(design, geometry, opts)`；CLI 不暴露，规模压力测试 `tools/bench-scale.js` 在用）：`opts.allowLargeBoard`（取消 100 × 100 mm 的板子上限，默认关）、`opts.onProgress({ pass, net, done, total, ok, ripRounds, expanded })`（每布完一个网络回调一次，不影响结果）；统计里的 `stats.expansion_limit_hits` 是 A* 因超过 `maxExpansions` 放弃的次数。
 
 ### 6.1 人工反馈变成回归测试
 

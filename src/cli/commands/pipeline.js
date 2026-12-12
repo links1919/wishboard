@@ -61,10 +61,13 @@ function status(argv, io) {
   const a = parseArgs(argv, { values: ['work'], flags: ['json'] });
   const work = requireWork(a);
   const state = loadState(work);
+  // status 只读：reconcile 在内存里算出“文件改过没有”，没有变化时 state.json 一个字节都不动；
+  // 有变化也只显示，由 wish check（或 wish next）记录，避免“看一眼状态”就改写 updated_at
+  const before = JSON.stringify(state);
   const notes = reconcile(work, state);
-  saveState(work, state);
+  const changed = JSON.stringify(state) !== before;
   const v = statusView(work, state);
-  if (a.json) { io.stdout(JSON.stringify({ ...v, notes }, null, 2)); return 0; }
+  if (a.json) { io.stdout(JSON.stringify({ ...v, notes, pendingChanges: changed }, null, 2)); return 0; }
   let wish = '';
   try { wish = readWish(work); } catch { wish = '（缺少 wish.txt）'; }
   const cur = state.current ? getStep(state.current) : null;
@@ -76,6 +79,7 @@ function status(argv, io) {
     `已校验：${verifiedText(state)}`,
     `完成：${state.done ? '是（export 已通过，文件与校验时一致）' : '否（要 verify 通过、再 export 通过，且文件没有再改）'}`,
     ...notes.map((n) => `注意：${n}`),
+    ...(changed ? [`注意：以上变化还没有写进 state.json（status 只读）。运行 ${wishCmd()} check --work ${quotePath(displayPath(work))} 记录并重新检查`] : []),
     '',
     ` #  步骤          ${padWide('谁来做', whoW)}  状态    检查次数  连续失败  实现`
   ];

@@ -17,5 +17,5 @@ export function reach(place, facing, o, W, H) {
 // 机械豁免不改变铜边界。复用 drc-lite 的焊盘、线宽、过孔形状和工艺间距。
 export function copperAtEdge(design, geometry) {
   const { obstacles, board, rules } = buildObstacles(design, geometry);
-  return obstacles.some((o) => edgeDistance(o.shape, board.W, board.H) < rules.edgeClearance - 1e-6);
+  return obstacles.some((o) => edgeDistance(o.shape, board.W, board.H, board.r || 0) < rules.edgeClearance - 1e-6);
 }

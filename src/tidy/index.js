@@ -421,7 +421,7 @@ export function tidyDesign(design, geometry, opts = {}) {
         && beforeBlockScore.polConflict === 0
         && beforeBlockScore.dfm4Viol === 0
         && beforeBlockScore.crossings === 0
-        && !liveGroup.some((p) => Math.min(...Object.values(G.edgeDistances(p.bbox, curCtx.board.width, curCtx.board.height))) < 40 - 1e-6);
+        && !liveGroup.some((p) => Math.min(...Object.values(G.edgeDistances(p.bbox, curCtx.board.width, curCtx.board.height, curCtx.board.cornerRadius || 0))) < 40 - 1e-6);
 
       const planned = planGroupCandidates(liveGroup, liveBlock, curCtx, constraints, { blockOrient, polDirs, minGap, blockAnchors });
       if (!planned.candidates.length) {
@@ -493,7 +493,7 @@ export function tidyDesign(design, geometry, opts = {}) {
           || cand.ev.mixed < beforeBlockScore.mixed
           || cand.ev.crossings < beforeBlockScore.crossings
           || cand.ev.pinAligned > beforeBlockScore.pinAligned
-          || (cand.valMetrics.edgeViol === 0 && ids.some((id) => Math.min(...Object.values(G.edgeDistances(curCtx.parts.get(id).bbox, curCtx.board.width, curCtx.board.height))) < 40 - 1e-6))
+          || (cand.valMetrics.edgeViol === 0 && ids.some((id) => Math.min(...Object.values(G.edgeDistances(curCtx.parts.get(id).bbox, curCtx.board.width, curCtx.board.height, curCtx.board.cornerRadius || 0))) < 40 - 1e-6))
           || ids.some((id) => {
             const p = curCtx.parts.get(id);
             return p.polarity && G.normAngle(p.place[2]) !== G.normAngle(cand.map.get(id)[2]);
@@ -652,7 +652,7 @@ export function tidyDesign(design, geometry, opts = {}) {
           || cand.ev.mixed < beforeBlockScore.mixed
           || cand.ev.crossings < beforeBlockScore.crossings
           || cand.ev.pinAligned > beforeBlockScore.pinAligned
-          || (cand.valMetrics.edgeViol === 0 && ids.some((id) => Math.min(...Object.values(G.edgeDistances(curCtx.parts.get(id).bbox, curCtx.board.width, curCtx.board.height))) < 40 - 1e-6))
+          || (cand.valMetrics.edgeViol === 0 && ids.some((id) => Math.min(...Object.values(G.edgeDistances(curCtx.parts.get(id).bbox, curCtx.board.width, curCtx.board.height, curCtx.board.cornerRadius || 0))) < 40 - 1e-6))
           || ids.some((id) => {
             const p = curCtx.parts.get(id);
             return p.polarity && G.normAngle(p.place[2]) !== G.normAngle(cand.map.get(id)[2]);

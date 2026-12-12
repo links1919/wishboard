@@ -67,6 +67,40 @@ test('status：文本和 --json 退出码 0；不是工作目录时为 2', () =>
   assert.equal(run(['status']).status, 2);
 });
 
+test('status 只读：没有变化时 state.json 一个字节都不动；文件被改过只显示，提示用 check 记录', () => {
+  const work = path.join(tmp(), 'w');
+  run(['init', '--work', work, '--wish', 'x']);
+  const f = path.join(work, 'state.json');
+  const orig = fs.readFileSync(f);
+  // 把 updated_at 改成一个过去的时间：status 要是又写了一遍，时间会变
+  const s0 = readState(work);
+  s0.updated_at = '2020-01-01T00:00:00.000Z';
+  writeState(work, s0);
+  const before = fs.readFileSync(f);
+  assert.notDeepEqual(before, orig);
+  const t = run(['status', '--work', work]);
+  assert.equal(t.status, 0, t.stderr);
+  assert.doesNotMatch(t.stdout, /还没有写进 state.json/);
+  const j = JSON.parse(run(['status', '--work', work, '--json']).stdout);
+  assert.equal(j.pendingChanges, false);
+  assert.deepEqual(fs.readFileSync(f), before);
+  // spec 通过后 spec.json 被改过：reconcile 有变化，status 照样不写，并提示 check
+  fs.writeFileSync(path.join(work, 'spec.json'), '{"a":1}');
+  const s1 = readState(work);
+  s1.steps.spec.status = 'passed';
+  s1.steps.confirm.status = 'passed';
+  s1.files = { 'spec.json': { hash: 'sha-old', by: 'spec', at: s1.updated_at } };
+  writeState(work, s1);
+  const dirty = fs.readFileSync(f);
+  const t2 = run(['status', '--work', work]);
+  assert.equal(t2.status, 0, t2.stderr);
+  assert.match(t2.stdout, /spec.json 在通过检查后被改过/);
+  assert.match(t2.stdout, /还没有写进 state.json.*check/);
+  assert.equal(JSON.parse(run(['status', '--work', work, '--json']).stdout).pendingChanges, true);
+  assert.deepEqual(fs.readFileSync(f), dirty);
+  fs.rmSync(path.dirname(work), { recursive: true, force: true });
+});
+
 test('next：退出码 0，输出当前步骤卡；不是工作目录时为 2', () => {
   const work = path.join(tmp(), 'w');
   run(['init', '--work', work, '--wish', '做一块呼吸灯']);

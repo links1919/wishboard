@@ -3,11 +3,13 @@
 //   - 每种线宽两张表：fixed（只有固定障碍）和 live（再加上工具已布的走线和过孔）。拆线时 live 从 fixed 重建；
 //   - 代价场：连接器固定脚附近和本体下方（WL-MECH-004）、功能块外框（块间走线不穿别的块）；板边和底层在搜索时按坐标算。
 import * as G from '../geom/index.js';
-import { buildObstacles, querySegment, shapeBBox } from '../drc-lite/geometry.js';
+import { buildObstacles, querySegment, shapeBBox, ObstacleIndex } from '../drc-lite/geometry.js';
 import { buildContext } from '../lint/context.js';
-import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
+import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
 
 const COPPER = new Set(['pad', 'track', 'via']);
+/** 晶振、非屏蔽电感下方禁走线区：器件外框外扩多少（mil）。和 WL-SIG-006 的禁铺区要求一致。 */
+export const ZONE_MARGIN = 20;
 const TRACK_BAN = ['COPPER', 'TRACK', 'FILL', 'PLANE'];
 const VIA_BAN = ['COPPER', 'VIA'];
 export const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -41,6 +43,7 @@ export class Space {
     this.fixedObs = obstacles;
     this.board = board;
     this.rules = rules;
+    this.counters = { limitHits: 0 }; // A* 展开数触顶（maxExpansions）的次数，写进报告 stats.expansion_limit_hits
     this.clearance = Number(rules.clearance);
     this.edgeClearance = Number(rules.edgeClearance);
     this.grid = new Grid({ W: board.W, H: board.H, step: params.grid });
@@ -51,13 +54,37 @@ export class Space {
     const add = (n) => { if (n && !this.code.has(n)) this.code.set(n, this.code.size + 1); };
     for (const n of [...this.netsOnPads(), ...obstacles.map((o) => o.net).filter(Boolean)].sort()) add(n);
     this.gndCode = [...this.code.keys()].filter((n) => this.isGround(n)).map((n) => this.code.get(n))[0] || 0;
+    this.buildZones();
     this.widths = new Map();
     this.auto = new Map(); // net → { tracks: [{layer,width,points,kind}], vias: [{at,kind}] }
     this.gen = 0;
-    this._obsCache = null;
+    this._obsCache = null; // allObs() 的结果；工具铜变了就调 invalidateObs()
+    this._autoObs = null; // 工具铜障碍物
+    this._fixedIdx = null; // 固定障碍的网格哈希索引（建一次）
+    this._autoIdx = null; // 工具铜障碍物的索引（工具铜变了重建）
     this._paintCache = new Map(); // net → { obs, byWidth: Map<wKey, Int32Array>, viaCells: Int32Array }
     this.buildVia();
     this.buildCostFields();
+  }
+
+  /**
+   * 晶振和非屏蔽电感下方（外框外扩 20 mil，两层）：别的网络的走线和过孔一律不许进，自己焊盘上的网络除外。
+   * 器件的识别和 WL-SIG-006 完全一样（lint 的 kind = crystal / inductor；屏蔽电感在 meta.layout.classes.shielded 里，保留地，不设禁区）。
+   * 这是硬约束：布线器不会为了布通而穿过去（WishBoard 自己的板和导入的板一样）。
+   */
+  buildZones() {
+    this.zones = [];
+    const shielded = new Set(this.ctx.layout.classes.shielded);
+    for (const p of this.ctx.partList) {
+      if (!(p.kind === 'crystal' || (p.kind === 'inductor' && !shielded.has(p.id))) || !p.bbox) continue;
+      const rect = G.expandRect(p.bbox, ZONE_MARGIN);
+      const pads = p.pads.filter((q) => q.net);
+      const shape = { type: 'poly', points: [[rect.x1, rect.y1], [rect.x2, rect.y1], [rect.x2, rect.y2], [rect.x1, rect.y2]] };
+      const own = new Set(pads.map((q) => q.net));
+      const obstacle = { id: `zone ${p.id}`, kind: 'zone', net: null, ref: p.id, layers: [1, 2], shape, allowNets: own };
+      this.zones.push({ ref: p.id, rect, shape, own, owners: pads.map((q) => ({ at: q.at, code: this.codeOf(q.net) })), obstacle });
+      this.fixedObs.push(obstacle);
+    }
   }
 
   netsOnPads() {
@@ -84,13 +111,14 @@ export class Space {
     const g = this.grid;
     const fixed = new Int16Array(2 * g.N);
     const slack = Number(this.p.rasterSlack) || 0;
-    markEdges(g, fixed, this.edgeClearance + key / 2 - slack);
+    markEdges(g, fixed, this.edgeClearance + key / 2 - slack, this.board.r || 0);
     for (const o of this.fixedObs) {
       if (o.kind === 'keepout') {
         if (!o.prohibit.some((x) => TRACK_BAN.includes(x))) continue;
         rasterize(g, fixed, o, this.obsCode(o), key / 2 - slack, this.gndCode);
       } else if (COPPER.has(o.kind)) rasterize(g, fixed, o, this.obsCode(o), this.clearance + key / 2 - slack, this.gndCode);
     }
+    for (const z of this.zones) rasterizeZone(g, fixed, z.shape, z.owners, key / 2 - slack, this.gndCode);
     const entry = { w: key, fixed, live: fixed.slice() };
     this.widths.set(key, entry);
     for (const [net, cu] of this.auto) for (const o of this.copperObs(net, cu)) rasterize(g, entry.live, o, this.codeOf(net), this.clearance + key / 2 - slack, this.gndCode);
@@ -106,7 +134,7 @@ export class Space {
     const flat = (o, code, R) => g.forEachNear(o.shape, R + 0.01, (c) => mark(fixed, c, code, this.gndCode));
     for (let c = 0; c < g.N; c += 1) {
       const [x, y] = g.xy(c);
-      if (Math.min(x, y, g.W - x, g.H - y) < this.edgeClearance + D / 2 - 1e-9) fixed[c] = HARD;
+      if (G.pointEdgeDist(x, y, g.W, g.H, this.board.r || 0) < this.edgeClearance + D / 2 - 1e-9) fixed[c] = HARD;
     }
     for (const o of this.fixedObs) {
       if (o.kind === 'keepout') {
@@ -117,6 +145,7 @@ export class Space {
       flat(o, this.obsCode(o), this.clearance + D / 2);
       if (o.kind === 'pad') flat(o, MULTI, D / 2 + this.p.sameNetViaToPad);
     }
+    for (const z of this.zones) rasterizeZoneVia(g, fixed, z.shape, z.owners, D / 2, this.gndCode);
     this.via = { fixed, live: fixed.slice(), D, drill: this.p.via.drill };
   }
 
@@ -202,17 +231,41 @@ export class Space {
     return out;
   }
 
-  /** 固定障碍 + 全部工具铜（querySegment 用）。 */
-  allObs() {
-    if (!this._obsCache) {
-      const list = [...this.fixedObs];
+  /** 工具铜变了（commit、uncommit、整体回滚）：丢掉障碍物缓存和工具铜的索引。固定障碍的索引不受影响。 */
+  invalidateObs() {
+    this._obsCache = null;
+    this._autoObs = null;
+    this._autoIdx = null;
+  }
+
+  /** 全部工具铜的障碍物，按网络加入的先后。 */
+  autoObs() {
+    if (!this._autoObs) {
+      const list = [];
       for (const [net, cu] of this.auto) {
         const cached = this._paintCache.get(net);
         list.push(...(cached ? cached.obs : this.copperObs(net, cu)));
       }
-      this._obsCache = list;
+      this._autoObs = list;
     }
+    return this._autoObs;
+  }
+
+  /** 固定障碍 + 全部工具铜。 */
+  allObs() {
+    if (!this._obsCache) this._obsCache = [...this.fixedObs, ...this.autoObs()];
     return this._obsCache;
+  }
+
+  /** querySegment 用的两组障碍物：固定障碍的索引（建一次）、工具铜的索引。先后顺序同 allObs()。 */
+  obsSources() {
+    const fx = this._fixedIdx;
+    if (!fx || fx.list !== this.fixedObs || fx.size !== this.fixedObs.length) {
+      this._fixedIdx = new ObstacleIndex(this.fixedObs);
+      this._fixedIdx.size = this.fixedObs.length;
+    }
+    if (!this._autoIdx) this._autoIdx = new ObstacleIndex(this.autoObs());
+    return [this._fixedIdx, this._autoIdx];
   }
 
   /** 获取或生成某网络工具铜的栅格化缓存，拆线重建 live 表时避免重复做几何距离计算。 */
@@ -289,7 +342,7 @@ export class Space {
     cur.tracks.push(...cu.tracks);
     cur.vias.push(...cu.vias);
     this.auto.set(net, cur);
-    this._obsCache = null;
+    this.invalidateObs();
     this._paintCache.delete(net);
     this.paint(net, cur);
   }
@@ -299,7 +352,7 @@ export class Space {
     if (!this.auto.has(net)) return null;
     const cu = this.auto.get(net);
     this.auto.delete(net);
-    this._obsCache = null;
+    this.invalidateObs();
     this._paintCache.delete(net);
     this.rebuildLive();
     return cu;
@@ -314,8 +367,9 @@ export class Space {
   // ---------------------------------------------------------------- 查询
   /** 线段按真实几何是否合规（间距、板边、禁布区）。返回违规列表。 */
   check(net, layer, a, b, width, extra = null) {
-    const obs = extra ? [...this.allObs(), ...extra] : this.allObs();
-    return querySegment(obs, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround });
+    // 用网格哈希索引取附近的障碍物，extra 接在最后（顺序同 [...allObs(), ...extra]），不再每次拼一个新数组
+    const [fixed, auto] = this.obsSources();
+    return querySegment(fixed, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround, then: extra ? [auto, extra] : [auto] });
   }
 
   /** 过孔按真实几何是否合规：两层间距、板边、禁布区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */

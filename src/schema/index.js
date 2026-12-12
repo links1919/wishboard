@@ -13,6 +13,7 @@ export const SCHEMA_FILES = {
   floorplan: 'floorplan.schema.json',
   routes: 'routes.schema.json',
   teardrops: 'teardrops.schema.json',
+  import: 'import.schema.json',
   block: 'block.schema.json'
 };
 

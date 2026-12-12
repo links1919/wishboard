@@ -237,6 +237,6 @@ WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工�
 | [references/silkscreen.md](references/silkscreen.md) | 丝印：位号、极性、操作标识、接口名、板名、版本、日期 |
 | [references/board-outline.md](references/board-outline.md) | 板框、圆角、安装孔、板边净空、连接器插口方向 |
 | [references/eprj3-mapping.md](references/eprj3-mapping.md) | 规则在 design.json 字段或客户端脚本中的实现；`meta.layout` 格式；官方限制 |
-| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E13 |
+| [references/sources.md](references/sources.md) | 每条规则的来源和改写说明；作者经验 E1–E14 |
 
 部分布局知识改写自 easyeda-agent（MIT 许可），详见仓库根目录的 NOTICE 和 [references/sources.md](references/sources.md)。

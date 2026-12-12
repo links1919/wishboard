@@ -60,7 +60,7 @@ const HINTS = [
   },
   {
     re: /板子太小/,
-    fix: () => '板子放不下四角安装孔的禁布圆：放大板框；或者实际用的螺钉更小时，在 meta.layout.mounting 里声明 {"screw":"M2","washer":false}（孔心到板边至少 3 mm 不变）'
+    fix: () => '板子放不下四角安装孔的禁布圆：放大板框；或者实际用的螺钉更小时，在 meta.layout.mounting 里声明 {"screw":"M2"}（默认不带垫圈，禁布半径 = 螺钉头半径）'
   }
 ];
 

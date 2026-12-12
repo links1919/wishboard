@@ -420,8 +420,9 @@ test('优化轮：多端网络贪心连法需要 2 个换层过孔，换起点�
       { id: 'A2', fp: 'TP', at: [150, 140, 0], pins: { 1: 'N' } },
       { id: 'B1', fp: 'TP', at: [150, 440, 0], pins: { 1: 'N' } },
       { id: 'C1', fp: 'TP', at: [1080, 440, 0], pins: { 1: 'N' } },
-      { id: 'X1', fp: 'TP', at: [45, 320, 0], pins: { 1: 'X' } },
-      { id: 'X2', fp: 'TP', at: [730, 320, 0], pins: { 1: 'X' } }
+      // 测试点不能叫 X1、X2：lint 按位号把 X 开头的当晶振，布线器会在它们周围设禁走线区（WL-SIG-006），改变这个用例要测的拓扑
+      { id: 'W1', fp: 'TP', at: [45, 320, 0], pins: { 1: 'X' } },
+      { id: 'W2', fp: 'TP', at: [730, 320, 0], pins: { 1: 'X' } }
     ],
     tracks: [
       track('N', [[150, 200], [150, 140]], 8, 1),
@@ -515,4 +516,97 @@ test('连接器本体罚分（cost.connectorBody）：只罚不接这个连接�
   assert.ok(rOther.report.explain.sketch.costs.connectorBody > 0, '不接 J1 的网络穿过 J1 本体应计入连接器本体罚分');
   const rVcc = routeDesign(b.design, b.geometry, { explain: 'VCC' });
   assert.equal(rVcc.report.explain.actual.costs.connectorBody, 0, '接进 J1 的网络 VCC 本体罚分为 0');
+});
+
+// ---------------------------------------------------------------- 晶振、非屏蔽电感下方禁走线（WL-SIG-006 的硬约束）
+// 板 800 × 400，晶振 X1 在 (400, 200)：外框 x 325–475、y 140–260，外扩 20 mil 的禁走线区 x 305–495、y 120–280。
+// SIG 要从左边 (100, 200) 到右边 (700, 200)，直走会从晶振下方穿过；XIN、XOUT 是晶振自己的网络，必须连进去。
+const xtalBoard = (xId = 'X1', extraParts = []) => makeBoard({
+  width: 800, height: 400, powers: {},
+  parts: [
+    { id: xId, fp: 'XTAL', at: [400, 200, 0], pins: { 1: 'XIN', 2: 'XOUT' } },
+    { id: 'R1', fp: 'R0603', at: [100, 200, 0], pins: { 1: 'SIG', 2: 'NA' } },
+    { id: 'R2', fp: 'R0603', at: [700, 200, 0], pins: { 1: 'SIG', 2: 'NB' } },
+    { id: 'R3', fp: 'R0603', at: [250, 330, 0], pins: { 1: 'XIN', 2: 'NC1' } },
+    { id: 'R4', fp: 'R0603', at: [550, 330, 0], pins: { 1: 'XOUT', 2: 'NC2' } },
+    ...extraParts
+  ]
+});
+const ZONE = G.rect(305, 120, 495, 280);
+/** 禁走线区里别的网络的走线和过孔（自己焊盘上的网络除外）。 */
+const foreignInZone = (design, zone, own) => {
+  const out = [];
+  for (const t of design.pcb.tracks || []) {
+    if (own.has(t.net)) continue;
+    for (let i = 1; i < t.points.length; i += 1) if (G.copperSegHitsRect(t.points[i - 1], t.points[i], t.width, zone)) out.push(`${t.net} 走线 ${t.points[i - 1]}→${t.points[i]} 层 ${t.layer}`);
+  }
+  for (const v of design.pcb.vias || []) if (!own.has(v.net) && G.pointRectDist(v.at, zone) < v.diameter / 2) out.push(`${v.net} 过孔 ${v.at}`);
+  return out;
+};
+
+test('晶振下方禁走线：别的网络绕开晶振外框外扩 20 mil 的区域（两层），自己的网络照常连进去；对照：同样的板不是晶振时 SIG 会从下面穿过', () => {
+  const b = xtalBoard('X1');
+  const r = routeDesign(b.design, b.geometry);
+  assert.equal(r.ok, true, JSON.stringify(r.report.failures));
+  assert.deepEqual(foreignInZone(r.design, ZONE, new Set(['XIN', 'XOUT'])), []);
+  // 自己的网络连通：XIN、XOUT 的焊盘都有走线
+  const conn = connectivity(r.design, b.geometry);
+  assert.deepEqual(conn.unconnected, []);
+  assert.ok(r.design.pcb.tracks.some((t) => t.net === 'XIN') && r.design.pcb.tracks.some((t) => t.net === 'XOUT'));
+  assert.equal(runDrcLite(r.design, b.geometry).errors.length, 0);
+  // 真实几何的复核也认这个区：区里的一条别的网络的走线要报违规，自己网络的不报
+  const S = r.space;
+  assert.equal(S.zones.length, 1);
+  assert.ok(S.check('SIG', 1, [320, 200], [480, 200], 10).some((v) => v.obstacle.kind === 'zone'));
+  assert.ok(S.check('SIG', 2, [320, 200], [480, 200], 10).some((v) => v.obstacle.kind === 'zone'), '两层都禁');
+  assert.deepEqual(S.check('XIN', 2, [330, 130], [330, 140], 10).filter((v) => v.obstacle.kind === 'zone'), []);
+  assert.ok(S.checkVia('SIG', [400, 270]).some((v) => v.obstacle.kind === 'zone'));
+  // 对照：Q1 不是晶振（位号不是 X、Y），没有禁区，SIG 会从晶振下面穿过去
+  const c = xtalBoard('Q1');
+  const rc = routeDesign(c.design, c.geometry);
+  assert.equal(rc.ok, true, JSON.stringify(rc.report.failures));
+  assert.ok(foreignInZone(rc.design, ZONE, new Set(['XIN', 'XOUT'])).length > 0, '对照板上 SIG 应该从区域里穿过，否则这个测试什么也没证明');
+});
+
+test('晶振下方禁走线：非屏蔽电感同样适用，屏蔽电感（meta.layout.classes.shielded）不设禁区', () => {
+  const ind = (shielded) => {
+    const b = makeBoard({
+      width: 800, height: 400, powers: {},
+      parts: [
+        { id: 'L1', fp: 'IND', at: [400, 200, 0], pins: { 1: 'SW', 2: 'VOUT' } },
+        { id: 'R1', fp: 'R0603', at: [100, 200, 0], pins: { 1: 'SIG', 2: 'NA' } },
+        { id: 'R2', fp: 'R0603', at: [700, 200, 0], pins: { 1: 'SIG', 2: 'NB' } },
+        { id: 'R3', fp: 'R0603', at: [250, 330, 0], pins: { 1: 'SW', 2: 'NC1' } },
+        { id: 'R4', fp: 'R0603', at: [550, 330, 0], pins: { 1: 'VOUT', 2: 'NC2' } }
+      ],
+      meta: { layout: { classes: shielded ? { shielded: ['L1'] } : {} } }
+    });
+    return { b, r: routeDesign(b.design, b.geometry) };
+  };
+  // L1 外框 x 280–520、y 110–290，外扩 20 mil：x 260–540、y 90–310
+  const zone = G.rect(260, 90, 540, 310);
+  const open = ind(false);
+  assert.equal(open.r.ok, true, JSON.stringify(open.r.report.failures));
+  assert.equal(open.r.space.zones.length, 1);
+  assert.deepEqual(foreignInZone(open.r.design, zone, new Set(['SW', 'VOUT'])), []);
+  const shield = ind(true);
+  assert.equal(shield.r.space.zones.length, 0);
+});
+
+test('晶振下方禁走线：区域被占满、别的网络确实无路可走时，布线失败并在原因里写明是这个禁区，不会偷偷穿过去', () => {
+  // 板高 200、晶振在 y = 100：禁区 y 20–180，上下各剩 20 mil，放不下板边间距 + 线宽的一半，SIG 没有路
+  const b = makeBoard({
+    width: 800, height: 200, powers: {},
+    parts: [
+      { id: 'X1', fp: 'XTAL', at: [400, 100, 0], pins: { 1: 'XIN', 2: 'XOUT' } },
+      { id: 'R1', fp: 'R0603', at: [100, 100, 0], pins: { 1: 'SIG', 2: 'NA' } },
+      { id: 'R2', fp: 'R0603', at: [700, 100, 0], pins: { 1: 'SIG', 2: 'NB' } }
+    ]
+  });
+  const r = routeDesign(b.design, b.geometry);
+  assert.equal(r.ok, false);
+  assert.deepEqual(foreignInZone(r.design, G.rect(305, 20, 495, 180), new Set(['XIN', 'XOUT'])), []);
+  const text = JSON.stringify(r.report.failures);
+  assert.match(text, /SIG/);
+  assert.match(text, /X1 下方的禁走线区/, '失败原因里要写明是晶振下方的禁区');
 });

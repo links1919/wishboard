@@ -50,6 +50,14 @@
   - 新增 WL-MECH-008（共 63 条规则），SW1 外移后 L1、L2 分别为 41/43、39/43，L2 多一对 VSYS 过孔。两板客户端 PCB DRC 均为 0；
   - 客户端自动布线作备用方案实测（修正 SW1 前）（B4，lint 28/42，`wish route` 39/42），不接进流水线，见 [docs/route-bench.md](docs/route-bench.md) 第 9 节；
   - 没有客户端时第 8 步停下并提示，离线部分（第 1～7、9 步）照常可用。
+- 2026-12-12（任务 04b）：
+  - 新增 `wish import`：读嘉立创EDA专业版工程（`.epro2`，原理图 + PCB + 封装库）→ `design.json` + `geometry.json` + 导入报告；全程离线，不启动客户端，零第三方依赖；支持圆角板框、背面器件、多边形禁布区（EasyEDA 的 `COPPER` 区域按“只禁铺铜”导入，令牌 `POUR`），原理图与 PCB 网表不一致时逐条列出，用法、格式和限制见 [docs/import.md](docs/import.md)；
+  - drc-lite、`wish route`、lint、预览都认圆角板框和多边形禁布区；WL-DFM-001 不比较一个只在顶面、一个只在底面的器件；WL-DFM-004 按导入前工程里的坐标判断网格；
+  - 布线基准新增 B5（用户手工板对照：导入用户自己手工布线的工程，去掉走线后用 `wish route` 默认参数重布，和手工结果比；只在设了 `WISHBOARD_USER_REF` 时运行，数字和预览图写到仓库外）和规模压力 S1/S2（`npm run bench:scale`，基线 2 × 2、3 × 3 拼板，约 124、279 个器件，全部布通；布完后的阶段占耗时 95 % 以上，瓶颈和建议见 [docs/route-bench.md](docs/route-bench.md) 第 11 节）。
+- 2026-12-12（任务 04b 审核后修改）：
+  - 规则校准（作者实物验证的 51 核心板，分级原则“must = 功能缺陷”，见 `skills/wishboard-layout/rules.json` 的 `severities.must`）：WL-MECH-002 孔径按可接受范围判（M3 3.0–3.5 mm），孔数不足、孔径超范围为 should；WL-MECH-003 默认不带垫圈（作者经验 E14），M3 禁布半径 3.0 mm，禁布圆内非 GND 铜才是 must；WL-PWR-001 > 250 mil 才是 must，150 mil 保留为 should 目标；新增器件类 `header`（排针），只豁免 WL-OUT-003 的板边距离；
+  - `wish import`：斜杠别名（`--label-alias`）和电源符号别名（`--power-alias`）默认开，可关；导入的工程按它自己的设计规则判（见 [docs/import.md](docs/import.md)）；
+  - `wish route`：晶振和非屏蔽电感的下方（外框 + 20 mil，两层）别的网络的走线和过孔一律禁止（WL-SIG-006 的硬约束）；椭圆焊盘按真实形状算间距；性能优化（障碍物外接矩形缓存、网格哈希索引），输出逐字不变，S2 从 348 s 降到 20 s；`wish status` 改为只读（不再写 state.json）。
 - “设计目标”中的其余功能仍是计划，尚未实现。
 
 ## 快速开始
@@ -302,7 +310,8 @@ WishBoard 推荐值（WL-RTE-002 分级，策略值，未经实板校准）：
 | [docs/blocks-format.md](docs/blocks-format.md) | 功能块格式（在官方 recipe 基础上扩展）、架构检查、派生参数和器件目录、PCB 模板、`wish block check` |
 | [docs/layout.md](docs/layout.md) | compose、floorplan、expand、route、L1 整板模板、`wish drc-lite` |
 | [docs/route.md](docs/route.md) | 离线布线器 `wish route`：算法、参数默认值、失败报告、不支持的功能、思路来源 |
-| [docs/route-bench.md](docs/route-bench.md) | 布线基准 B1～B3 的结果、逐条规则差异和预览图 |
+| [docs/route-bench.md](docs/route-bench.md) | 布线基准 B1～B3 的结果、逐条规则差异和预览图；B5（用户手工板对照）的方法；S1/S2 规模压力 |
+| [docs/import.md](docs/import.md) | `wish import`：读嘉立创EDA专业版 `.epro2`，格式细节、坐标约定、网表比对、隐私约定、给 04c 用的接口 |
 | [blocks/README.md](blocks/README.md) | 功能块清单 |
 | [docs/vision.md](docs/vision.md) | 长期方向：局部最优解库的设想、优缺点、困难和最小验证计划 |
 | [docs/metrics.md](docs/metrics.md) | `wish calc` 的公式与出处 |

@@ -256,6 +256,8 @@ function standaloneTry(design, geometry, opts) {
  * @param {'pipeline'|'standalone'} [opts.context] 失败报告的兜底选项按场合写
  * @param {(edit: {file, path, value}) => {ok: boolean, why?: string}} [opts.tryOption] 试一个修改能不能布通（流水线提供）
  * @param {boolean} [opts.diagnose] false：不做失败诊断（tryOption 里嵌套布线时用）
+ * @param {boolean} [opts.allowLargeBoard] 取消 100 × 100 mm 的板子尺寸上限（只给规模压力测试 tools/bench-scale.js 用，默认关）
+ * @param {(e: {pass, net, done, total, ok, ripRounds, expanded}) => void} [opts.onProgress] 每布完一个网络调用一次（规模压力测试用来在超时时报告进度）
  */
 export function routeDesign(design, geometry, opts = {}) {
   const t0 = Date.now();
@@ -295,7 +297,7 @@ export function routeDesign(design, geometry, opts = {}) {
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
   const W = Number(d.board && d.board.width) || 0; const H = Number(d.board && d.board.height) || 0;
   if (!(W > 0 && H > 0)) throw new InputError('design.json 没有板框尺寸（board.width、board.height）');
-  if (W > 3937.1 || H > 3937.1) throw new InputError(`wish route 只处理 100 × 100 mm 以内的板子，这块是 ${r1(G.mil2mm(W))} × ${r1(G.mil2mm(H))} mm`);
+  if (!opts.allowLargeBoard && (W > 3937.1 || H > 3937.1)) throw new InputError(`wish route 只处理 100 × 100 mm 以内的板子，这块是 ${r1(G.mil2mm(W))} × ${r1(G.mil2mm(H))} mm`);
   if (Number(d.board.layers || 2) !== 2) throw new InputError(`wish route 只处理两层板，这块是 ${d.board.layers} 层`);
   // 若设计在 meta.layout 中覆盖了 diagMax（且调用方未在 opts.params 中显式覆盖），布线器自动采用该上限
   if (!(opts.params && opts.params.diagMax !== undefined)) {
@@ -364,7 +366,7 @@ export function routeDesign(design, geometry, opts = {}) {
   };
   const snapshot = () => ({ auto: new Map([...S.auto].map(([n, cu]) => [n, { tracks: [...cu.tracks], vias: [...cu.vias] }])), results: new Map(results) });
   const restore = (snap) => {
-    S.auto = snap.auto; S._obsCache = null; S._paintCache.clear(); S.rebuildLive();
+    S.auto = snap.auto; S.invalidateObs(); S._paintCache.clear(); S.rebuildLive();
     results.clear(); for (const [k, v] of snap.results) results.set(k, v);
   };
   const ripWithBlockers = (net, blockers, depth = 0, priority = [net]) => {
@@ -420,11 +422,13 @@ export function routeDesign(design, geometry, opts = {}) {
   for (let pass = 0; pass < 2; pass += 1) {
     // 第二遍只重试第一遍失败的网络（后面的网络拆线重布以后，通道可能已经让出来）
     const list = pass === 0 ? ordered : ordered.filter((n) => results.get(n) && results.get(n).status === 'failed');
-    for (const net of list) {
+    for (const [li, net] of list.entries()) {
       const r = tryStrict(net);
-      if (r.ok) continue;
-      if (rounds < p.maxRipup && ripTransaction(net)) continue;
+      const done = () => { if (opts.onProgress) opts.onProgress({ pass, net, done: li + 1, total: list.length, ok: results.get(net) ? results.get(net).status !== 'failed' : r.ok, ripRounds: rounds, expanded }); };
+      if (r.ok) { done(); continue; }
+      if (rounds < p.maxRipup && ripTransaction(net)) { done(); continue; }
       results.set(net, { status: 'failed', reason: r.reason, conns: [], necks: [] });
+      done();
     }
   }
 
@@ -596,6 +600,7 @@ export function routeDesign(design, geometry, opts = {}) {
     tees: teeInfo.tees.length,
     teardrops: allTeardrops.length,
     drc_errors: drc.errors.length,
+    expansion_limit_hits: S.counters.limitHits,
     unconnected: conn.unconnected
   };
   const meta = {

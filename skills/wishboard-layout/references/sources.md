@@ -12,7 +12,7 @@
 | ISO 273、ISO 7089、ISO 7045 | 紧固件间隙孔、平垫圈、盘头螺钉尺寸 | 安装孔孔径与禁布半径（WL-MECH-002、003） |
 | IEC 62368-1 | 音视频与信息技术设备安全标准 | 只在高压提醒（WL-PWR-006）中作为参考标准举例 |
 | 基线运行 | runs/2026-12-06_opus-5.5_555（RUN.md、design.json、截图） | 由人工发现的 6 个问题归纳出原创规则；用作示例；`wish lint-pcb` 的校准对象 |
-| WishBoard 作者经验 | 项目负责人的布线经验 E1–E13，限定条件经讨论确定 | 见第 5 节 |
+| WishBoard 作者经验 | 项目负责人的布线与装配经验 E1–E14，限定条件经讨论确定 | 见第 5 节 |
 | 无线模组手册 | 例如乐鑫 ESP32 系列模组技术规格书中的 PCB 天线布局建议 | 天线净空（WL-SIG-005）；具体尺寸以所用模组手册为准，本 Skill 没有抄录尺寸 |
 | DC-DC 芯片手册 | 各降压、升压芯片的 Layout Guidelines 一节 | 开关电源热回路（WL-PWR-007），属于行业通用原则 |
 | 行业通用做法 | 电流采样电阻的四线（Kelvin）接法；45° 走线的版面习惯；两层板“一层横、一层竖”的布线方向；地缝合过孔 | WL-RTE-011、WL-RTE-010、routing.md 第 8.5 节、WL-RTE-012 |
@@ -45,7 +45,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 |---|---|---|---|
 | WL-MECH-001 | conventions §2.1–§2.2；design-rules §3.5.1–§3.5.2；作者经验 E8 印证 | 贴边阈值 20 mil、插口朝外、对外与对内的角色区分、对外接口集中在少数边 | 朝向改为在 `meta.layout.connectors` 中声明，未声明时按封装外框推断；bbox 只含焊盘时判“无法判断”；补充插座外伸与官方 D014 的取舍 |
 | WL-MECH-002 | conventions §2.3；pcb-layout.md「螺丝孔与安装孔」 | 需要安装孔、四角布置、优先用库器件 | 孔径改用 ISO 273；“何时需要”的条件为 WishBoard 默认值；落地方式改为 `parts[]` 中的器件 |
-| WL-MECH-003 | conventions §2.3；作者经验 E3 | 禁布半径按紧固件参数化、孔心距板边至少 3 mm、禁布圆内不放器件 | 半径改为“螺钉头或垫圈外径 / 2 + 0.3 mm”，并给出 ISO 7089、ISO 7045 尺寸；增加还没放孔时的四角预检；按 E3 区分接地孔和绝缘孔 |
+| WL-MECH-003 | conventions §2.3；作者经验 E3、E14 | 禁布半径按紧固件参数化、孔心距板边至少 3 mm、禁布圆内不放器件 | 半径改为“螺钉头或垫圈外径 / 2 + 0.3 mm”，并给出 ISO 7089、ISO 7045 尺寸；增加还没放孔时的四角预检；按 E3 区分接地孔和绝缘孔 |
 | WL-MECH-004 | WishBoard 原创；参考 design-rules §3.4 | — | 由基线问题 #4 归纳：固定脚 1 mm 内对所有网络禁走线；本体下方（焊盘包络）只禁止不接本连接器的无关网络穿过，与布线器 `cost.connectorBody` 口径一致 |
 | WL-MECH-005 | conventions §2.4；design-rules §3.5.3 | 插口前 5 mm 走廊、插头护套比座子宽 | 护套宽度缺省值“座子宽 + 2 mm”为 WishBoard 默认值；检查改为基于朝向声明 |
 | WL-MECH-006 | conventions §2.1；作者经验 E8 印证 | 面板器件按机械位置先放 | 具体化为开关和按键（含轻触按键）朝外、可以操作 |
@@ -60,7 +60,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-PART-005 | 作者经验 E10 | — | 同功能块内邻近（外框间距 ≤ 150 mil）的两脚无源件不允许 (0.5, 15] mil 的“差一点对齐”；沿用 WL-PART-001 的分块与焊盘包络中心，与 WL-DFM-002/004 分工不重复计分 |
 | WL-PART-006 | 作者经验 E10 | — | 同一行或同一列连续 ≥ 3 个对齐无源件的相邻中心间距差 ≤ 2 mil、本体间隙 ≥ 20 mil；与 WL-DFM-001/002/004 分工不重复计分 |
 | WL-PART-007 | 作者经验 E10 | — | 块内无源件外框面积填充率 ≥ 25 %（按基线、L1 与 7 个功能块实测分布定默认值）且无距其余无源件 > 150 mil 的掉队器件 |
-| WL-PWR-001 | conventions §5.1、§5.2、§5.5；作者经验 E5 印证 | 两层板 50–100 mil 目标、150 mil 上限、同层、地过孔 100 mil 内、储能电容 500 mil 内、不强求一脚一电容 | 明确与官方 W002、I002 的分工（官方查有没有，本规则查近不近） |
+| WL-PWR-001 | conventions §5.1、§5.2、§5.5；作者经验 E5 印证；must 阈值 250 mil 为作者实物板校准（2026-12-12） | 两层板 50–100 mil 目标、150 mil 上限、同层、地过孔 100 mil 内、储能电容 500 mil 内、不强求一脚一电容 | 明确与官方 W002、I002 的分工（官方查有没有，本规则查近不近） |
 | WL-PWR-002 | WishBoard 原创 | — | 基于官方 `nets`、`netClasses` 和 D002；由基线问题 #3 归纳 |
 | WL-PWR-003 | conventions §4.4、§5.4、§5.5 | 主干单调成线 | 增加绕行比 1.3（WishBoard 默认值）和 `meta.layout.powerPaths`；开关电源热回路移到 WL-PWR-007 |
 | WL-PWR-004 | WishBoard 原创 | — | 依据锂电保护 IC 典型应用电路的通用布局做法 |
@@ -108,9 +108,9 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 
 表中 conventions 指 pcb-layout-conventions.md，design-rules 指 pcb-design-rules.md。
 
-## 5. 作者经验（E1–E13）
+## 5. 作者经验（E1–E14）
 
-下面 13 条是项目负责人（WishBoard 作者）自己的布线经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10/E11/E12/E13”。
+下面 14 条是项目负责人（WishBoard 作者）自己的布线与装配经验，规则的 `source` 字段写“WishBoard 作者经验”或“作者布线经验 E10/E11/E12/E13”“作者经验 E14”。
 “限定条件”一列是与项目负责人讨论后确定的，照写，没有放宽。
 
 | # | 经验 | 落到的规则 | 限定条件 |
@@ -128,6 +128,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | E11 | 能在同一层走通的，就不要换层 | WL-RTE-015（新增，P3 should）：同一网络两个过孔之间在另一层走的跳线段长度 ≤ `jumpMax`（默认 300 mil，WishBoard 默认值，待校准，可在 `meta.layout.jumpMax` 覆盖）判为可疑短跳线 | 豁免：GND 扇出过孔、缝合过孔、导热过孔；穿越禁布区或安装孔禁布圆的必要换层；大电流换层点并联过孔（< 100 mil）合并为同一换层簇不误判 |
 | E12 | 走线不做多余的弯（去掉小台阶、锯齿和可简化弯折；偏差在焊盘内缩范围内直线进焊盘） | WL-RTE-016（新增，P7 should）：① 小台阶（< 30 mil）、② 锯齿（150 mil 内 ≥ 3 次转向）、③ 连续 2～6 段可用直线/L/Z 合法替代减少弯数并给出建议坐标 | 所有阈值均为 WishBoard 默认值（待校准），可在 `meta.layout.routeBeauty` 覆盖；第 ③ 项按 drc-lite 真实几何复核，避障强制的小台阶不误报；不与 WL-RTE-004、010、014 重复计分 |
 | E13 | 走线尽量焊盘到焊盘（串珠），不在走线中段分叉；实在避免不了的 T 形接头要加泪滴 | WL-RTE-017（新增，P7 should）：找出所有落在走线中段的 T 形接头，未在 `meta.layout.teardrops` 声明泪滴则不通过，已声明则通过并列出数量 | 焊盘内和过孔处分叉不计；匹配容差 `teardropTol`（默认 2 mil）为 WishBoard 默认值（待校准），可在 `meta.layout.routeBeauty.teardropTol` 覆盖；design.json 只保存声明，**泪滴由任务 04 在客户端生成**。延伸：悬空的走线头（死头）同样违背“焊盘到焊盘”，由 WL-RTE-018 检查，工具在布线后自动清理块模板留下的死头 |
+| E14 | 安装用 M3 螺钉 + 铜柱，不带垫圈（作者确认，2026-12-12） | WL-MECH-003：没有声明 `meta.layout.mounting.washer: true` 就按无垫圈算，禁布半径 = 螺钉头或铜柱半径，M3 默认 3.0 mm（WishBoard 默认值，待校准）；导入器按孔径推断螺钉规格时写 `screwSource: "按孔径推断"` | 只对未声明垫圈的板子生效；WishBoard 自己生成的安装孔（`src/blocks/mounting.js`）仍按声明的垫圈布置，默认孔径与外形不变 |
 
 这些经验转成阈值时用的数字（200 mil 网格、6–8 个过孔、外扩 20 mil、1 A 分界等）都是 WishBoard 默认值，没有经过实板校准。
 
@@ -136,6 +137,13 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 - 同网络的“过孔边缘到焊盘边缘”不用电气间距，另设参数 `sameNetViaToPad_mil`，默认 6 mil（阻焊开窗约 2 mil 加阻焊桥约 4 mil；
   WishBoard 默认值，待按嘉立创工艺核实）。风险是焊锡被吸进过孔，不是短路。上表 E1 的限定条件按此执行于同网络的情况；
   不同网络仍按官方间距，由官方 DRC 检查。
+
+项目负责人审核后的补充决定（2026-12-12，04b 审核意见）：
+- **分级原则**：must 必须是“功能缺陷”（短路、装不上、不能工作）。作者实物验证过能工作的板子（51 单片机核心板，已制板并正常工作，证据级别“实物验证（作者确认，2026-12-12）”）不应有 must 级不通过；出现了说明规则太严，要校准规则，不是改板子。同一条规则可以分两级，结果里用 `severity` 标出实际级别。这条原则也写在 rules.json 的 `severities.must`。
+- **WL-MECH-002**：must 只管“板上有安装孔”；孔数不足、孔径超出可接受范围（M2 Φ2.0–2.5、M2.5 Φ2.5–3.0、M3 Φ3.0–3.5 mm）是 should。M3 的 Φ3.0 mm 为作者实物验证，3.2/3.4 mm 取自 ISO 273 精密级/中等级。生成安装孔的默认孔径（`src/blocks/holes.js`、`src/blocks/mounting.js`）不变。
+- **WL-MECH-003**：禁布圆内有非 GND 铜（焊盘、走线、过孔）= must；螺钉头伸出板外、圆内有器件本体、绝缘孔里有 GND 铜 = should。禁布半径见 E14。
+- **WL-PWR-001**：去耦电容到电源脚中心距，> 250 mil 才是 must（WishBoard 默认值，待校准；作者实物板校准），两层板 150 mil 作为目标保留为 should（150–250 mil 为 should 不通过）。
+- **header 器件类**：排针、板对板插针（型号含 HDR、PinHeader、排针、BTB 等，并且是 2.54 mm 间距的通孔器件）单独成类，只豁免 WL-OUT-003 的板边距离；不进入 WL-MECH-001、WL-MECH-004 的对外连接器判断。
 
 ## 6. 布线方法（routing.md 第 8 节）的来源
 

@@ -433,6 +433,7 @@ function extractActualSubpath(S, info, tracks, vias, startAt, endAt) {
 function formatViolation(v) {
   const ob = v.obstacle || {};
   if (ob.kind === 'edge') return { kind: 'edge', obstacle: '板边', distance_mil: r1(v.distance), text: `离板边 ${r1(v.distance)} mil（违反板边间距）` };
+  if (ob.kind === 'zone') return { kind: 'zone', obstacle: ob.id, distance_mil: r1(v.distance), text: `进入 ${ob.ref} 下方的禁走线区（晶振或非屏蔽电感，别的网络不许进，WL-SIG-006）` };
   if (ob.kind === 'keepout') return { kind: 'keepout', obstacle: ob.id || 'keepout', distance_mil: r1(v.distance), text: `进入禁布区 ${ob.id}${ob.reason ? `（${ob.reason}）` : ''}（距 ${r1(v.distance)} mil）` };
   return {
     kind: 'clearance',

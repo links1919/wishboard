@@ -215,7 +215,7 @@ function sig006(ctx) {
       else {
         const covers = G.rectInRect(need, ko.rect, 0.5);
         const allLayers = ko.layers === 'all' || (ko.layers.includes(1) && ko.layers.includes(2));
-        const copper = ko.prohibit.some((p) => ['COPPER', 'FILL', 'PLANE'].includes(p));
+        const copper = ko.prohibit.some((p) => ['COPPER', 'FILL', 'PLANE', 'POUR'].includes(p));
         const ok = covers && allLayers && copper;
         sub.push([ok ? PASS : FAIL, `${ko.id}：${covers ? '覆盖外框外扩 20 mil' : `没有覆盖外框外扩 20 mil（需要 ${rectText(need)}）`}；${allLayers ? '所有层' : `只有层 ${ko.layers.join('、')}`}；禁止 ${ko.prohibit.join('、')}${copper ? '' : '（缺少 COPPER）'}`]);
       }

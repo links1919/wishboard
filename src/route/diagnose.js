@@ -30,6 +30,7 @@ function ownerOf(S, o) {
   const refMap = wb.refMap || {};
   if (!o || o.kind === 'edge') return { kind: 'edge', id: '板边', text: '板边' };
   if (o.auto) return { kind: 'auto', id: o.net, net: o.net, text: `${o.net} 的工具走线` };
+  if (o.kind === 'zone') return { kind: 'zone', id: o.id, ref: o.ref, text: `${o.ref} 下方的禁走线区（晶振或非屏蔽电感，WL-SIG-006，别的网络不许进）` };
   if (o.kind === 'keepout') {
     const holes = (wb.floorplan && wb.floorplan.holes) || [];
     if (o.ref && holes.some((h) => h.ref === o.ref)) return { kind: 'hole', id: o.ref, text: `安装孔 ${o.ref} 的禁布圆` };
@@ -88,10 +89,11 @@ function distTo(q, o) {
 /** 只看固定障碍：点 q 在层 L 上是否被占住（板边按铜到板边间距算）。 */
 function occupied(S, net, L, q, near) {
   const W = S.board.W; const H = S.board.H;
-  if (Math.min(q[0], q[1], W - q[0], H - q[1]) < S.edgeClearance) return { kind: 'edge' };
+  if (G.pointEdgeDist(q[0], q[1], W, H, S.board.r || 0) < S.edgeClearance) return { kind: 'edge' };
   for (const o of near) {
     if (!o.layers.includes(L)) continue;
     if (o.kind !== 'keepout' && o.net === net) continue;
+    if (o.kind === 'zone' && o.allowNets.has(net)) continue;
     if (o.kind === 'keepout' && o.keepGround && S.isGround(net)) continue;
     if (distTo(q, o) <= 0) return o;
   }
@@ -194,7 +196,8 @@ export function diagnose(S, info, o = {}) {
       const q = g.xy(nd.c);
       for (const ob of all) {
         if (!ob.layers.includes(run.L) || (ob.kind !== 'keepout' && ob.net === net)) continue;
-        const R = ob.kind === 'keepout' ? info.w / 2 : S.clearance + info.w / 2;
+        if (ob.kind === 'zone' && ob.allowNets.has(net)) continue;
+        const R = ob.kind === 'keepout' || ob.kind === 'zone' ? info.w / 2 : S.clearance + info.w / 2;
         const b = shapeBox(ob);
         if (q[0] < b.x1 - R || q[0] > b.x2 + R || q[1] < b.y1 - R || q[1] > b.y2 + R) continue;
         if (distTo(q, ob) < R - 1e-6) hit.set(ob.id, ob);

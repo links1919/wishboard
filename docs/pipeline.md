@@ -15,7 +15,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | `wish init --work <dir> --wish "原话" [--level L1\|L2\|L3]` | 新建工作目录，写入 `wish.txt` 和 `state.json`；也可以用 `--wish-file <文件>` | 0 成功；2 目录已存在或参数错误 |
 | `wish next --work <dir>` | 打印当前步骤的步骤卡（≤ 60 行）：要写什么文件、格式、示例、检查命令 | 0；2 不是工作目录 |
 | `wish check --work <dir> [--step <id>] [--assume-defaults]` | 检查当前步骤（或指定的已完成步骤），通过则推进 | 0 通过；1 不通过；2 输入错误或该步骤尚未实现 |
-| `wish status --work <dir> [--json]` | 列出 10 步的状态、尝试次数和实现情况 | 0；2 |
+| `wish status --work <dir> [--json]` | 列出 10 步的状态、尝试次数和实现情况。**只读**：不写 `state.json`；产出文件被改过时只显示变化（`--json` 里 `pendingChanges: true`），并提示用 `wish check` 记录 | 0；2 |
 | `wish level --work <dir> L1\|L2\|L3 [--reason "原因"]` | 切换能力档位（见第 3 节）。在 `state.json` 的 `history` 里记一条：旧档位、新档位、时间、原因（不写记为“未说明”） | 0；2 档位写错 |
 
 ### 1.2 辅助命令

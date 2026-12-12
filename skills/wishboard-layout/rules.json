@@ -21,7 +21,7 @@
     "P7": "整齐：朝向统一、网格对齐、位号朝向"
   },
   "severities": {
-    "must": "违反时不能交付，必须修改或在报告中逐条说明理由",
+    "must": "违反时不能交付，必须修改或在报告中逐条说明理由。分级原则（作者确认，2026-12-12）：must 必须是“功能缺陷”（短路、装不上、不能工作）；一块作者实物验证过能工作的板子不应有 must 级不通过，出现了说明规则定得太严，要校准（降级或放宽阈值），而不是去改板子。同一条规则可以分两级：功能上必须满足的部分为 must，目标值或经验值为 should，结果里用 severity 标出实际级别（rules.json 里写的是最高级别）",
     "should": "应当满足；不满足时在报告中写明原因",
     "advisory": "提醒项，用于超出重点范围或收益较小的情况"
   },
@@ -53,13 +53,13 @@
       "severity": "must",
       "appliesWhen": "板子最长边 ≥ 30 mm，或板上有需要插拔、拨动、按压的器件（Type-C、电池接口、拨动开关、按键）",
       "rationale": "没有固定点时，插拔和拨动的力全部落在焊点和线缆上，板子在外壳里也无法定位。",
-      "howToApply": "默认四角各放一个；空间不够时至少在对角放两个。孔径按 ISO 273 精密级间隙孔：M2 用 Φ2.2 mm，M2.5 用 Φ2.7 mm，M3 用 Φ3.2 mm。未指定外壳时，板子短边 ≥ 30 mm 默认 M3，否则默认 M2.5（WishBoard 默认值）。design.json 没有安装孔字段，要作为 parts[] 中的器件（位号 H1、H2…）放入：优先用嘉立创库中的安装孔器件，或用只有一个钻孔焊盘的内联封装。两种做法都还没在本项目中验证，见 references/eprj3-mapping.md。",
+      "howToApply": "默认四角各放一个；空间不够时至少在对角放两个。新生成的孔径取 ISO 273 精密级间隙孔：M2 Φ2.2 mm，M2.5 Φ2.7 mm，M3 Φ3.2 mm；已有的孔在可接受范围内即可：M2 Φ2.0–2.5 mm，M2.5 Φ2.5–3.0 mm，M3 Φ3.0–3.5 mm（M3 的 Φ3.0 mm 为作者实物验证，2026-12-12；3.2/3.4 mm 为 ISO 273 精密级/中等级）。分级：板上完全没有安装孔 = must；孔数不足、孔径超出可接受范围 = should。未指定外壳时，板子短边 ≥ 30 mm 默认 M3，否则默认 M2.5（WishBoard 默认值）。design.json 没有安装孔字段，要作为 parts[] 中的器件（位号 H1、H2…）放入：优先用嘉立创库中的安装孔器件，或用只有一个钻孔焊盘的内联封装。两种做法都还没在本项目中验证，见 references/eprj3-mapping.md。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：parts、--geometry 焊盘（drill 字段）、board、meta.layout.mounting。判定：统计位号以 H 或 MH 开头、或封装只有一个带钻孔且不接网络的焊盘的器件；数量 ≥ 2，满足四角条件时期望为 4；孔径与 meta.layout.mounting.screw 对应的 ISO 273 值一致。"
+        "method": "数据：parts、--geometry 焊盘（drill 字段）、board、meta.layout.mounting。判定：统计位号以 H 或 MH 开头、或封装只有一个带钻孔且不接网络的焊盘的器件；至少 1 个孔（没有孔 = must）；数量 ≥ 2，满足四角条件时期望为 4（不足 = should）；孔径在 meta.layout.mounting.screw 对应规格的可接受范围内（M3 3.0–3.5 mm，超出 = should）。"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §2.3、pcb-layout.md「螺丝孔与安装孔」改写；孔径取自 ISO 273",
+      "source": "easyeda-agent pcb-layout-conventions.md §2.3、pcb-layout.md「螺丝孔与安装孔」改写；孔径取自 ISO 273；可接受范围与分级：实物验证（作者确认，2026-12-12）",
       "baselineFinding": "#1：48.26 × 27.94 mm 的板上没有任何安装孔。"
     },
     {
@@ -70,14 +70,14 @@
       "severity": "must",
       "appliesWhen": "板上有安装孔，或按 WL-MECH-002 应该有安装孔",
       "rationale": "螺丝头、垫圈和铜柱会压住孔的周围。禁布圆里的器件会被压坏；其他网络的铜会与金属件短路。安装孔分两类：接地孔让螺丝、铜柱和外壳与板上的地连通，便于静电泄放和屏蔽；绝缘孔用于外壳不能接地或要求隔离的场合。",
-      "howToApply": "禁布半径 = 螺钉头或垫圈外径 / 2 + 0.3 mm（余量为 WishBoard 默认值）。带 ISO 7089 平垫圈时外径为 M2 5 mm、M2.5 6 mm、M3 7 mm，对应禁布半径 2.8、3.3、3.8 mm；只用 ISO 7045 盘头螺钉时头径为 M2 4.0、M2.5 5.0、M3 5.6 mm。孔心到相邻两条板边 ≥ max(3 mm, 禁布半径)，保证垫圈不伸出板外。安装孔分两类，在 meta.layout.mounting.type 中声明，默认 grounded。接地孔（grounded，WishBoard 默认）：金属化孔，焊盘接 GND，焊盘外径 ≥ 垫圈外径，焊盘环上按 WL-MECH-007 打一圈 GND 过孔；禁布圆内只允许 GND 铜和 GND 过孔。绝缘孔（isolated）：沿用禁布圆，圈内什么都不放——不放器件、不走线、不打过孔、不铺铜。两类孔的禁布圆内都不允许其他网络的走线和过孔，也都不放器件。构建后可以用 add-region.js 画禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
+      "howToApply": "默认不带垫圈（作者经验 E14：M3 螺钉 + 铜柱，不用垫圈；作者确认，2026-12-12）。禁布半径 = 螺钉头或铜柱半径：M2 2.0 mm、M2.5 2.5 mm、M3 3.0 mm（WishBoard 默认值，待校准）；只有在 meta.layout.mounting.washer 中声明 true 才按 ISO 7089 平垫圈外径（M2 5 mm、M2.5 6 mm、M3 7 mm）/ 2 + 0.3 mm 计算，对应半径 2.8、3.3、3.8 mm。孔心到板边 ≥ 禁布半径（螺钉头整个落在板内）。分级：禁布圆内有非 GND 铜（焊盘、走线、过孔）= must（GND 允许）；螺钉头伸出板外、圆内有器件本体、绝缘孔里有 GND 铜 = should。安装孔分两类，在 meta.layout.mounting.type 中声明，默认 grounded。接地孔（grounded，WishBoard 默认）：金属化孔，焊盘接 GND，焊盘外径 ≥ 垫圈外径，焊盘环上按 WL-MECH-007 打一圈 GND 过孔；禁布圆内只允许 GND 铜和 GND 过孔。绝缘孔（isolated）：沿用禁布圆，圈内什么都不放——不放器件、不走线、不打过孔、不铺铜。两类孔的禁布圆内都不允许其他网络的焊盘、走线和过孔（must），也都不放器件（should）。构建后可以用 add-region.js 画禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘、meta.layout.mounting（screw、washer、type）。判定：孔心到相邻两条板边 ≥ max(118 mil, 禁布半径)；禁布圆内没有其他器件的 bbox，没有其他网络的走线（按铜边计）和过孔；type = isolated 时 GND 走线和 GND 过孔也不允许。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用（接地孔允许的 GND 走线单独列出，提醒补孔时要改走）。",
+        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘、meta.layout.mounting（screw、washer、type）。判定：禁布圆内没有其他网络的焊盘、走线（按铜边计）和过孔（GND 允许；有 = must）；孔心到板边 ≥ 禁布半径、圆内没有其他器件的 bbox（should）；type = isolated 时 GND 铜也不允许（should）。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用（接地孔允许的 GND 走线单独列出，提醒补孔时要改走）。",
         "limits": "器件只按 bbox 判断，bbox 可能包含丝印框，比本体略大"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §2.3 改写（禁布半径按紧固件参数化）；垫圈和螺钉头尺寸取自 ISO 7089、ISO 7045；WishBoard 作者经验（E3：接地孔与绝缘孔）",
+      "source": "easyeda-agent pcb-layout-conventions.md §2.3 改写（禁布半径按紧固件参数化）；垫圈和螺钉头尺寸取自 ISO 7089、ISO 7045；WishBoard 作者经验（E3：接地孔与绝缘孔；E14：不带垫圈）；禁布半径 3.0 mm 为 WishBoard 默认值，待校准；分级：实物验证（作者确认，2026-12-12）",
       "baselineFinding": "#1：没有安装孔。按 M2.5（孔心距两边 3.3 mm、禁布半径 3.3 mm）在四角试放：左下角被 Q2、D3、R12 和 GND、LED_A、LED_K 走线占用，左上角被 J1 和 GND 走线占用，右上、右下两角是空的。"
     },
     {
@@ -348,14 +348,14 @@
       "severity": "must",
       "appliesWhen": "每个 IC 的电源引脚，包括充电芯片的输入电容、保护 IC 的 VCC 滤波电容",
       "rationale": "去耦效果取决于从电容到引脚、再到地的回路电感。离得越远，回路越大，去耦越差。",
-      "howToApply": "两层板上，电容中心到它服务的电源焊盘中心目标为 50–100 mil，最多 150 mil；与 IC 放在同一层并直接连线，中间不经过过孔。电容的地焊盘按 WL-RTE-007 就近接地。四层板可以放宽到 250 mil，但电容焊盘旁必须能打过孔。电源入口的储能电容放在入口连接器和芯片之间，距入口 ≤ 500 mil。官方 W002 和 I002 只检查有没有去耦电容，本规则检查够不够近。",
+      "howToApply": "两层板上，电容中心到它服务的电源焊盘中心目标为 50–100 mil，150 mil 以内为目标值（should），超过 150 mil 但 ≤ 250 mil 仍算 should 不通过，> 250 mil 才是 must（WishBoard 默认值，待校准；作者实物板校准，2026-12-12）；与 IC 放在同一层并直接连线，中间不经过过孔。电容的地焊盘按 WL-RTE-007 就近接地。四层板可以放宽到 250 mil，但电容焊盘旁必须能打过孔。电源入口的储能电容放在入口连接器和芯片之间，距入口 ≤ 500 mil。官方 W002 和 I002 只检查有没有去耦电容，本规则检查够不够近。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：parts.pins、powers、pcb.place、--geometry 焊盘。判定：找出一端接 IC 电源网络、另一端接 GND 的电容，计算它的电源焊盘到该 IC 同网络焊盘的最小中心距，两层板 ≤ 150 mil。电源脚很多的 IC 不要求一脚一个电容，只提示 150 mil 内没有电容的电源脚。",
+        "method": "数据：parts.pins、powers、pcb.place、--geometry 焊盘。判定：找出一端接 IC 电源网络、另一端接 GND 的电容，计算它的电源焊盘到该 IC 同网络焊盘的最小中心距：≤ 150 mil（两层板）为通过，150–250 mil 为 should 不通过，> 250 mil 为 must 不通过（四层板 ≤ 250 mil 通过）。电源脚很多的 IC 不要求一脚一个电容，只提示 150 mil 内没有电容的电源脚。",
         "limits": "不检查电源入口储能电容到入口的距离（≤ 500 mil），也不检查电容与 IC 之间是否经过过孔"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §5.1（两层板条款）、§5.2、§5.5 改写；WishBoard 作者经验印证（E5）",
+      "source": "easyeda-agent pcb-layout-conventions.md §5.1（两层板条款）、§5.2、§5.5 改写；WishBoard 作者经验印证（E5）；must 阈值 250 mil：WishBoard 默认值，待校准；作者实物板校准（2026-12-12）",
       "baselineFinding": null
     },
     {

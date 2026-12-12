@@ -33,6 +33,7 @@ import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
 import { tidyDesign, NEW_RULE_IDS } from '../src/tidy/index.js';
 import { previewSvg } from './preview-svg.js';
+import { routesHash } from './routes-hash.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD = '555-breathing-typec';
@@ -95,6 +96,7 @@ function lintOf(design, geometry) {
     mustFail: rep.results.filter((r) => r.severity === 'must' && r.status === 'fail').map((r) => r.id),
     mustUnknown: rep.results.filter((r) => r.severity === 'must' && r.status === 'unknown').map((r) => r.id),
     status: Object.fromEntries(rep.results.map((r) => [r.id, r.status])),
+    sev: Object.fromEntries(rep.results.map((r) => [r.id, r.severity])),
     evidence: Object.fromEntries(rep.results.map((r) => [r.id, r.evidence || []])),
     rule: (id) => cat.get(id)
   };
@@ -109,7 +111,7 @@ function ruleDiff(a, b) {
   const common = [];
   for (const id of Object.keys(a.status)) {
     const rule = a.rule(id);
-    const row = { id, title: rule.title, severity: rule.severity, category: rule.category, auto: a.status[id], cmp: b.status[id], routing: rule.category === 'routing' || id === 'WL-MECH-004' };
+    const row = { id, title: rule.title, severity: (a.sev && a.sev[id]) || rule.severity, category: rule.category, auto: a.status[id], cmp: b.status[id], routing: rule.category === 'routing' || id === 'WL-MECH-004' };
     if (a.status[id] !== b.status[id]) diff.push(row);
     else if (['fail', 'unknown'].includes(a.status[id])) common.push(row);
   }
@@ -218,6 +220,7 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     },
     ...(() => { const d = ruleDiff(lint, lintCmp); return { diff: d.diff, common: d.common }; })(),
     evidence: { auto: lint.evidence, cmp: lintCmp.evidence },
+    routes_hash: routesHash(design),
     design, geometry, cmpDesign: cmp.design
   };
 }
@@ -379,11 +382,163 @@ export function benchT1() {
   }
 }
 
+
+// ---------------------------------------------------------------- B5：用户手工板对照（只在设置了 WISHBOARD_USER_REF 时运行）
+//   WISHBOARD_USER_REF（或 --user-ref）= 作者手工布线的标准答案工程（.epro2）。路径只从环境变量/参数来，仓库里不出现用户工程的路径、坐标和数字；
+//   所有产物（报告、预览图）写到 --report-dir（或 WISHBOARD_USER_REPORT；都没有时写到工程文件所在目录的“报告”子目录），不进仓库。
+//   做法：wish import（--netlist pcb：作者的铜属于 PCB 的网表）→ 作者的板：保留器件位置/正反面、圆角板框、安装孔、禁布区、两面 GND 铺铜声明，
+//   线宽按作者实际用法声明；工具的板：同一份设计删掉全部走线和过孔，用默认参数跑 wish route（含 GND 扇出和缝合过孔），不调参。
+//   两边都跑全部 lint 规则和 drc-lite；对比表同 B3。
+export const COPY_REF_HELP = '再设置 WISHBOARD_USER_COPY=<copy.epro2 的路径>（或 --user-copy <路径>），B5 会顺带检查 copy 的原理图网表是否和标准答案的 PCB 网表一致';
+
+/**
+ * copy（没有 PCB，给被测模型看的那份）的原理图网表 vs 标准答案 PCB 的 PAD_NET，按成员集合比。
+ * 位号对应：copy 的原理图位号 ↔ 标准答案 PCB 位号，按 Unique ID。读用户文件，所以只放在 B5 里（需要 WISHBOARD_USER_REF）。
+ * @returns {{ok, differing, matched, renamed, schNets, pcbNets, differences, schOnly, pcbOnly, inference, withoutInference}}
+ */
+export async function netlistCheckCopy({ copyRef, stdRef }) {
+  const I = await import('../src/import/index.js');
+  const read = (opts) => {
+    const copy = I.openProject(copyRef);
+    const std = I.openProject(stdRef);
+    const sch = I.readSchematic(copy, opts);
+    const pcb = I.readPcb(std, I.readSchematic(std, opts).lib);
+    const refmap = I.buildRefMap(sch.parts, pcb.comps);
+    const pcbNets = I.pcbNetlist(pcb, refmap);
+    const cmp = I.compareNetlists(sch.nets, pcbNets.nets, { ignoreRefs: new Set([...refmap.schOnly, ...refmap.pcbOnly]) });
+    return { sch, refmap, pcbNets, cmp };
+  };
+  const on = read({});
+  const off = read({ labelAlias: 'none', powerAlias: 'none' });
+  return {
+    ok: on.cmp.ok, differing: on.cmp.differences.length, matched: on.cmp.matched, renamed: on.cmp.renamed, schNets: on.cmp.stats.schNets, pcbNets: on.cmp.stats.pcbNets,
+    differences: on.cmp.differences, schOnly: on.refmap.schOnly, pcbOnly: on.refmap.pcbOnly, refRenamed: on.refmap.rows.filter((r) => !r.same).map((r) => ({ sch: r.sch, pcb: r.pcb })),
+    inference: on.sch.inference, withoutInference: { differing: off.cmp.differences.length, descriptions: I.describeDifferences ? I.describeDifferences(off.cmp, 30) : [] }
+  };
+}
+
+export function formatNetlistCheck(c) {
+  const L = ['# B5：copy 的原理图网表 vs 标准答案的 PCB 网表（按成员集合）', '', '数字和网络名含用户工程信息，不进仓库。', ''];
+  L.push(`- 原理图 ${c.schNets} 个网络，PCB ${c.pcbNets} 个；成员完全一致 **${c.matched}** 个（其中名字不同 ${c.renamed.length} 个）；不一致 **${c.differing}** 组。结论：${c.ok ? '**一致（0 组差别）**' : '**不一致**'}。`);
+  L.push(`- 位号：copy 的原理图位号按 Unique ID 对应到标准答案 PCB 的位号；只在一边出现的器件：原理图 ${c.schOnly.join('、') || '无'}，PCB ${c.pcbOnly.join('、') || '无'}`);
+  L.push(`- 位号不同的器件（原理图 → PCB）：${c.refRenamed.map((r) => `${r.sch} → ${r.pcb}`).join('、') || '无'}`);
+  L.push(`- 用到的推断：标签别名 ${c.inference.labelAlias.length} 处、电源符号别名 ${c.inference.powerAlias.length} 处；关掉两个推断时不一致 ${c.withoutInference.differing} 组`, '');
+  if (c.inference.labelAlias.length) L.push('标签别名：', '', ...c.inference.labelAlias.map((a) => `- ${a.names.join(' = ')}`), '');
+  if (c.inference.powerAlias.length) L.push('电源符号别名：', '', ...c.inference.powerAlias.map((a) => `- 符号 ${a.flags.join('、')}：实例名 ${a.instance} 并入符号本身的 ${a.device}`), '');
+  L.push('## 名字不同、成员相同的网络对照表（原理图名 → PCB 名）', '', '| 原理图 | PCB | 引脚数 |', '|---|---|---|', ...c.renamed.map((r) => `| ${r.sch} | ${r.pcb} | ${r.pins} |`), '');
+  if (c.differences.length) {
+    L.push('## 不一致的组', '');
+    for (const d of c.differences) L.push(`- ${d.kind}：原理图 ${d.sch.map((n) => `${n.name}（${n.pins.join(' ')}）`).join('、') || '—'} ↔ PCB ${d.pcb.map((n) => `${n.name}（${n.pins.join(' ')}）`).join('、') || '—'}`);
+    L.push('');
+  }
+  return `${L.join('\n')}\n`;
+}
+
+export const USER_REF_HELP = '设置环境变量 WISHBOARD_USER_REF=<标准答案.epro2 的路径>（或加参数 --user-ref <路径>）；报告目录用 --report-dir 或 WISHBOARD_USER_REPORT 指定';
+
+/** 作者板的 design：按作者实际使用的线宽声明 nets（信号线 = 默认线宽的不写），铺铜等声明来自导入。 */
+export function prepB5(design) {
+  const d = clone(design);
+  const imp = d.meta.wishboard.import;
+  const def = Number(d.pcb.rules.trackWidth);
+  d.nets = {};
+  for (const [net, w] of Object.entries(imp.netWidths || {})) if (Number(w.main) !== def) d.nets[net] = { width: Number(w.main) };
+  return d;
+}
+
+export async function benchB5({ ref = process.env.WISHBOARD_USER_REF, reportDir = process.env.WISHBOARD_USER_REPORT, copy = process.env.WISHBOARD_USER_COPY } = {}) {
+  if (!ref) return null;
+  const { importProject } = await import('../src/import/index.js');
+  const { formatExplain } = await import('../src/route/index.js');
+  const imp = importProject(ref, { netlist: 'pcb', allowNetlistDiff: true });
+  const geometry = imp.geometry;
+  const author = prepB5(imp.design);
+  const mine = prepB5(imp.design);
+  const authorCtx = buildContext({ design: author, geometry });
+  const r = routeDesign(mine, geometry, { stripTracks: true, stitch: true, context: 'standalone' });
+  const rssMB = Math.round(process.resourceUsage().maxRSS / 1024);
+  const isGnd = (n) => authorCtx.isGround(n);
+  const authorVias = author.pcb.vias || [];
+  const authorNonGnd = authorVias.filter((v) => v.net && !isGnd(v.net)).length;
+  const authorGnd = authorVias.filter((v) => v.net && isGnd(v.net)).length;
+  const out = summary('B5', {
+    design: r.design, geometry, report: r.report, autoTracks: r.autoTracks, autoVias: r.autoVias,
+    cmp: { design: author, geometry }, cmpTracks: author.pcb.tracks, cmpVias: authorNonGnd,
+    elapsed: r.report.elapsed_ms,
+    note: `布线 ${r.report.elapsed_ms} ms；规则取作者工程里的设计规则（安全间距 ${author.pcb.rules.clearance} mil、默认线宽 ${author.pcb.rules.trackWidth} mil）；声明线宽：${Object.entries(author.nets).map(([n, w]) => `${n} ${w.width}`).join('、') || '无'} mil；GND 过孔 作者 ${authorGnd} 个 / 工具 ${r.report.stats.fanout_vias + r.report.stats.stitch_vias} 个（扇出 ${r.report.stats.fanout_vias} + 缝合 ${r.report.stats.stitch_vias}）`
+  });
+  out.extra = {
+    peakRssMB: rssMB, routeMs: r.report.elapsed_ms, gndVias: { author: authorGnd, tool: r.report.stats.fanout_vias + r.report.stats.stitch_vias },
+    routesHash: routesHash(r.design), nonGndViasAuthor: authorNonGnd, expansionLimitHits: r.report.stats.expansion_limit_hits,
+    declaredWidths: author.nets, rules: author.pcb.rules, netlist: { source: 'pcb', schVsPcb: imp.report.netlist.comparison ? imp.report.netlist.comparison.stats : null },
+    importCounts: imp.report.counts
+  };
+  // 对照：默认间距 10 mil（WishBoard 默认）下作者板的 drc-lite，以及工具在 10 mil 下重布
+  const author10 = clone(author); author10.pcb.rules.clearance = 10;
+  out.extra.authorDrcAt10 = runDrcLite(author10, geometry).errors.length;
+  const mine10 = prepB5(imp.design); mine10.pcb.rules.clearance = 10;
+  const r10 = routeDesign(mine10, geometry, { stripTracks: true, stitch: true, context: 'standalone' });
+  out.extra.at10 = { routed: r10.report.stats.nets_routed, need: r10.report.stats.nets_total - r10.report.stats.nets_already, ms: r10.report.elapsed_ms, drc: r10.report.stats.drc_errors, nonGndVias: r10.report.stats.route_vias };
+  // 没布通的网络：--explain 的原因
+  out.explains = [];
+  for (const f of r.report.failures) {
+    const e = routeDesign(prepB5(imp.design), geometry, { stripTracks: true, stitch: true, context: 'standalone', explain: f.net });
+    out.explains.push({ net: f.net, blockages: f.blockages.map((x) => x.text), explain: e.report.explain ? formatExplain(e.report.explain) : null });
+  }
+  // 作者板自己的 lint 不通过/无法判断（校准用）
+  const rulesDoc = loadRules(DEFAULT_RULES);
+  const rep = runLint({ design: author, geometry, rulesDoc });
+  out.authorLint = rep.results.filter((x) => x.status === 'fail' || x.status === 'unknown').map((x) => ({ id: x.id, title: x.title, severity: x.severity, ...(x.severityDeclared ? { severityDeclared: x.severityDeclared } : {}), status: x.status, evidence: x.evidence || [], fix: x.fix || null }));
+  // 工具板同样列出，并把 WL-SIG-006 的证据单独记下（晶振下方是否还有别的网络的走线）
+  const repTool = runLint({ design: r.design, geometry, rulesDoc });
+  out.toolLint = repTool.results.filter((x) => x.status === 'fail' || x.status === 'unknown').map((x) => ({ id: x.id, title: x.title, severity: x.severity, ...(x.severityDeclared ? { severityDeclared: x.severityDeclared } : {}), status: x.status, evidence: x.evidence || [], fix: x.fix || null }));
+  out.extra.toolSig006 = (repTool.results.find((x) => x.id === 'WL-SIG-006') || {}).evidence || [];
+  out.authorDesign = author;
+  out.cmpDesign = author;
+  if (reportDir === undefined || reportDir === null || reportDir === '') reportDir = path.join(path.dirname(path.resolve(ref)), '报告');
+  fs.mkdirSync(reportDir, { recursive: true });
+  const svg = (d, title) => previewSvg({ design: d, geometry, scale: 0.5, title });
+  out.images = [path.join(reportDir, 'B5-作者手工布线.svg'), path.join(reportDir, 'B5-wish-route.svg')];
+  fs.writeFileSync(out.images[0], svg(author, 'B5：作者手工布线（标准答案）'), 'utf8');
+  fs.writeFileSync(out.images[1], svg(r.design, 'B5：wish route 默认参数从头布线'), 'utf8');
+  fs.writeFileSync(path.join(reportDir, 'B5-lint-作者板.json'), JSON.stringify(out.authorLint, null, 2), 'utf8');
+  fs.writeFileSync(path.join(reportDir, 'B5-lint-工具板.json'), JSON.stringify(out.toolLint, null, 2), 'utf8');
+  fs.writeFileSync(path.join(reportDir, 'B5-wish-route-design.json'), JSON.stringify(r.design, null, 2), 'utf8');
+  if (copy) {
+    const nc = await netlistCheckCopy({ copyRef: copy, stdRef: ref });
+    out.extra.copyNetlist = { ok: nc.ok, differing: nc.differing, matched: nc.matched, renamed: nc.renamed.length, withoutInferenceDiffering: nc.withoutInference.differing };
+    out.netlistFile = path.join(reportDir, 'B5-网表比对.md');
+    fs.writeFileSync(out.netlistFile, formatNetlistCheck(nc), 'utf8');
+  }
+  out.reportFile = path.join(reportDir, 'B5-报告.md');
+  fs.writeFileSync(out.reportFile, formatB5(out), 'utf8');
+  fs.writeFileSync(path.join(reportDir, 'B5-结果.json'), JSON.stringify((({ design, geometry: g, cmpDesign, authorDesign, evidence, ...x }) => x)(out), null, 2), 'utf8');
+  return out;
+}
+
+export function formatB5(b) {
+  const L = ['# B5：用户手工板对照（数字含用户工程信息，不进仓库）', '', formatBench([b]), ''];
+  const x = b.extra;
+  L.push('## 补充指标', '');
+  L.push(`- 布线耗时 ${x.routeMs} ms；进程峰值 RSS ${x.peakRssMB} MB（process.resourceUsage().maxRSS，本进程内先导入再布一遍）；A* 展开数触顶 ${x.expansionLimitHits} 次`);
+  L.push(`- GND 过孔：作者 ${x.gndVias.author} / 工具 ${x.gndVias.tool}；非 GND 过孔：作者 ${x.nonGndViasAuthor} / 工具 ${b.vias.nonGndTotal}`);
+  L.push(`- 间距规则：作者工程 ${x.rules.clearance} mil；作者板在 10 mil（WishBoard 默认）下 drc-lite ${x.authorDrcAt10} 个错误；工具在 10 mil 下重布：布通 ${x.at10.routed} / ${x.at10.need}，${x.at10.ms} ms，drc-lite ${x.at10.drc}，非 GND 换层过孔 ${x.at10.nonGndVias}`);
+  L.push(`- 网表：design.json 取自 PCB 的 PAD_NET；原理图 vs PCB 比对：${x.netlist.schVsPcb ? `一致 ${x.netlist.schVsPcb.matched} 个、不一致 ${x.netlist.schVsPcb.differing} 组` : '未比对'}`);
+  L.push('', '## 没布通的网络（--explain）', '');
+  if (!b.explains.length) L.push('全部布通。');
+  for (const e of b.explains) L.push(`### ${e.net}`, '', ...e.blockages.map((t) => `- ${t}`), '', '```text', e.explain || '（无）', '```');
+  L.push('', '## 作者板 lint 不通过 / 无法判断（校准 A/B/C/D 用）', '');
+  for (const a of b.authorLint) L.push(`- ${a.id}（${a.severity}，${a.status === 'fail' ? '不通过' : '无法判断'}）${a.title}：${(a.evidence[0] || '').slice(0, 160)}`);
+  L.push('', `预览图：${b.images.join('、')}`);
+  return `${L.join('\n')}\n`;
+}
+
 const pct = (x) => (x === null ? '—' : `${(x * 100).toFixed(1)} %`);
 
 export function formatBench(list) {
   const L = [];
-  L.push('| 基准 | 布通 / 需要布 | 总线长 mil（不含地） | 非地过孔（换层 + 扇出 + 缝合） | 总弯数（小台阶 / 锯齿 / 可简化） | 死头（清理前 → 后） | T 形接头（泪滴声明）清理前 → 后 | 斜段数 / 最长 / 超限 | 90° | drc | lint（62 条 / 不含 016～018） | must 失败/未知 | 拆线 / 优化 | 布线耗时 |');
+  const nRules = loadRules(DEFAULT_RULES).rules.length; // 表头写实际条数，不写死
+  L.push(`| 基准 | 布通 / 需要布 | 总线长 mil（不含地） | 非地过孔（换层 + 扇出 + 缝合） | 总弯数（小台阶 / 锯齿 / 可简化） | 死头（清理前 → 后） | T 形接头（泪滴声明）清理前 → 后 | 斜段数 / 最长 / 超限 | 90° | drc | lint（${nRules} 条 / 不含 016～018 为 ${nRules - BEAUTY_RULE_IDS.size} 条） | must 失败/未知 | 拆线 / 优化 | 布线耗时 |`);
   L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   const deadTxt = (t) => `${t.deadEnds.before} → ${t.deadEnds.after}`;
   const teeTxt = (t) => `${t.tees.before}（${t.teardrops.before}）→ ${t.tees.after}（${t.teardrops.after}）`;
@@ -417,16 +572,30 @@ export function formatBench(list) {
   return L.join('\n');
 }
 
+function argValue(argv, name) {
+  const i = argv.indexOf(name);
+  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--')) return argv[i + 1];
+  const eq = argv.find((a) => a.startsWith(`${name}=`));
+  return eq ? eq.slice(name.length + 1) : undefined;
+}
+
 async function main(argv) {
-  const which = (argv.find((a) => !a.startsWith('--')) || 'B1,B2,B3,T1').split(',').map((s) => s.trim().toUpperCase());
+  const userRef = argValue(argv, '--user-ref') || process.env.WISHBOARD_USER_REF;
+  const reportDir = argValue(argv, '--report-dir') || process.env.WISHBOARD_USER_REPORT;
+  const copyRef = argValue(argv, '--user-copy') || process.env.WISHBOARD_USER_COPY;
+  const named = argv.find((a) => !a.startsWith('--') && a !== userRef && a !== reportDir && a !== copyRef);
+  const which = (named || 'B1,B2,B3,T1').split(',').map((s) => s.trim().toUpperCase());
+  if (!named && userRef) which.push('B5');
   const list = [];
   const imgs = [];
   for (const id of which) {
     const t0 = Date.now();
-    const b = id === 'B1' ? await benchB1() : id === 'B2' ? benchB2() : id === 'B3' ? benchB3() : id === 'T1' ? benchT1() : null;
-    if (!b) throw new Error(`没有基准 ${id}（可选 B1、B2、B3、T1）`);
+    if (id === 'B5' && !userRef) { process.stdout.write(`B5 跳过：没有用户工程。${USER_REF_HELP}\n`); continue; }
+    const b = id === 'B1' ? await benchB1() : id === 'B2' ? benchB2() : id === 'B3' ? benchB3() : id === 'T1' ? benchT1() : id === 'B5' ? await benchB5({ ref: userRef, reportDir, copy: copyRef }) : null;
+    if (!b) throw new Error(`没有基准 ${id}（可选 B1、B2、B3、T1、B5）`);
     b.wall_ms = Date.now() - t0;
     list.push(b);
+    if (id === 'B5') { process.stdout.write(`B5 报告：${b.reportFile}\n`); continue; }
     if (!argv.includes('--no-img')) {
       const dir = path.join(ROOT, 'docs', 'img');
       fs.mkdirSync(dir, { recursive: true });
@@ -446,11 +615,12 @@ async function main(argv) {
     }
   }
   if (argv.includes('--json')) {
-    process.stdout.write(`${JSON.stringify(list.map(({ design, geometry, cmpDesign, evidence, ...x }) => x), null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(list.filter((b) => b.name !== 'B5').map(({ design, geometry, cmpDesign, evidence, ...x }) => x), null, 2)}\n`);
   } else {
-    process.stdout.write(`${formatBench(list)}\n`);
-    for (const b of list) process.stdout.write(`${b.name} 总耗时（含准备、lint、对比）${(b.wall_ms / 1000).toFixed(1)} s\n`);
-    if (!argv.includes('--no-img')) process.stdout.write(`预览图：${imgs.join('、')}\n`);
+    const pub = list.filter((b) => b.name !== 'B5'); // B5 的数字含用户工程信息，只写进 --report-dir 里的报告，不打印到标准输出
+    if (pub.length) process.stdout.write(`${formatBench(pub)}\n`);
+    for (const b of pub) process.stdout.write(`${b.name} 总耗时（含准备、lint、对比）${(b.wall_ms / 1000).toFixed(1)} s\n`);
+    if (!argv.includes('--no-img') && imgs.length) process.stdout.write(`预览图：${imgs.join('、')}\n`);
   }
 }
 

@@ -81,6 +81,7 @@ node bin/wish.js expand --spec <spec.json> --blocks <blocks.json> (--floorplan <
 3. 生成 `meta.layout`：
    - `connectors`：块的 `pcb.edge` 加上旋转。有了它，WL-MECH-001 才能判断插口朝向；
    - `powerPaths`、`keepouts`、`silk`（板名、版本、日期）、`mounting`、`testPoints`、`throughHole`；
+   - 导入的设计（`wish import`，见 [import.md](import.md)）还可能有 `board.cornerRadius`（圆角板框，mil）、`keepouts[].polygon`（多边形禁布区）和 `prohibit: ["POUR"]`（只禁铺铜）；格式见 `wish schema import`；
    - `pours`：两面 GND 铺铜，由第 8 步 build 在客户端生成（删除孤岛，铺铜后读飞线确认连通）；
    - `teardrops`：不可避免的走线中段 T 形接头泪滴声明（`at`、`net`、`layer`、`trunkWidth`、`branchWidth`、`note`），格式见 `schemas/teardrops.schema.json`（`wish schema teardrops`）；泪滴由第 8 步 build 在客户端画成同网络铜皮（`docs/client.md` 第 6 节），design.json 中只保存声明；
    - 板模板的 `layout-intent.json` 浅合并进来。

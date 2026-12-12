@@ -66,12 +66,14 @@ export function previewSvg({ design, geometry, scale = 0.5, title = '' }) {
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">`);
   out.push(`<rect width="${w}" height="${h}" fill="#ffffff"/>`);
   // 板框
-  out.push(`<rect x="${X(0)}" y="${Y(H)}" width="${L(W)}" height="${L(H)}" fill="#e9f2e4" stroke="#333" stroke-width="1.5"/>`);
+  const cr = ctx.board.cornerRadius || 0;
+  out.push(`<rect x="${X(0)}" y="${Y(H)}" width="${L(W)}" height="${L(H)}"${cr > 0 ? ` rx="${L(cr)}" ry="${L(cr)}"` : ''} fill="#e9f2e4" stroke="#333" stroke-width="1.5"/>`);
   // 禁布区
   for (const k of ctx.layout.keepouts || []) {
     if (!k.rect) continue;
     const r = k.rect;
     if (k.kind === 'mounting' || k.shape === 'circle') continue;
+    if (k.polygon) { out.push(`<polygon points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`); continue; }
     out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
   }
   const holes = (design.meta && design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || [];
@@ -96,7 +98,7 @@ export function previewSvg({ design, geometry, scale = 0.5, title = '' }) {
   // 焊盘
   for (const p of ctx.pads) {
     const r = p.rect;
-    const fill = p.tht ? '#b8860b' : '#e8a33d';
+    const fill = p.tht ? '#b8860b' : p.layers[0] === 2 ? '#4f86d6' : '#e8a33d';
     out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="0.85"/>`);
     if (p.hole) out.push(`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${L(p.hole / 2)}" fill="#fff"/>`);
   }
@@ -112,7 +114,7 @@ export function previewSvg({ design, geometry, scale = 0.5, title = '' }) {
     const b = p.bbox;
     out.push(`<text x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fs0 / 3}" font-size="${fs0}" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(p.id)}</text>`);
   }
-  const legend = `${title ? `${esc(title)}　` : ''}${n1(W)} × ${n1(H)} mil　红：顶层走线　蓝：底层走线　绿点：GND 过孔　紫点：其他过孔　虚线：禁布`;
+  const legend = `${title ? `${esc(title)}　` : ''}${n1(W)} × ${n1(H)} mil　红：顶层走线　蓝：底层走线　${ctx.pads.some((p) => !p.tht && p.layers[0] === 2) ? '蓝色焊盘：背面器件　' : ''}绿点：GND 过孔　紫点：其他过孔　虚线：禁布`;
   out.push(`<text x="6" y="${h - 8}" font-size="11" fill="#333">${legend}</text>`);
   out.push('</svg>');
   return `${out.join('\n')}\n`;

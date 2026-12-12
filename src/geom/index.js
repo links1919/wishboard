@@ -8,6 +8,9 @@
 // - scripts/lib/drc.js 第 125–130 行：旋转后焊盘的外接矩形宽高 = (w|cosθ| + h|sinθ|, w|sinθ| + h|cosθ|)。
 // 用基线交叉验证过：C1 的 VBUS 焊盘 → (560, 679.37)，J2 外框 → X 1268.58–1591.42、Y 715.20–1087.25。
 
+import { rectCornerDistance } from './board.js';
+export { cornerRadiusOf, pointEdgeDist, pointInBoard, shapeEdgeDistance, rectCornerDistance, boardOutlinePoints } from './board.js';
+
 export const EPS = 1e-6;
 
 const rad = (deg) => (deg * Math.PI) / 180;
@@ -272,9 +275,17 @@ export function circleHitsRect(c, r, rc) {
   return pointRectDist(c, rc) < r - EPS;
 }
 
-/** 矩形到板框四条边的距离（板框为 0..W × 0..H）。伸出板外时为负数。 */
-export function edgeDistances(r, W, H) {
-  return { left: r.x1, right: W - r.x2, bottom: r.y1, top: H - r.y2 };
+/**
+ * 矩形到板框四条边的距离（板框为 0..W × 0..H）。伸出板外时为负数。
+ * 圆角板框（cr > 0）时，矩形的角落在圆角区内会多出一个 corner 项（到圆弧的距离），其余情况与直角板框完全相同。
+ */
+export function edgeDistances(r, W, H, cr = 0) {
+  const d = { left: r.x1, right: W - r.x2, bottom: r.y1, top: H - r.y2 };
+  if (cr > 0) {
+    const c = rectCornerDistance(r, W, H, cr);
+    if (Number.isFinite(c)) d.corner = c;
+  }
+  return d;
 }
 
 /** 方向字符串与单位向量。 */
