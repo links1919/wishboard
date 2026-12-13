@@ -158,13 +158,18 @@ async function runEdit(argv, io) {
 }
 
 async function runPreview(argv, io) {
-  const a = parseArgs(argv, { values: ['design', 'geometry', 'out', 'zoom', 'title'], flags: ['json', 'congestion', 'no-png'] });
+  const a = parseArgs(argv, { values: ['design', 'geometry', 'out', 'zoom', 'title', 'plan'], flags: ['json', 'congestion', 'no-png'] });
   if (!a.design || !a.geometry || !a.out) throw new InputError('wish route preview 需要 --design <d.json> --geometry <g.json> --out <输出前缀>');
   const design = loadDesign(a.design);
   const geometry = loadGeometry(a.geometry);
+  let planDoc = null;
+  if (a.plan) {
+    try { planDoc = JSON.parse(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
+    catch (e) { throw new InputError(`读不到或无法解析 --plan 文件 ${a.plan}：${e.message}`); }
+  }
   const { renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles, routesHash } = await import('../../route/index.js');
   const rHash = routesHash(design);
-  const svgRes = renderRouteSvg({ design, geometry, zoom: a.zoom || null, congestion: !!a.congestion, title: a.title || path.basename(a.design) });
+  const svgRes = renderRouteSvg({ design, geometry, plan: planDoc, zoom: a.zoom || null, congestion: !!a.congestion, title: a.title || path.basename(a.design) });
   const base = a.out.replace(/\.(svg|png)$/i, '');
   const files = writePreviewFiles(svgRes, base, { png: !a['no-png'] });
   let inv = null;
@@ -180,15 +185,46 @@ async function runPreview(argv, io) {
   return 0;
 }
 
+async function runPlanCheck(argv, io) {
+  const a = parseArgs(argv, { positional: 1, values: ['design', 'geometry', 'plan'], flags: ['json'] });
+  const planPath = a._[0] || a.plan;
+  if (!planPath || !a.design || !a.geometry) {
+    throw new InputError('wish route plan-check 需要：<route-plan.json> --design <d.json> --geometry <g.json> [--json]');
+  }
+  let planDoc;
+  try {
+    planDoc = JSON.parse(fs.readFileSync(path.resolve(planPath), 'utf8'));
+  } catch (e) {
+    throw new InputError(`读不到或无法解析规划文件 ${planPath}：${e.message}`);
+  }
+  const design = loadDesign(a.design);
+  const geometry = loadGeometry(a.geometry);
+  const { checkRoutePlan, formatPlanCheck } = await import('../../route/index.js');
+  const res = checkRoutePlan(planDoc, design, geometry);
+  const payload = {
+    plan: displayPath(path.resolve(planPath)),
+    ok: res.ok,
+    validInput: res.validInput,
+    errors: res.errors,
+    conflicts: res.conflicts,
+    warnings: res.warnings
+  };
+  if (a.json) io.stdout(JSON.stringify(payload, null, 2));
+  else io.stdout(formatPlanCheck(res, displayPath(path.resolve(planPath))));
+  if (!res.validInput) return 2;
+  return res.ok ? 0 : 1;
+}
+
 async function routeCmd(argv, io) {
   const sub = argv[0];
   if (sub === 'compare') return runCompare(argv.slice(1), io);
   if (sub === 'edit') return runEdit(argv.slice(1), io);
   if (sub === 'hotspots') return runHotspots(argv.slice(1), io);
   if (sub === 'preview') return runPreview(argv.slice(1), io);
+  if (sub === 'plan-check') return runPlanCheck(argv.slice(1), io);
 
   const a = parseArgs(argv, {
-    values: ['design', 'geometry', 'out', 'nets', 'release', 'grid', 'max-ripup', 'report', 'explain', 'sketch', 'preview', 'zoom'],
+    values: ['design', 'geometry', 'out', 'plan', 'only', 'nets', 'release', 'grid', 'max-ripup', 'report', 'explain', 'sketch', 'preview', 'zoom'],
     flags: ['strip-tracks', 'json', 'no-fanout', 'no-stitch', 'congestion', 'no-png']
   });
   if (!a.design || !a.geometry) throw new InputError('wish route 需要 --design <design.json> 和 --geometry <geometry.json>');
@@ -201,12 +237,18 @@ async function routeCmd(argv, io) {
   if (a['max-ripup'] !== undefined) params.maxRipup = Math.round(num(a['max-ripup'], 'max-ripup', 0, 1000));
   const nets = a.nets ? a.nets.split(',').map((s) => s.trim()).filter(Boolean) : null;
   const release = a.release ? a.release.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  let planDoc = null;
+  if (a.plan) {
+    try { planDoc = JSON.parse(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
+    catch (e) { throw new InputError(`读不到或无法解析 --plan 文件 ${a.plan}：${e.message}`); }
+  }
   const design = loadDesign(a.design);
   const geometry = loadGeometry(a.geometry);
   const { routeDesign, formatRoute, formatExplain, renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } = await import('../../route/index.js');
   const wb = design.meta && design.meta.wishboard;
   const r = routeDesign(design, geometry, {
-    stripTracks: !!a['strip-tracks'], nets, release, params, fanout: !a['no-fanout'], stitch: !a['no-stitch'],
+    stripTracks: !!a['strip-tracks'], nets, release, plan: planDoc, only: a.only || null,
+    params, fanout: !a['no-fanout'], stitch: !a['no-stitch'],
     explain: a.explain || null, sketch: a.sketch || null,
     floorplan: wb && wb.floorplan && wb.floorplan.blocks ? wb.floorplan : null, context: 'standalone'
   });
@@ -215,10 +257,10 @@ async function routeCmd(argv, io) {
     const dir = path.resolve(a.preview);
     const png = !a['no-png'];
     const previews = {};
-    const boardSvg = renderRouteSvg({ design: r.design, geometry, congestion: !!a.congestion, title: path.basename(a.out || a.design) });
+    const boardSvg = renderRouteSvg({ design: r.design, geometry, plan: planDoc, congestion: !!a.congestion, title: path.basename(a.out || a.design) });
     previews.board = writePreviewFiles(boardSvg, path.join(dir, 'board'), { png });
     if (a.zoom) {
-      const zoomSvg = renderRouteSvg({ design: r.design, geometry, zoom: a.zoom, congestion: !!a.congestion, title: path.basename(a.out || a.design) });
+      const zoomSvg = renderRouteSvg({ design: r.design, geometry, plan: planDoc, zoom: a.zoom, congestion: !!a.congestion, title: path.basename(a.out || a.design) });
       previews.zoom = writePreviewFiles(zoomSvg, path.join(dir, 'zoom'), { png });
       const inv = regionInventory(r.design, geometry, a.zoom);
       fs.writeFileSync(path.join(dir, 'zoom-inventory.txt'), `${formatRegionInventory(inv)}\n`, 'utf8');
@@ -243,27 +285,25 @@ async function routeCmd(argv, io) {
 export const command = {
   name: 'route',
   order: 8,
-  summary: '离线布线器与改线工具：自动布线、compare 比较、hotspots 最差位置、edit 按线段修改、preview 预览',
+  summary: '离线布线器与改线工具：协商式布线、plan-check 规划校验、compare 比较、hotspots 最差位置、edit 修改、preview 预览',
   usage: [
-    'node bin/wish.js route --design <d.json> --geometry <g.json> [--out <routed.json>] [--strip-tracks] [--release A,B] [--nets A,B] [--preview <dir>] [--zoom @C3:F4] [--congestion] [--json]',
+    'node bin/wish.js route --design <d.json> --geometry <g.json> [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks] [--release A,B] [--preview <dir>] [--json]',
+    'node bin/wish.js route plan-check <route-plan.json> --design <d.json> --geometry <g.json> [--json]',
     'node bin/wish.js route compare <a.json> <b.json> [--geometry <g.json>] [--json]',
-    'node bin/wish.js route hotspots --design <d.json> --geometry <g.json> [--kind <类别>] [--top 10] [--preview <dir>] [--zoom @C3:F4] [--congestion] [--json]',
-    'node bin/wish.js route edit --design <d.json> --geometry <g.json> --edits <edits.json> --out <new.json> [--release A,B] [--preview <dir>] [--zoom @C3:F4] [--json]'
+    'node bin/wish.js route hotspots --design <d.json> --geometry <g.json> [--kind <类别>] [--top 10] [--preview <dir>] [--zoom @C3:F4] [--json]',
+    'node bin/wish.js route edit --design <d.json> --geometry <g.json> --edits <edits.json> --out <new.json> [--release A,B] [--preview <dir>] [--json]'
   ],
   options: [
-    '--out 文件          输出新的 design.json（不覆盖输入）',
-    '--strip-tracks      删掉全部走线和过孔（导热过孔保留）从头布',
-    '--release A,B       显式放开这些网络的手动走线（model/author）允许重布或删除',
-    '--nets A,B          只布这些网络；--grid mil 网格（默认 5）；--max-ripup N 拆线重布上限',
-    '--no-fanout / --no-stitch  不打 GND 扇出 / 缝合过孔',
+    '--out 文件 / --plan 文件 / --only 网络或区域  输出设计、加载规划、按网络/区域局部重布',
+    '--strip-tracks / --release A,B  清空重布 / 显式放开手动走线（model/author）',
+    '--nets A,B / --grid mil / --max-ripup N / --no-fanout / --no-stitch  布线选项',
     '--explain 网络 [--sketch "..."]  打印代价明细并与草图对比',
-    '--preview 目录 [--zoom 区域] [--congestion] [--no-png]  输出整板/放大 SVG+PNG 与区域清单',
-    '--report 文件 / --json  写完整报告 JSON 或输出到标准输出'
+    '--preview 目录 [--zoom 区域] [--congestion] [--no-png] / --report 文件 / --json  预览与报告'
   ],
   examples: ['node bin/wish.js route --design runs/2026-12-06_opus-5.5_555/design/design.json --geometry runs/2026-12-06_opus-5.5_555/design/geometry-v2.json'],
   notes: [
-    '手动走线（model/author）逐条记录指纹并受保护，不经 --release / --strip-tracks 不删除。详情见 docs/route.md、docs/route-edit.md。'
+    '手动走线与 locks 逐字节受保护；详见 docs/route.md、docs/route-plan.md、docs/route-edit.md。'
   ],
-  exit: '0 全部布通；1 有网络布不通或 edit 不合法；2 输入错误',
+  exit: '0 全部布通；1 有网络布不通或 edit/plan-check 冲突；2 输入错误',
   run: routeCmd
 };

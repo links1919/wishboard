@@ -27,9 +27,8 @@ export const HOTSPOT_KINDS = {
 };
 const KIND_ORDER = Object.keys(HOTSPOT_KINDS);
 
-function trackMidpoint(t) {
-  const pts = t.points || [];
-  if (!pts.length) return [0, 0];
+function polylineMidpoint(pts) {
+  if (!pts || !pts.length) return [0, 0];
   if (pts.length === 1) return pts[0].slice();
   const half = G.polylineLength(pts) / 2;
   let acc = 0;
@@ -44,10 +43,79 @@ function trackMidpoint(t) {
   return pts[Math.floor(pts.length / 2)].slice();
 }
 
+function trackMidpoint(t) {
+  return polylineMidpoint(t && t.points);
+}
+
 function trackBBox(t) {
   const pts = t.points || [];
   if (!pts.length) return { x1: 0, y1: 0, x2: 0, y2: 0 };
   return G.expandRect(G.rectOfPoints(pts), (Number(t.width) || 10) / 2);
+}
+
+function fmtPt(p) {
+  return `(${r1(p[0])}, ${r1(p[1])})`;
+}
+
+function fmtPoly(pts) {
+  if (!Array.isArray(pts) || !pts.length) return '';
+  return pts.map(fmtPt).join('→');
+}
+
+/** 按网络、层和折线位置，找出承载这段弯/小台阶/锯齿的原走线索引列表（按重合长度降序）。 */
+function matchBendTrackIndices(ctx, net, layer, pts) {
+  if (!net || !layer || !Array.isArray(pts) || !pts.length) return [];
+  const candidates = ctx.tracks.filter((t) => t.net === net && t.layer === layer && t.points && t.points.length >= 2);
+  if (!candidates.length) return [];
+  const scores = new Map();
+  const tol = 1.0;
+
+  if (pts.length >= 2) {
+    for (let k = 1; k < pts.length; k += 1) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const len = G.dist(a, b);
+      if (len < 1e-6) continue;
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      for (const t of candidates) {
+        let hit = false;
+        for (let i = 1; i < t.points.length; i += 1) {
+          const ta = t.points[i - 1];
+          const tb = t.points[i];
+          const tMid = [(ta[0] + tb[0]) / 2, (ta[1] + tb[1]) / 2];
+          if (G.pointSegDist(mid, ta, tb) <= tol
+            || (G.pointSegDist(a, ta, tb) <= tol && G.pointSegDist(b, ta, tb) <= tol)
+            || G.pointSegDist(tMid, a, b) <= tol) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) scores.set(t.index, (scores.get(t.index) || 0) + len);
+      }
+    }
+  }
+
+  if (scores.size === 0) {
+    // 兜底：取距离折线中点最近且 ≤ 10 mil 的同网同层走线
+    const mid = polylineMidpoint(pts);
+    let bestTi = null;
+    let bestDist = 10;
+    for (const t of candidates) {
+      for (let i = 1; i < t.points.length; i += 1) {
+        const d = G.pointSegDist(mid, t.points[i - 1], t.points[i]);
+        if (d < bestDist - 1e-6) {
+          bestDist = d;
+          bestTi = t.index;
+        }
+      }
+    }
+    if (bestTi !== null) return [bestTi];
+    return [];
+  }
+
+  return [...scores.entries()]
+    .sort((x, y) => y[1] - x[1] || x[0] - y[0])
+    .map(([ti]) => ti);
 }
 
 /** 找出每层地平面上邻接 ≥ 2 个不同地铜岛的候选非地走线，并精确计算去掉每条线后最大一块占比的增量。 */
@@ -194,13 +262,14 @@ export function findHotspots(design, geometry, opts = {}) {
 
   // 原始条目列表，后续按主元素或近邻合并
   const raw = [];
-  const pushItem = ({ mergeKey, tier, score, kind, title, metric, value, detail, elements, at, rect, net, layer }) => {
+  const pushItem = ({ mergeKey, tier, score, kind, title, metric, value, detail, extra, elements, at, rect, net, layer }) => {
     const cleanElems = (elements || []).filter(Boolean);
+    const problem = { kind, title, metric, value, detail, ...(extra || {}) };
     raw.push({
       mergeKey,
       tier,
       score,
-      problem: { kind, title, metric, value, detail },
+      problem,
       elements: cleanElems,
       at: at ? [r1(at[0]), r1(at[1])] : [0, 0],
       rect: rect || (at ? { x1: at[0] - 30, y1: at[1] - 30, x2: at[0] + 30, y2: at[1] + 30 } : { x1: 0, y1: 0, x2: 100, y2: 100 }),
@@ -401,28 +470,72 @@ export function findHotspots(design, geometry, opts = {}) {
   const bendDetail = metrics.bends.detail;
   if (bendDetail) {
     const bendItems = [
-      ...(bendDetail.smallSteps || []).map((x) => ({ ...x, bKind: '小台阶' })),
-      ...(bendDetail.zigzags || []).map((x) => ({ ...x, bKind: '锯齿' })),
-      ...(bendDetail.simplifiable || []).map((x) => ({ ...x, bKind: '可简化弯' }))
+      ...(bendDetail.smallSteps || []).map((x) => ({ ...x, bKind: '小台阶', bType: 'smallStep' })),
+      ...(bendDetail.zigzags || []).map((x) => ({ ...x, bKind: '锯齿', bType: 'zigzag' })),
+      ...(bendDetail.simplifiable || []).map((x) => ({ ...x, bKind: '可简化弯', bType: 'simplifiable' }))
     ];
     for (const b of bendItems) {
-      const ti = b.ti ?? (Array.isArray(b.tis) ? b.tis[0] : null);
-      const el = ti != null ? trackElem(ti) : null;
-      const t = ti != null ? design.pcb.tracks[ti] : null;
-      const at = b.at || (Array.isArray(b.points) && b.points.length ? b.points[Math.floor(b.points.length / 2)] : (t ? trackMidpoint(t) : [0, 0]));
-      const saved = b.savedBends || b.bends || 1;
+      const pts = Array.isArray(b.origPoints) && b.origPoints.length
+        ? b.origPoints
+        : (Array.isArray(b.points) && b.points.length ? b.points : null);
+      const matchedTis = b.ti != null
+        ? [b.ti]
+        : (Array.isArray(b.tis) && b.tis.length ? b.tis : matchBendTrackIndices(ctx, b.net, b.layer, pts));
+      const elems = matchedTis.map(trackElem).filter(Boolean);
+      const el = elems[0] || null;
+      const t = el ? design.pcb.tracks[el.index] : null;
+      const at = b.at
+        || (pts ? polylineMidpoint(pts) : null)
+        || (b.from && b.to ? [(b.from[0] + b.to[0]) / 2, (b.from[1] + b.to[1]) / 2] : null)
+        || (t ? trackMidpoint(t) : [0, 0]);
+      const rect = pts
+        ? G.expandRect(G.rectOfPoints(pts), (Number(b.width || t?.width) || 10) / 2)
+        : (t ? trackBBox(t) : null);
+      const saved = b.saved ?? b.savedBends ?? b.bends
+        ?? (b.bendsBefore != null && b.bendsAfter != null ? b.bendsBefore - b.bendsAfter : null);
+      const elemLabel = elems.length ? elems.map((e) => e.id).join('、') : '走线';
+      const netName = b.net || el?.net || '';
+      const layerNum = b.layer || el?.layer || 1;
+
+      let metric;
+      let detail;
+      let extra;
+      if (b.bType === 'simplifiable') {
+        const savedCnt = saved || 1;
+        metric = `可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`;
+        const origStr = fmtPoly(b.origPoints);
+        const suggStr = fmtPoly(b.suggestedPoints);
+        detail = `${elemLabel}（${netName}，层 ${layerNum}）存在可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`
+          + (origStr ? `；原走法 ${origStr}` : '')
+          + (suggStr ? ` → 建议 ${suggStr}` : '');
+        extra = {
+          origPoints: Array.isArray(b.origPoints) ? b.origPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined,
+          suggestedPoints: Array.isArray(b.suggestedPoints) ? b.suggestedPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined
+        };
+      } else if (b.bType === 'smallStep') {
+        metric = `小台阶（错开 ${r1(b.offset || 0)} mil）`;
+        detail = `${elemLabel}（${netName}，层 ${layerNum}）存在小台阶（错开 ${r1(b.offset || 0)} mil`
+          + (b.bridgeLen != null ? `，过渡段 ${r1(b.bridgeLen)} mil` : '')
+          + (pts ? `，位置 ${fmtPoly(pts)}` : '') + '）';
+      } else {
+        metric = `锯齿（${r1(b.span || 0)} mil 内转向 ${b.turns || 0} 次）`;
+        detail = `${elemLabel}（${netName}，层 ${layerNum}）存在锯齿（${r1(b.span || 0)} mil 内转向 ${b.turns || 0} 次`
+          + (b.from && b.to ? `，${fmtPt(b.from)}～${fmtPt(b.to)}` : '') + '）';
+      }
+
       pushItem({
         mergeKey: el ? `elem:${el.id}` : `bend:${b.net}:${r1(at[0])},${r1(at[1])}`,
         tier: 3,
-        score: 100 + saved * 20,
+        score: 100 + (saved || b.turns || 1) * 20,
         kind: 'simplifiable_bend',
         title: `可简化的弯（${b.bKind}）`,
-        metric: `${b.bKind}${saved ? `（可省 ${saved} 弯）` : ''}`,
-        value: saved,
-        detail: `${el ? el.id : '走线'}（${b.net || el?.net || ''}，层 ${b.layer || el?.layer || 1}）存在${b.bKind}`,
-        elements: el ? [el] : [],
+        metric,
+        value: saved || b.turns || 1,
+        detail,
+        extra,
+        elements: elems,
         at,
-        rect: t ? trackBBox(t) : null,
+        rect,
         net: b.net || el?.net || null,
         layer: b.layer || el?.layer || null
       });
@@ -510,13 +623,33 @@ export function findHotspots(design, geometry, opts = {}) {
 
   all.forEach((h, idx) => { h.rank = idx + 1; });
 
+  // 分类统计：每一类都按实际处数统计（包括合并进更高优先级条目的），并记录合并在第几名里
   const byKind = {};
+  const byKindDetail = {};
   for (const k of KIND_ORDER) {
-    const cnt = all.filter((h) => h.kind === k).length;
-    if (cnt > 0) byKind[k] = cnt;
+    let totalCnt = 0;
+    let primaryCnt = 0;
+    let mergedCnt = 0;
+    const mergedRanks = [];
+    for (const h of all) {
+      const hits = h.problems.filter((p) => p.kind === k).length;
+      if (!hits) continue;
+      totalCnt += hits;
+      if (h.kind === k) {
+        primaryCnt += hits;
+      } else {
+        mergedCnt += hits;
+        mergedRanks.push(h.rank);
+      }
+    }
+    if (totalCnt > 0) {
+      byKind[k] = totalCnt;
+      byKindDetail[k] = { total: totalCnt, primary: primaryCnt, merged: mergedCnt, mergedRanks };
+    }
   }
 
   let list;
+  const isGrouped = !kind && opts.grouped !== false;
   if (kind) {
     const filtered = all.filter((h) => h.kind === kind || h.problems.some((p) => p.kind === kind));
     const lim = top !== null ? top : 10;
@@ -525,7 +658,8 @@ export function findHotspots(design, geometry, opts = {}) {
     const lim = top !== null ? top : 10;
     list = lim > 0 ? all.slice(0, lim) : all;
   } else {
-    // 分类显示：第 1 级（DRC、未布通）全部排最前；其余每类按优先级取最差的 perKind（默认 3）处
+    // 分类显示：第 1 级（DRC、未布通）全部排最前；其余每类按优先级取最差的 perKind（默认 3）处；
+    // 若某一现存类别全部被合并到更高优先级条目且尚未出现在默认清单里，补拉最差的条目，避免默认显示漏掉整类。
     const grouped = [];
     const seen = new Set();
     for (const h of all) {
@@ -545,6 +679,23 @@ export function findHotspots(design, geometry, opts = {}) {
         if (taken >= perKind) break;
       }
     }
+    for (const k of KIND_ORDER) {
+      if (!byKind[k]) continue;
+      const alreadyShown = grouped.some((h) => h.kind === k || h.problems.some((p) => p.kind === k));
+      if (alreadyShown) continue;
+      let taken = 0;
+      for (const h of all) {
+        if (seen.has(h.rank)) continue;
+        if (!h.problems.some((p) => p.kind === k)) continue;
+        grouped.push(h);
+        seen.add(h.rank);
+        taken += 1;
+        if (taken >= perKind) break;
+      }
+    }
+    // 保持 tier 非降序、同级按类别序与全局 rank 排序
+    const kindIdx = (k) => KIND_ORDER.indexOf(k);
+    grouped.sort((a, b) => a.tier - b.tier || (a.tier === 1 ? a.rank - b.rank : kindIdx(a.kind) - kindIdx(b.kind) || a.rank - b.rank));
     list = top !== null && top > 0 ? grouped.slice(0, top) : grouped;
   }
 
@@ -553,7 +704,9 @@ export function findHotspots(design, geometry, opts = {}) {
     total: all.length,
     shown: list.length,
     kind,
+    grouped: isGrouped,
     byKind,
+    byKindDetail,
     hotspots: list,
     all
   };
@@ -564,7 +717,17 @@ export function formatHotspots(res) {
   const hashTag = res.routesHash ? `routesHash ${res.routesHash}` : '';
   if (!res.total) return `最差位置清单${hashTag ? `（${hashTag}）` : ''}：未发现需要优先修改的问题。`;
   const kindEntries = Object.entries(res.byKind || {});
-  const summary = kindEntries.map(([k, n]) => `${HOTSPOT_KINDS[k]?.label || k}(${k}) ${n}`).join('、');
+  const detailMap = res.byKindDetail || {};
+  const fmtRanks = (ranks) => ranks.map((r) => `#${r}`).join('、');
+  const summary = kindEntries.map(([k, n]) => {
+    const label = `${HOTSPOT_KINDS[k]?.label || k}(${k}) ${n}`;
+    const d = detailMap[k];
+    if (d && d.mergedRanks && d.mergedRanks.length) {
+      if (!d.primary) return `${label}（合并在 ${fmtRanks(d.mergedRanks)}）`;
+      return `${label}（含 ${d.merged} 处合并在 ${fmtRanks(d.mergedRanks)}）`;
+    }
+    return label;
+  }).join('、');
   const filterNote = res.kind ? `，筛选类别 ${HOTSPOT_KINDS[res.kind]?.label || res.kind}(${res.kind})` : '，按类显示';
   const lines = [
     `最差位置清单（${hashTag ? `${hashTag}，` : ''}共 ${res.total} 处，显示 ${res.shown} 处${filterNote}）：`,
@@ -574,16 +737,24 @@ export function formatHotspots(res) {
     lines.push('  （该筛选条件下无匹配项）');
     return lines.join('\n');
   }
+  const printedGroups = new Set();
   let curGroup = null;
   for (const h of res.hotspots) {
     if (!res.kind) {
       const grpKey = h.tier === 1 ? 'tier1' : h.kind;
       if (grpKey !== curGroup) {
         curGroup = grpKey;
+        printedGroups.add(h.kind);
+        const d = detailMap[h.kind];
+        const mergedNote = d && d.mergedRanks && d.mergedRanks.length
+          ? `，另有 ${d.merged} 处合并在 ${fmtRanks(d.mergedRanks)}`
+          : '';
         const grpTitle = h.tier === 1
           ? `【第1级·能不能用】`
-          : `【第${h.tier}级·${HOTSPOT_KINDS[h.kind]?.label || h.kind}(${h.kind})，共 ${res.byKind[h.kind] || 0} 处，显示最差】`;
+          : `【第${h.tier}级·${HOTSPOT_KINDS[h.kind]?.label || h.kind}(${h.kind})，共 ${res.byKind[h.kind] || 0} 处${mergedNote}，显示最差】`;
         lines.push(grpTitle);
+      } else {
+        printedGroups.add(h.kind);
       }
     }
     const elemStr = h.elements.length
@@ -593,6 +764,16 @@ export function formatHotspots(res) {
     lines.push(`  #${h.rank} [第${h.tier}级·${h.tierName}] ${h.cell} (${h.at[0]}, ${h.at[1]}) | ${probStr}`);
     lines.push(`      元素：${elemStr}${h.authorWarning ? ` ⚠ ${h.authorWarning}` : ''}`);
     for (const p of h.problems) lines.push(`      详情：${p.detail}`);
+  }
+  // 默认按类显示时，若某现存类别的所有处数均合并在其他主类别条目中，补一行索引说明以免漏类
+  if (!res.kind && res.grouped !== false) {
+    for (const k of KIND_ORDER) {
+      if (!res.byKind || !res.byKind[k] || printedGroups.has(k)) continue;
+      const meta = HOTSPOT_KINDS[k];
+      const d = detailMap[k];
+      const ranksStr = d && d.mergedRanks && d.mergedRanks.length ? fmtRanks(d.mergedRanks) : '';
+      lines.push(`【第${meta.tier}级·${meta.label}(${k})，共 ${res.byKind[k]} 处${ranksStr ? `，已合并在 ${ranksStr} 中` : ''}】`);
+    }
   }
   return lines.join('\n');
 }

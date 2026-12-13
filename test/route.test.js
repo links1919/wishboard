@@ -170,12 +170,17 @@ test('拆线重布：按默认顺序（电源先布）SIG 布不通；拆掉 VCC
   const noRip = routeDesign(b.design, b.geometry, { layers, params: { maxRipup: 0 }, diagnose: false });
   assert.deepEqual(noRip.report.order, ['VCC', 'SIG'], '电源网络先布');
   assert.deepEqual(noRip.meta.failed, ['SIG'], '不拆线重布时 SIG 布不通');
-  const r = routeDesign(b.design, b.geometry, { layers });
+  const r = routeDesign(b.design, b.geometry, { layers, params: { maxNegotiate: 0 } });
   assert.equal(r.ok, true, JSON.stringify(r.report.failures, null, 1));
   assert.deepEqual(r.report.ripups.map((x) => [x.net, x.ripped, x.ok]), [['SIG', ['VCC'], true]]);
   const vcc = autoTracks(r).filter((t) => t.net === 'VCC');
   assert.ok(Math.max(...vcc.flatMap((t) => t.points.map((p) => p[1]))) > 320, 'VCC 改从口袋上方绕');
   assert.equal(r.report.stats.drc_errors, 0);
+  // 启用默认 PathFinder 协商式布线时直接收敛布通，无需退回顺序拆线重布
+  const rNeg = routeDesign(b.design, b.geometry, { layers });
+  assert.equal(rNeg.ok, true);
+  assert.equal(rNeg.report.stats.drc_errors, 0);
+  assert.equal(rNeg.report.negotiation.converged, true);
 });
 
 // ---------------------------------------------------------------- 5. 后处理
@@ -430,12 +435,13 @@ test('优化轮：多端网络贪心连法需要 2 个换层过孔，换起点�
     ]
   });
 
-  const noOpt = routeDesign(b.design, b.geometry, { optimize: false });
+  const legacyParams = { maxNegotiate: 0, cost: { via: 300, bottom: 3, gndLayerEntry: 0, diagonal: 1.35 } };
+  const noOpt = routeDesign(b.design, b.geometry, { optimize: false, params: legacyParams });
   assert.equal(noOpt.ok, true);
   assert.equal(noOpt.report.stats.route_vias, 2, '不做优化轮时贪心连法需要 2 个换层过孔');
 
-  const r1 = routeDesign(b.design, b.geometry, { optimize: true });
-  const r2 = routeDesign(b.design, b.geometry, { optimize: true });
+  const r1 = routeDesign(b.design, b.geometry, { optimize: true, params: legacyParams });
+  const r2 = routeDesign(b.design, b.geometry, { optimize: true, params: legacyParams });
   assert.equal(r1.ok, true);
   assert.equal(r1.report.stats.route_vias, 0, '优化轮应将过孔数从 2 降到 0');
   assert.equal(r1.report.optimization.viasSaved, 2);
@@ -475,11 +481,12 @@ test('优化轮（耦合让路）：先布电源网挡住后布信号网导致 2
       { id: 'S2', fp: 'TP', at: [560, 350, 0], pins: { 1: 'S' } }
     ]
   });
-  const noOpt = routeDesign(b.design, b.geometry, { optimize: false });
+  const legacyParams = { maxNegotiate: 0, cost: { via: 300, bottom: 3, gndLayerEntry: 0, diagonal: 1.35 } };
+  const noOpt = routeDesign(b.design, b.geometry, { optimize: false, params: legacyParams });
   assert.equal(noOpt.ok, true);
   assert.equal(noOpt.report.stats.route_vias, 2, '未优化时先布的 P 直通、后布的 S 被迫打 2 个过孔钻过 P');
 
-  const withOpt = routeDesign(b.design, b.geometry, { optimize: true });
+  const withOpt = routeDesign(b.design, b.geometry, { optimize: true, params: legacyParams });
   assert.equal(withOpt.ok, true);
   assert.equal(withOpt.report.stats.route_vias, 0, '耦合让路优化后 P 与 S 均为 0 过孔');
   assert.equal(withOpt.report.optimization.viasSaved, 2);

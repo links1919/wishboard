@@ -16,6 +16,7 @@ import { writeWorkJson, composeWork, boardFor } from '../work.js';
 import { connectivity, runDrcLite } from '../../drc-lite/check.js';
 import { validateWith } from '../../schema/index.js';
 import { routeDesign, setPath } from '../../route/router.js';
+import { checkRoutePlan } from '../../route/plan.js';
 import { REASON_CN } from '../../route/report.js';
 import { expandWork } from './expand.js';
 
@@ -89,9 +90,31 @@ function modelRoutes(ctx) {
 function routeWithTool(ctx) {
   const m = modelRoutes(ctx);
   if (m.issues.length) return { ok: false, issues: m.issues };
+  // 0. 若工作目录里存在 route-plan.json，读取并校验（任务 04d2 第 5 节）
+  const planFile = path.join(ctx.work, 'route-plan.json');
+  let planDoc = null;
+  if (fs.existsSync(planFile)) {
+    const pr = readJsonFile(planFile);
+    if (!pr.ok) {
+      return { ok: false, issues: [issue('RTE-P01', 'error', 'route-plan.json', pr.parse ? `不是合法的 JSON（第 ${pr.parse.line} 行第 ${pr.parse.col} 列：${pr.parse.msg}）` : '读不到 route-plan.json', '照 wish schema route-plan 改成合法 JSON，并用 wish route plan-check 校验')] };
+    }
+    planDoc = pr.data;
+  }
   // 1. 展开（模型走线，不补缝合过孔）
   const ex1 = expandWork(ctx, { routes: m.routes, stitch: false, write: false });
   if (!ex1.ok) return { ok: false, issues: ex1.issues, notes: ex1.notes };
+  let compiledPlan = null;
+  if (planDoc) {
+    const pchk = checkRoutePlan(planDoc, ex1.expanded.design, ex1.expanded.geometry);
+    if (!pchk.validInput) {
+      return {
+        ok: false,
+        issues: pchk.errors.map((e) => issue('RTE-P01', 'error', `route-plan.json → ${e.path || '（根）'}`, e.message, '照 wish schema route-plan 与 docs/route-plan.md 修正，再运行 wish route plan-check')),
+        notes: ex1.notes
+      };
+    }
+    compiledPlan = pchk.compiled;
+  }
   const fp = ex1.floorplan;
   const layers = fp.routing && fp.routing.layers ? fp.routing.layers : undefined;
   // 2. 布线。布不通时，失败报告里的每个候选修改都真的试一次：改一份 floorplan → 平面布局检查 → 展开 → 布线
@@ -104,10 +127,10 @@ function routeWithTool(ctx) {
       const e = exT.issues.find((i) => i.level === 'error');
       return { ok: false, why: e ? `${e.code}：${e.msg}` : '展开失败' };
     }
-    const r2 = routeDesign(exT.expanded.design, exT.expanded.geometry, { floorplan: fp2, spec: exT.spec, layers: fp2.routing && fp2.routing.layers, context: 'pipeline', diagnose: false, optimize: false });
+    const r2 = routeDesign(exT.expanded.design, exT.expanded.geometry, { floorplan: fp2, spec: exT.spec, layers: fp2.routing && fp2.routing.layers, plan: planDoc, context: 'pipeline', diagnose: false, optimize: false });
     return r2.ok ? { ok: true } : { ok: false, why: `仍有 ${r2.report.failures.map((f) => f.net).join('、')} 布不通` };
   };
-  const r = routeDesign(ex1.expanded.design, ex1.expanded.geometry, { floorplan: fp, spec: ex1.spec, layers, context: 'pipeline', tryOption });
+  const r = routeDesign(ex1.expanded.design, ex1.expanded.geometry, { floorplan: fp, spec: ex1.spec, layers, plan: compiledPlan, context: 'pipeline', tryOption });
   writeWorkJson(ctx.work, 'reports/route.json', r.report);
   const s = r.report.stats;
   const notes = [

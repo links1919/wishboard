@@ -145,10 +145,15 @@ function verifyCandidate(S, islandsOf, net, pending) {
 }
 
 /** 连接指定的源岛组到目标岛组列表（复用 A* + 后处理正交化）。 */
-function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode = 'strict') {
+function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode = 'strict', limitOverride = null) {
   const net = info.net;
   const arms = S.arms(copper);
-  const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll, teeCost: info.teeCost };
+  const masks = S.planMasksFor ? S.planMasksFor(net, info.w) : {};
+  const base = {
+    net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll, teeCost: info.teeCost,
+    hardAvoidTrack: masks.hardAvoidTrack || null,
+    layerEntryCost: info.layerEntryCost || null
+  };
   const sources = S.terminals(sourceGroup, { ...base, role: 'source' });
   const targets = new Map();
   const boxes = [];
@@ -168,6 +173,13 @@ function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode
   const P = {
     net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers, allowVia: info.layers.length > 1,
     viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn,
+    prefLayer: info.prefLayer || 0, layerEntryCost: info.layerEntryCost || null,
+    maxVias: info.maxVias !== undefined ? info.maxVias : null,
+    corridorMask: masks.corridorMask || null,
+    softAvoidMask: masks.softAvoidMask || null,
+    hardAvoidTrack: masks.hardAvoidTrack || null,
+    hardAvoidVia: masks.hardAvoidVia || null,
+    ...(limitOverride ? { limit: limitOverride } : {}),
     sources, targets, boxes, mode, diagMax: S.p.diagMax
   };
   const res = search(S, P);
@@ -179,7 +191,7 @@ function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode
 }
 
 /** 策略 1：以指定的代表焊盘所在岛为起点，贪心逐步连接最近岛。 */
-function routeGreedyFrom(S, islandsOf, info, seedPad, mode = 'strict') {
+function routeGreedyFrom(S, islandsOf, info, seedPad, mode = 'strict', limitOverride = null) {
   const pending = { tracks: [], vias: [] };
   const necks = [];
   const conns = [];
@@ -194,10 +206,10 @@ function routeGreedyFrom(S, islandsOf, info, seedPad, mode = 'strict') {
     const idx = groups.findIndex((g) => hasPad(g, seedPad));
     const tree = idx >= 0 ? groups[idx] : groups[0];
     const rest = groups.filter((g) => g !== tree);
-    let r = connectGroups(S, info, copper, tree, rest, false, mode);
+    let r = connectGroups(S, info, copper, tree, rest, false, mode, limitOverride);
     if (!r.ok && info.wn) {
       expanded += r.expanded || 0;
-      r = connectGroups(S, info, copper, tree, rest, true, mode);
+      r = connectGroups(S, info, copper, tree, rest, true, mode, limitOverride);
     }
     expanded += r.expanded || 0;
     if (!r.ok) return { ok: false, expanded };
@@ -212,7 +224,7 @@ function routeGreedyFrom(S, islandsOf, info, seedPad, mode = 'strict') {
 }
 
 /** 策略 2：先按曼哈顿距离求最小生成树，再按树的边逐条布线（每条边连接两端所在连通分量）。 */
-function routeByMST(S, islandsOf, info, initIslands) {
+function routeByMST(S, islandsOf, info, initIslands, limitOverride = null) {
   const pending = { tracks: [], vias: [] };
   const necks = [];
   const conns = [];
@@ -229,10 +241,10 @@ function routeByMST(S, islandsOf, info, initIslands) {
     const gU = groups.find((g) => hasPad(g, reps[edge.u]));
     const gV = groups.find((g) => hasPad(g, reps[edge.v]));
     if (!gU || !gV || gU === gV) continue;
-    let r = connectGroups(S, info, copper, gU, [gV], false);
+    let r = connectGroups(S, info, copper, gU, [gV], false, 'strict', limitOverride);
     if (!r.ok && info.wn) {
       expanded += r.expanded || 0;
-      r = connectGroups(S, info, copper, gU, [gV], true);
+      r = connectGroups(S, info, copper, gU, [gV], true, 'strict', limitOverride);
     }
     expanded += r.expanded || 0;
     if (!r.ok) return { ok: false, expanded };
@@ -412,9 +424,11 @@ function detourCountOf(tracks, ratioLim = 1.3) {
 }
 
 /** 为当前已拆线的单个网络尝试多起点贪心 + 曼哈顿 MST + 串珠拓扑，返回合法候选中代价最低者。 */
-function routeBestSingle(S, islandsOf, inf, initIslands) {
+function routeBestSingle(S, islandsOf, inf, initIslands, { fastLocal = false } = {}) {
   let expanded = 0;
-  const startIndices = selectStartIslands(initIslands, 6);
+  const maxStarts = fastLocal ? (initIslands.length > 6 ? 2 : 3) : 6;
+  const limitOverride = fastLocal ? 300_000 : null;
+  const startIndices = selectStartIslands(initIslands, maxStarts);
   const candidates = [];
   const ratioLim = S.p.detourRatio || 1.3;
   const pushCand = (topology, r) => {
@@ -431,20 +445,22 @@ function routeBestSingle(S, islandsOf, inf, initIslands) {
 
   for (const si of startIndices) {
     const rep = islandRep(initIslands[si]);
-    const r = routeGreedyFrom(S, islandsOf, inf, rep);
+    const r = routeGreedyFrom(S, islandsOf, inf, rep, 'strict', limitOverride);
     expanded += r.expanded || 0;
     if (r.ok && verifyCandidate(S, islandsOf, inf.net, r.pending)) pushCand(`start:${rep}`, r);
   }
 
   if (initIslands.length >= 3) {
-    const rMst = routeByMST(S, islandsOf, inf, initIslands);
+    const rMst = routeByMST(S, islandsOf, inf, initIslands, limitOverride);
     expanded += rMst.expanded || 0;
     if (rMst.ok && verifyCandidate(S, islandsOf, inf.net, rMst.pending)) pushCand('mst', rMst);
 
-    for (const { label, order } of daisyChainOrders(initIslands)) {
-      const rDaisy = routeByDaisyChain(S, islandsOf, inf, initIslands, order);
-      expanded += rDaisy.expanded || 0;
-      if (rDaisy.ok && verifyCandidate(S, islandsOf, inf.net, rDaisy.pending)) pushCand(label, rDaisy);
+    if (!fastLocal || initIslands.length <= 6) {
+      for (const { label, order } of daisyChainOrders(initIslands)) {
+        const rDaisy = routeByDaisyChain(S, islandsOf, inf, initIslands, order);
+        expanded += rDaisy.expanded || 0;
+        if (rDaisy.ok && verifyCandidate(S, islandsOf, inf.net, rDaisy.pending)) pushCand(label, rDaisy);
+      }
     }
   }
 
@@ -470,7 +486,7 @@ function routeBestSingle(S, islandsOf, inf, initIslands) {
  * 1. 先把当前底层（层 2）跳线段投影到顶层（层 1），直接查清跳线跨过了哪些已布工具网络（零搜索开销，直指真正交叉）；
  * 2. 若底层跳线正上方没有工具网络（例如绕行后跨过固定焊盘），再退回仅顶层 soft 搜索探测挡路网络。
  */
-function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet) {
+function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet, { limitOverride = null } = {}) {
   const hit = new Set();
   for (const t of (curAuto.tracks || [])) {
     if (t.layer !== 2) continue;
@@ -485,7 +501,7 @@ function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet) 
   if (hit.size) return { blockers: [...hit].sort(byName), expanded: 0 };
 
   const l1Info = { ...inf, layers: [1] };
-  const r = routeGreedyFrom(S, islandsOf, l1Info, islandRep(initIslands[0]), 'soft');
+  const r = routeGreedyFrom(S, islandsOf, l1Info, islandRep(initIslands[0]), 'soft', limitOverride);
   if (!r.ok) return { blockers: [], expanded: r.expanded || 0 };
   for (const t of r.pending.tracks) {
     for (let i = 1; i < t.points.length; i += 1) {
@@ -504,8 +520,13 @@ function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet) 
  * @param {import('./space.js').Space} S
  * @param {object} ctx { ordered, info, results, islandsOf, maxRounds }
  */
-export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds = 3 }) {
-  const routedNets = ordered.filter((n) => results.get(n) && results.get(n).status === 'routed');
+export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds = 3, fastLocal = false }) {
+  // 带连接顺序（chains）或经过点（waypoints）的网络保持既定连接顺序/路径，不交给多拓扑替换，防止破坏链拓扑或偏离经过点
+  const routedNets = ordered.filter((n) => {
+    const r = results.get(n);
+    const inf = info.get(n);
+    return r && r.status === 'routed' && !(inf && (inf.hasChains || inf.hasWaypoints));
+  });
   if (!routedNets.length || maxRounds <= 0) {
     return { rounds: [], totalImprovements: 0, viasSaved: 0, costSaved: 0, expanded: 0 };
   }
@@ -569,7 +590,7 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
         continue;
       }
 
-      const single = routeBestSingle(S, islandsOf, inf, initIslands);
+      const single = routeBestSingle(S, islandsOf, inf, initIslands, { fastLocal });
       expanded += single.expanded;
       const best = single.best;
 
@@ -614,10 +635,10 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
       // 耦合让路优化：若该网仍有换层过孔，检查是否是被 1～2 条先布网络挡住了顶层通道；
       // 拆掉它与挡路网络、让本网先在顶层走通再重布挡路网络，只有整板总代价严格下降时才采纳。
       const curMeta = netCost.get(net);
-      if (curMeta.vias > 0 && inf.layers.includes(1) && inf.layers.length > 1) {
+      if (curMeta.vias > 0 && inf.layers.includes(1) && inf.layers.length > 1 && (!fastLocal || initIslands.length <= 4)) {
         const curAuto = S.uncommit(net);
         const curIsl = islandsOf(S.netCopper(net));
-        const fb = findLayer1Blockers(S, islandsOf, inf, curAuto, curIsl, routedSet);
+        const fb = findLayer1Blockers(S, islandsOf, inf, curAuto, curIsl, routedSet, { limitOverride: fastLocal ? 150_000 : null });
         expanded += fb.expanded;
         const blockers = fb.blockers;
         if (blockers.length >= 1 && blockers.length <= 2) {
@@ -633,7 +654,7 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
           const committedInTry = [];
           if (canUncommitAll) {
             // 先让 net 在顶层走通，再依次按多拓扑重布每个挡路网络
-            const l1Try = routeBestSingle(S, islandsOf, { ...inf, layers: [1] }, curIsl);
+            const l1Try = routeBestSingle(S, islandsOf, { ...inf, layers: [1] }, curIsl, { fastLocal });
             expanded += l1Try.expanded;
             if (l1Try.best) {
               const newMap = new Map();
@@ -646,7 +667,7 @@ export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds
               for (const b of blockers) {
                 const bInf = info.get(b);
                 const bIsl = islandsOf(S.netCopper(b));
-                const bTry = bIsl.length >= 2 ? routeBestSingle(S, islandsOf, bInf, bIsl) : { best: null, expanded: 0 };
+                const bTry = bIsl.length >= 2 ? routeBestSingle(S, islandsOf, bInf, bIsl, { fastLocal }) : { best: null, expanded: 0 };
                 expanded += bTry.expanded;
                 if (!bTry.best) { allOk = false; break; }
                 S.commit(b, bTry.best.r.pending);

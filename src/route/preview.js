@@ -13,6 +13,7 @@ import { buildContext } from '../lint/context.js';
 import { measureRouting } from '../metrics/routing.js';
 import { findHotspots } from './hotspots.js';
 import { resolveProvenance, routesHash } from './provenance.js';
+import { checkRoutePlan } from './plan.js';
 import {
   DEFAULT_GRID_CELL, colToLetters, boardGridDims, parseRegion,
   trackId, segId, viaId, cellOfPoint
@@ -92,9 +93,20 @@ export function renderRouteSvg(opts) {
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" font-family="sans-serif">`);
   out.push(`<rect width="${svgW}" height="${svgH}" fill="#ffffff"/>`);
 
-  // 裁剪区（局部放大时裁到视口）
+  // 裁剪区（局部放大时裁到视口）+ 规划箭头标记
   const clipId = 'board-clip';
-  out.push(`<defs><clipPath id="${clipId}"><rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}"/></clipPath></defs>`);
+  out.push(`<defs><clipPath id="${clipId}"><rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}"/></clipPath>`
+    + `<marker id="plan-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#b83280"/></marker></defs>`);
+
+  // 解析可选的规划叠加层（通道、经过点、避让区、连接顺序）
+  let compiledPlan = null;
+  if (opts.plan) {
+    if (opts.plan.entries && opts.plan.netRules) compiledPlan = opts.plan;
+    else {
+      const chk = checkRoutePlan(opts.plan, design, geometry, { ctx });
+      if (chk.compiled) compiledPlan = chk.compiled;
+    }
+  }
 
   // 板框
   const cr = ctx.board.cornerRadius || 0;
@@ -158,6 +170,40 @@ export function renderRouteSvg(opts) {
   for (const j of metrics.shortJumpers.list || []) {
     if (j.v1 && j.v1.index != null) shortViaSet.add(j.v1.index);
     if (j.v2 && j.v2.index != null) shortViaSet.add(j.v2.index);
+  }
+
+  // 规划底层叠加：通道（corridor）与避让区（avoid）画在走线下方，保持清晰可读
+  if (compiledPlan) {
+    for (const a of compiledPlan.avoid || []) {
+      const isHard = a.mode === 'hard';
+      const fill = isHard ? '#e53e3e' : '#dd6b20';
+      const stroke = isHard ? '#9b2c2c' : '#c05621';
+      for (const r of a.rects || []) {
+        if (!rectsOverlap(r, viewRect)) continue;
+        out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="${isHard ? '0.16' : '0.11'}" stroke="${stroke}" stroke-width="1.3" stroke-dasharray="${isHard ? '6 3' : '3 3'}"/>`);
+        const lbl = `${isHard ? '禁入' : '避让'}${a.layer && a.layer !== 'any' ? `L${a.layer}` : ''}${a.netList ? `(${a.netList.slice(0, 2).join(',')})` : ''}`;
+        out.push(`<text x="${X(r.x1) + 4}" y="${Y(r.y2) + 12}" font-size="9" font-weight="600" fill="${stroke}" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(lbl)}</text>`);
+      }
+    }
+    const drawCorridors = (rects, label) => {
+      for (const r of rects || []) {
+        if (!rectsOverlap(r, viewRect)) continue;
+        out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#319795" fill-opacity="0.11" stroke="#285e61" stroke-width="1.2" stroke-dasharray="6 4"/>`);
+        out.push(`<text x="${X(r.x1) + 4}" y="${Y(r.y1) - 4}" font-size="9" font-weight="600" fill="#234e52" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(label)}</text>`);
+      }
+    };
+    for (const ne of compiledPlan.netEntries || []) {
+      if (ne.corridorRects && ne.corridorRects.length) {
+        drawCorridors(ne.corridorRects, `通道:${ne.nets.slice(0, 2).join(',')}${ne.nets.length > 2 ? '…' : ''}`);
+      }
+    }
+    for (const ch of compiledPlan.chains || []) {
+      for (const seg of ch.segments || []) {
+        if (seg.explicit && seg.corridorRects && seg.corridorRects.length) {
+          drawCorridors(seg.corridorRects, `链通道:${ch.net}(${seg.fromId}→${seg.toId})`);
+        }
+      }
+    }
   }
 
   // 走线：底层在下、顶层在上；区分 tool / model / author
@@ -264,6 +310,35 @@ export function renderRouteSvg(opts) {
     }
   }
 
+  // 规划顶层叠加：连接顺序（chains 虚线箭头）与经过点（waypoints 菱形标号）
+  if (compiledPlan) {
+    for (const ch of compiledPlan.chains || []) {
+      for (let i = 0; i < ch.pads.length - 1; i += 1) {
+        const pA = ch.pads[i].at;
+        const pB = ch.pads[i + 1].at;
+        const r = G.rectOfPoints([pA, pB]);
+        if (!rectsOverlap(r, viewRect, 20)) continue;
+        out.push(`<line x1="${X(pA[0])}" y1="${Y(pA[1])}" x2="${X(pB[0])}" y2="${Y(pB[1])}" stroke="#b83280" stroke-width="1.8" stroke-dasharray="6 4" stroke-opacity="0.85" marker-end="url(#plan-arrow)"/>`);
+        const mx = (pA[0] + pB[0]) / 2; const my = (pA[1] + pB[1]) / 2;
+        out.push(`<text x="${X(mx)}" y="${Y(my) - 4}" font-size="9" font-weight="700" text-anchor="middle" fill="#97266d" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(`${ch.net}#${i + 1}`)}</text>`);
+      }
+    }
+    const drawWp = (pt, label) => {
+      if (!G.pointInRect(pt, viewRect, 15)) return;
+      const px = X(pt[0]); const py = Y(pt[1]);
+      out.push(`<polygon points="${px},${py - 6} ${px + 6},${py} ${px},${py + 6} ${px - 6},${py}" fill="#38a169" fill-opacity="0.9" stroke="#fff" stroke-width="1.4"/>`);
+      out.push(`<text x="${px + 8}" y="${py + 3}" font-size="9" font-weight="700" fill="#22543d" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(label)}</text>`);
+    };
+    for (const ne of compiledPlan.netEntries || []) {
+      (ne.waypoints || []).forEach((wp, wi) => drawWp(wp, `${ne.nets[0]}·W${wi + 1}`));
+    }
+    for (const ch of compiledPlan.chains || []) {
+      for (const seg of ch.segments || []) {
+        (seg.waypoints || []).forEach((wp, wi) => drawWp(wp, `${ch.net}·W${wi + 1}`));
+      }
+    }
+  }
+
   out.push('</g>');
 
   // 视口外框与网格行列坐标标签（A, B, C... / 1, 2, 3...）
@@ -291,7 +366,7 @@ export function renderRouteSvg(opts) {
   // 图例
   const titleText = opts.title ? `${esc(opts.title)}　` : '';
   const zoomText = isZoom ? `局部 ${esc(zoomLabel)}　` : `整板 ${n1(W)}×${n1(H)} mil（网格 ${cellSize} mil）　`;
-  const legend = `${titleText}${zoomText}红:顶层 蓝:底层 | 实线:tool 青边白虚芯:model 黑边:author | 紫圈:非地孔 橙虚线:短跳线${!isZoom ? ' 编号圆:最差位置' : ''}${opts.congestion ? ' 热力格:拥挤度' : ''}`;
+  const legend = `${titleText}${zoomText}红:顶层 蓝:底层 | 实线:tool 青边白虚芯:model 黑边:author | 紫圈:非地孔 橙虚线:短跳线${!isZoom ? ' 编号圆:最差位置' : ''}${compiledPlan ? ' | 青框:通道 红/橙框:避让 绿菱:经过点 紫箭:链顺序' : ''}${opts.congestion ? ' 热力格:拥挤度' : ''}`;
   out.push(`<text x="8" y="${svgH - 9}" font-size="10.5" fill="#333">${legend}</text>`);
   out.push('</svg>');
   return { svg: `${out.join('\n')}\n`, width: svgW, height: svgH, viewRect };

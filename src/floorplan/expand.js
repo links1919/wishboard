@@ -18,6 +18,7 @@ import { connectivity } from '../drc-lite/check.js';
 import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { inspectDeadEnds } from '../lint/deadend.js';
 import { trimDeadEnds } from '../route/trim.js';
+import { stitchGroundVias } from '../route/stitch.js';
 import { assignRefs } from '../compose/index.js';
 import { makeTransform } from './transform.js';
 import { groundWidth } from '../metrics/widths.js';
@@ -371,36 +372,11 @@ function normalizeTeardrops(list) {
 }
 
 /**
- * 在空白格中心补 GND 过孔。网格、空白格的判定与 lint WL-RTE-012 相同（网格在板内居中）。
- * 只看完整落在板内的格子；有走线、焊盘、器件外框、非 GND 过孔、禁布区或安装孔禁布圆的格子不算空白。
+ * 见缝插针补 GND 缝合过孔（任务 04d2 第 3.6 节，流水线第 7 步与 wish route 共用）。
+ * 传入 opts.detailOut 时填入按用途分类计数、晶振外围缺口和无法接地的死铜岛信息；返回值仍为新增过孔数。
  */
-export function stitchVias(design, geometry) {
-  const ground = Object.entries(design.powers || {}).find(([, d]) => d === 'down');
-  if (!ground) return 0;
-  const net = ground[0];
-  const ctx = buildContext({ design, geometry });
-  const P = ctx.layout.stitchingPitch;
-  const W = ctx.board.width; const H = ctx.board.height;
-  const holes = ((design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || []);
-  const blockers = ctx.layout.keepouts.map((k) => k.rect);
-  const x0 = (W - Math.floor((W + 1e-6) / P) * P) / 2;
-  const y0 = (H - Math.floor((H + 1e-6) / P) * P) / 2;
-  let added = 0;
-  for (let x = x0; x + P <= W + 1e-6; x += P) {
-    for (let y = y0; y + P <= H + 1e-6; y += P) {
-      const cell = { x1: x, y1: y, x2: x + P, y2: y + P };
-      if (ctx.segments.some((s) => G.copperSegHitsRect(s.a, s.b, s.width, cell))) continue;
-      if (ctx.pads.some((p) => G.rectsOverlap(p.rect, cell))) continue;
-      if (ctx.partList.some((p) => p.bbox && G.rectsOverlap(p.bbox, cell))) continue;
-      if (ctx.vias.some((v) => !ctx.isGround(v.net) && G.pointRectDist(v.at, cell) < v.diameter / 2)) continue;
-      if (blockers.some((r) => G.rectsOverlap(r, cell))) continue;
-      if (holes.some((h) => G.circleHitsRect(h.at, h.r, cell))) continue;
-      if (ctx.vias.some((v) => ctx.isGround(v.net) && G.pointInRect(v.at, cell))) continue;
-      design.pcb.vias.push({ net, at: [r1(x + P / 2), r1(y + P / 2)], diameter: 24, drill: 12 });
-      added += 1;
-    }
-  }
-  return added;
+export function stitchVias(design, geometry, opts = {}) {
+  return stitchGroundVias(design, geometry, opts).added;
 }
 
 export { SCREWS };

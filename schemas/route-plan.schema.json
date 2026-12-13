@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wish route 布线规划（route-plan.json）",
+  "description": "模型给离线布线器下达的意图层规划：层的分工、网络安排、同网络内部连接顺序（chains）、避让区与锁定网络。每条规则必须带 reason。规划文件不能放开手动走线（要放开须在命令中显式使用 --release）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "$defs": {
+    "point": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" },
+      "description": "板坐标 [x, y]（mil，左下角为原点）"
+    },
+    "singleRegion": {
+      "description": "单个区域：格子（@C3、@C3:F4）、板边（edge:top/150）或矩形 [x1, y1, x2, y2]",
+      "anyOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number" }
+        }
+      ]
+    },
+    "regionOrList": {
+      "description": "单个区域或区域数组（按并集处理）",
+      "anyOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number" }
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/singleRegion" }
+        }
+      ]
+    },
+    "layerChoice": {
+      "description": "层号：1（顶层）、2（底层）或 \"any\"",
+      "anyOf": [
+        { "type": "integer", "enum": [1, 2] },
+        { "const": "any" }
+      ]
+    },
+    "layerRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["signal", "gnd-priority"],
+          "description": "层的角色：signal（常规信号层）或 gnd-priority（优先留给地，非地走线少而长）"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["h", "v", "any"],
+          "description": "优先走向：h（横向）、v（竖向）或 any（不限）"
+        },
+        "maxRunMil": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "单段连续非地走线长度上限（mil），超出后大幅加价；默认不限制"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "这样安排这一层的原因（必填）"
+        }
+      }
+    },
+    "chainSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "本段起点焊盘（位号.焊盘号，必须与链上相邻焊盘一致）"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "本段终点焊盘（位号.焊盘号，必须与链上相邻焊盘一致）"
+        },
+        "layer": { "$ref": "#/$defs/layerChoice" },
+        "strict": {
+          "type": "boolean",
+          "description": "本段层约束是否硬约束；省略时继承所属链的 strict"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "本段线宽（mil），只能比声明线宽更宽或相等，不能更窄"
+        },
+        "waypoints": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/point" },
+          "description": "本段按顺序经过的粗略点 [x, y]（mil）"
+        },
+        "corridor": { "$ref": "#/$defs/regionOrList" },
+        "maxVias": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "本段过孔上限"
+        }
+      }
+    }
+  },
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "格式版本，固定为 1"
+    },
+    "description": {
+      "type": "string",
+      "description": "整份规划的简要说明（可选）"
+    },
+    "layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "层的分工（键为 \"1\" 顶层、\"2\" 底层）",
+      "properties": {
+        "1": { "$ref": "#/$defs/layerRule" },
+        "2": { "$ref": "#/$defs/layerRule" }
+      }
+    },
+    "nets": {
+      "type": "array",
+      "description": "网络安排列表，每条可针对单个网络（net）或一组网络（nets）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "anyOf": [
+          { "required": ["net"] },
+          { "required": ["nets"] }
+        ],
+        "properties": {
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "单个网络名"
+          },
+          "nets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "一组网络名列表"
+          },
+          "layer": { "$ref": "#/$defs/layerChoice" },
+          "strict": {
+            "type": "boolean",
+            "description": "true 时 layer 为硬约束（禁止走另一层）；默认 false（软约束）"
+          },
+          "maxVias": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "该网络允许的非地过孔上限"
+          },
+          "waypoints": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/point" },
+            "description": "按顺序经过的粗略点 [x, y]（mil），工具就近取合法格点"
+          },
+          "corridor": { "$ref": "#/$defs/regionOrList" },
+          "order": {
+            "type": "number",
+            "description": "布线先后优先级，数字越小越先（影响协商拆重序与同权打破平局）"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "这样安排该网络的原因（必填）"
+          }
+        }
+      }
+    },
+    "chains": {
+      "type": "array",
+      "description": "同一非地网络内部的焊盘连接顺序（从焊盘到焊盘串连，不能造旁路）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["net", "pads", "reason"],
+        "properties": {
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "网络名（不能是地网络）"
+          },
+          "pads": {
+            "type": "array",
+            "minItems": 2,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "按顺序连接的焊盘列表（位号.焊盘号，如 [\"J1.1\", \"C1.1\", \"U1.1\"]）"
+          },
+          "segments": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/chainSegment" },
+            "description": "可选：单独指定某相邻段的层、线宽、经过点、通道或过孔上限"
+          },
+          "strict": {
+            "type": "boolean",
+            "description": "做不到时的行为：false（默认）改由工具自由连接并报告；true 留着不布并算未布通"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "按此顺序串连的原因（必填）"
+          }
+        }
+      }
+    },
+    "avoid": {
+      "type": "array",
+      "description": "避让区列表（hard 禁止进入，soft 进入加价）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["region", "reason"],
+        "properties": {
+          "region": { "$ref": "#/$defs/regionOrList" },
+          "layer": { "$ref": "#/$defs/layerChoice" },
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "只对该网络生效（省略且未写 nets 时对全部非地网络生效）"
+          },
+          "nets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "对这些网络生效（省略且未写 net 时对全部非地网络生效）"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["hard", "soft"],
+            "description": "hard 禁止进入；soft 进入加价（默认 soft）"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "避让原因（必填）"
+          }
+        }
+      }
+    },
+    "locks": {
+      "type": "array",
+      "description": "锁定网络列表：这些网络现有的走线与过孔保持逐字节不动",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "anyOf": [
+          { "required": ["net"] },
+          { "required": ["nets"] }
+        ],
+        "properties": {
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "要锁定的单个网络名"
+          },
+          "nets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "要锁定的一组网络名"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "锁定原因（必填）"
+          }
+        }
+      }
+    }
+  }
+}

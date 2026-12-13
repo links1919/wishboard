@@ -36,10 +36,11 @@ export class Space {
    * @param {object|null} geometry
    * @param {object} params resolveParams() 的结果
    */
-  constructor(design, geometry, params) {
+  constructor(design, geometry, params, opts = {}) {
     this.design = design;
     this.geometry = geometry;
     this.p = params;
+    this.plan = opts.plan || null;
     const { obstacles, board, rules } = buildObstacles(design, geometry);
     const prov = resolveProvenance(design);
     for (const o of obstacles) {
@@ -75,8 +76,11 @@ export class Space {
     this._fixedIdx = null; // 固定障碍的网格哈希索引（建一次）
     this._autoIdx = null; // 工具铜障碍物的索引（工具铜变了重建）
     this._paintCache = new Map(); // net → { obs, byWidth: Map<wKey, Int32Array>, viaCells: Int32Array }
+    this._planMaskCache = new Map(); // cacheKey → { corridorMask, softAvoidMask, hardAvoidTrack, hardAvoidVia }
+    this.neg = null; // PathFinder 协商状态（未启用协商时为 null）
     this.buildVia();
     this.buildCostFields();
+    this.initViaDensity();
   }
 
   /**
@@ -277,6 +281,284 @@ export class Space {
     return [this._fixedIdx, this._autoIdx];
   }
 
+  /** 获取某层的规划角色/走向/单段上限；规划未声明时，层 1 为 signal/any，层 2 默认为 gnd-priority 且沿板子长边方向（防止底层横竖交叉把地平面切成孤岛）。 */
+  layerConfig(L) {
+    if (this.plan && this.plan.layers && this.plan.layers[L] && this.plan.layers[L].declared) {
+      return this.plan.layers[L];
+    }
+    if (L === 2) {
+      const longDir = (this.board && this.board.W >= this.board.H) ? 'h' : 'v';
+      return { role: 'gnd-priority', direction: longDir, maxRunMil: null, declared: false };
+    }
+    return { role: 'signal', direction: 'any', maxRunMil: null, declared: false };
+  }
+
+  /** 网络在某层的规划硬避让矩形列表。 */
+  hardAvoidFor(net, layer) {
+    if (!this.plan || !net || this.isGround(net)) return [];
+    if (this._skipHardAvoidNet === net) return [];
+    const list = this.plan.hardAvoidForNet(net, layer);
+    if (this._skipHardAvoidId) return list.filter((x) => x.id !== this._skipHardAvoidId);
+    return list;
+  }
+
+  /** 为某网络（或链段）生成 A* / costFactor 用的规划网格掩码（按需缓存）。 */
+  planMasksFor(net, w, segRule = null) {
+    const g = this.grid;
+    const N = g.N;
+    const netRule = (this.plan && this.plan.netRules && this.plan.netRules.get(net)) || null;
+    const corridorRects = segRule && segRule.corridorRects && segRule.corridorRects.length
+      ? segRule.corridorRects
+      : (netRule ? netRule.corridorRects : []);
+    const ha1 = this.hardAvoidFor(net, 1);
+    const ha2 = this.hardAvoidFor(net, 2);
+    const sa1 = this.plan && !this.isGround(net) ? this.plan.softAvoidForNet(net, 1) : [];
+    const sa2 = this.plan && !this.isGround(net) ? this.plan.softAvoidForNet(net, 2) : [];
+    if (!corridorRects.length && !ha1.length && !ha2.length && !sa1.length && !sa2.length) {
+      return { corridorMask: null, softAvoidMask: null, hardAvoidTrack: null, hardAvoidVia: null };
+    }
+    const skipTag = (this._skipHardAvoidNet === net || this._skipHardAvoidId)
+      ? `|skip:${this._skipHardAvoidNet === net ? 'all' : this._skipHardAvoidId}`
+      : '';
+    const cacheKey = `${net}|${Math.round(w * 1000)}|${segRule ? `seg:${segRule.fromId}:${segRule.toId}` : 'net'}${skipTag}`;
+    if (!skipTag && this._planMaskCache.has(cacheKey)) return this._planMaskCache.get(cacheKey);
+
+    const fillRects = (arr, offset, rects, expand) => {
+      for (const r of rects) {
+        const { i1, i2, j1, j2 } = g.range(r.x1 - expand, r.y1 - expand, r.x2 + expand, r.y2 + expand);
+        for (let j = j1; j <= j2; j += 1) {
+          const row = offset + j * g.nx;
+          for (let i = i1; i <= i2; i += 1) arr[row + i] = 1;
+        }
+      }
+    };
+
+    let corridorMask = null;
+    if (corridorRects.length) {
+      corridorMask = new Uint8Array(N);
+      fillRects(corridorMask, 0, corridorRects, 0);
+    }
+    let softAvoidMask = null;
+    if (sa1.length || sa2.length) {
+      softAvoidMask = new Uint8Array(2 * N);
+      if (sa1.length) fillRects(softAvoidMask, 0, sa1.map((x) => x.rect), w / 2);
+      if (sa2.length) fillRects(softAvoidMask, N, sa2.map((x) => x.rect), w / 2);
+    }
+    let hardAvoidTrack = null;
+    let hardAvoidVia = null;
+    if (ha1.length || ha2.length) {
+      hardAvoidTrack = new Uint8Array(2 * N);
+      hardAvoidVia = new Uint8Array(N);
+      const half = w / 2;
+      const vr = this.via.D / 2;
+      if (ha1.length) {
+        fillRects(hardAvoidTrack, 0, ha1.map((x) => x.rect), half);
+        fillRects(hardAvoidVia, 0, ha1.map((x) => x.rect), vr);
+      }
+      if (ha2.length) {
+        fillRects(hardAvoidTrack, N, ha2.map((x) => x.rect), half);
+        fillRects(hardAvoidVia, 0, ha2.map((x) => x.rect), vr);
+      }
+    }
+
+    const res = { corridorMask, softAvoidMask, hardAvoidTrack, hardAvoidVia };
+    if (!skipTag) this._planMaskCache.set(cacheKey, res);
+    return res;
+  }
+
+  /** 初始化局部过孔密度场（viaDensity）。 */
+  initViaDensity() {
+    const g = this.grid;
+    const R = Number(this.p.viaDensityRadius) > 0 ? Number(this.p.viaDensityRadius) : 100;
+    const rSteps = Math.ceil(R / g.step);
+    const disk = [];
+    for (let dj = -rSteps; dj <= rSteps; dj += 1) {
+      for (let di = -rSteps; di <= rSteps; di += 1) {
+        const dist = Math.hypot(di * g.step, dj * g.step);
+        if (dist <= R + 1e-6) disk.push([di, dj, 1 - dist / (R + 1e-6)]);
+      }
+    }
+    this._viaDisk = disk;
+    this.viaDensity = new Float32Array(g.N);
+    for (const o of this.fixedObs) {
+      if (o.kind === 'via' && o.net && !this.isGround(o.net)) this._bumpViaDensity(o.shape.c, 1);
+    }
+    this._dedupStamp = new Uint32Array(2 * g.N);
+    this._dedupGen = 0;
+  }
+
+  _bumpViaDensity(at, sign) {
+    const g = this.grid;
+    const ci = Math.round(at[0] / g.step);
+    const cj = Math.round(at[1] / g.step);
+    const vd = this.viaDensity;
+    for (const [di, dj, w] of this._viaDisk) {
+      const ni = ci + di;
+      const nj = cj + dj;
+      if (ni < 0 || nj < 0 || ni >= g.nx || nj >= g.ny) continue;
+      const idx = nj * g.nx + ni;
+      const nv = vd[idx] + sign * w;
+      vd[idx] = nv > 1e-6 ? nv : 0;
+    }
+  }
+
+  _bumpNetViaDensity(net, cu, sign) {
+    if (this.isGround(net)) return;
+    for (const v of cu.vias) this._bumpViaDensity(v.at, sign);
+  }
+
+  // ---------------------------------------------------------------- PathFinder 协商拥挤场
+  initNegotiation(pFac = 0, hFac = 1) {
+    const N = this.grid.N;
+    this.neg = {
+      presentByWidth: new Map(),
+      presentVia: new Uint16Array(N),
+      histTrack: new Float32Array(2 * N),
+      histVia: new Float32Array(N),
+      active: new Set(),
+      pFac,
+      hFac
+    };
+  }
+
+  endNegotiation() {
+    this.neg = null;
+  }
+
+  ensurePresentWidth(w) {
+    const wKey = Math.round(w * 1000) / 1000;
+    this.width(wKey);
+    if (!this.neg) return null;
+    if (this.neg.presentByWidth.has(wKey)) return this.neg.presentByWidth.get(wKey);
+    const arr = new Uint16Array(2 * this.grid.N);
+    this.neg.presentByWidth.set(wKey, arr);
+    for (const net of this.neg.active) {
+      const cu = this.auto.get(net);
+      if (!cu) continue;
+      const entry = this._netPaintEntry(net, cu);
+      const cells = this._ensureWidthCells(entry, wKey);
+      for (let i = 0; i < cells.length; i += 1) arr[cells[i]] += 1;
+    }
+    return arr;
+  }
+
+  _ensureWidthCells(entry, wKey) {
+    let cells = entry.byWidth.get(wKey);
+    if (cells) return cells;
+    const g = this.grid;
+    const e = this.width(wKey);
+    const slack = Number(this.p.rasterSlack) || 0;
+    const R = this.clearance + e.w / 2 - slack;
+    const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
+    const stamp = this._dedupStamp;
+    const gen = ++this._dedupGen;
+    const list = [];
+    for (const o of entry.obs) {
+      for (const L of o.layers) {
+        if (L !== 1 && L !== 2) continue;
+        const off = (L - 1) * g.N;
+        g.forEachNear(o.shape, R + m, (c) => {
+          const k = off + c;
+          if (stamp[k] !== gen) { stamp[k] = gen; list.push(k); }
+        });
+      }
+    }
+    cells = Int32Array.from(list);
+    entry.byWidth.set(wKey, cells);
+    return cells;
+  }
+
+  _ensureViaCells(entry) {
+    if (entry.viaCells) return entry.viaCells;
+    const g = this.grid;
+    const R = this.clearance + this.via.D / 2;
+    const stamp = this._dedupStamp;
+    const gen = ++this._dedupGen;
+    const list = [];
+    for (const o of entry.obs) {
+      g.forEachNear(o.shape, R + 0.01, (c) => {
+        if (stamp[c] !== gen) { stamp[c] = gen; list.push(c); }
+      });
+    }
+    entry.viaCells = Int32Array.from(list);
+    return entry.viaCells;
+  }
+
+  negCommit(net, cu) {
+    if (this.auto.has(net)) this.negUncommit(net);
+    const copy = { tracks: [...cu.tracks], vias: [...cu.vias] };
+    this.auto.set(net, copy);
+    this.invalidateObs();
+    this._paintCache.delete(net);
+    const entry = this._netPaintEntry(net, copy);
+    this._bumpNetViaDensity(net, copy, 1);
+    if (!this.neg) {
+      this.paint(net, copy);
+      return;
+    }
+    this.neg.active.add(net);
+    for (const [wKey, arr] of this.neg.presentByWidth) {
+      const cells = this._ensureWidthCells(entry, wKey);
+      for (let i = 0; i < cells.length; i += 1) arr[cells[i]] += 1;
+    }
+    const vCells = this._ensureViaCells(entry);
+    const pv = this.neg.presentVia;
+    for (let i = 0; i < vCells.length; i += 1) pv[vCells[i]] += 1;
+  }
+
+  negUncommit(net) {
+    const cu = this.auto.get(net);
+    if (!cu) return null;
+    const entry = this._netPaintEntry(net, cu);
+    this._bumpNetViaDensity(net, cu, -1);
+    if (this.neg && this.neg.active.has(net)) {
+      this.neg.active.delete(net);
+      for (const [wKey, arr] of this.neg.presentByWidth) {
+        const cells = this._ensureWidthCells(entry, wKey);
+        for (let i = 0; i < cells.length; i += 1) if (arr[cells[i]] > 0) arr[cells[i]] -= 1;
+      }
+      const vCells = this._ensureViaCells(entry);
+      const pv = this.neg.presentVia;
+      for (let i = 0; i < vCells.length; i += 1) if (pv[vCells[i]] > 0) pv[vCells[i]] -= 1;
+    }
+    this.auto.delete(net);
+    this.invalidateObs();
+    this._paintCache.delete(net);
+    if (!this.neg) this.rebuildLive();
+    return cu;
+  }
+
+  /** 对单个冲突几何区域累加 PathFinder 历史代价（上限 historyMax）。 */
+  negBumpShapeHistory(shape, layers, radius, inc) {
+    if (!this.neg) return;
+    const g = this.grid;
+    const hMax = Number(this.p.historyMax) || 12;
+    const ht = this.neg.histTrack;
+    const hv = this.neg.histVia;
+    const stamp = this._dedupStamp;
+    const gen = ++this._dedupGen;
+    for (const L of layers) {
+      if (L !== 1 && L !== 2) continue;
+      const off = (L - 1) * g.N;
+      g.forEachNear(shape, radius, (c) => {
+        const k = off + c;
+        if (stamp[k] !== gen) {
+          stamp[k] = gen;
+          const nv = ht[k] + inc;
+          ht[k] = nv < hMax ? nv : hMax;
+        }
+      });
+    }
+    const genV = ++this._dedupGen;
+    g.forEachNear(shape, radius + this.via.D / 2, (c) => {
+      if (stamp[c] !== genV) {
+        stamp[c] = genV;
+        const nv = hv[c] + inc;
+        hv[c] = nv < hMax ? nv : hMax;
+      }
+    });
+  }
+
   /** 获取或生成某网络工具铜的栅格化缓存，拆线重建 live 表时避免重复做几何距离计算。 */
   _netPaintEntry(net, cu) {
     let entry = this._paintCache.get(net);
@@ -288,36 +570,13 @@ export class Space {
   }
 
   _paintEntryInto(entry, code) {
-    const g = this.grid;
-    const slack = Number(this.p.rasterSlack) || 0;
     const gnd = this.gndCode;
     for (const [wKey, e] of this.widths) {
-      let cells = entry.byWidth.get(wKey);
-      if (!cells) {
-        const R = this.clearance + e.w / 2 - slack;
-        const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
-        const list = [];
-        for (const o of entry.obs) {
-          for (const L of o.layers) {
-            if (L !== 1 && L !== 2) continue;
-            const off = (L - 1) * g.N;
-            g.forEachNear(o.shape, R + m, (c) => list.push(off + c));
-          }
-        }
-        cells = Int32Array.from(list);
-        entry.byWidth.set(wKey, cells);
-      }
+      const cells = this._ensureWidthCells(entry, wKey);
       const live = e.live;
       for (let i = 0; i < cells.length; i += 1) mark(live, cells[i], code, gnd);
     }
-    let vCells = entry.viaCells;
-    if (!vCells) {
-      const R = this.clearance + this.via.D / 2;
-      const list = [];
-      for (const o of entry.obs) g.forEachNear(o.shape, R + 0.01, (c) => list.push(c));
-      vCells = Int32Array.from(list);
-      entry.viaCells = vCells;
-    }
+    const vCells = this._ensureViaCells(entry);
     const vLive = this.via.live;
     for (let i = 0; i < vCells.length; i += 1) mark(vLive, vCells[i], code, gnd);
   }
@@ -333,11 +592,12 @@ export class Space {
   avoidSetsFor(net, w) {
     const cu = this.auto.get(net);
     if (!cu) return null;
-    this.width(w);
+    const wKey = Math.round(w * 1000) / 1000;
+    this.width(wKey);
     const entry = this._netPaintEntry(net, cu);
-    const wKey = Math.round(w * 1000);
-    if (!entry.byWidth.has(wKey) || !entry.viaCells) this._paintEntryInto(entry, this.codeOf(net));
-    return { track: new Set(entry.byWidth.get(wKey) || []), via: new Set(entry.viaCells || []) };
+    const tCells = this._ensureWidthCells(entry, wKey);
+    const vCells = this._ensureViaCells(entry);
+    return { track: new Set(tCells), via: new Set(vCells) };
   }
 
   paintVia(o, code) {
@@ -348,11 +608,15 @@ export class Space {
 
   commit(net, cu) {
     const cur = this.auto.get(net) || { tracks: [], vias: [] };
+    if (this.auto.has(net)) {
+      this._bumpNetViaDensity(net, cur, -1);
+    }
     cur.tracks.push(...cu.tracks);
     cur.vias.push(...cu.vias);
     this.auto.set(net, cur);
     this.invalidateObs();
     this._paintCache.delete(net);
+    this._bumpNetViaDensity(net, cur, 1);
     this.paint(net, cur);
   }
 
@@ -360,6 +624,7 @@ export class Space {
   uncommit(net) {
     if (!this.auto.has(net)) return null;
     const cu = this.auto.get(net);
+    this._bumpNetViaDensity(net, cu, -1);
     this.auto.delete(net);
     this.invalidateObs();
     this._paintCache.delete(net);
@@ -370,18 +635,54 @@ export class Space {
   rebuildLive() {
     for (const e of this.widths.values()) e.live.set(e.fixed);
     this.via.live.set(this.via.fixed);
-    for (const [net, cu] of this.auto) this.paint(net, cu);
+    this.viaDensity.fill(0);
+    for (const o of this.fixedObs) {
+      if (o.kind === 'via' && o.net && !this.isGround(o.net)) this._bumpViaDensity(o.shape.c, 1);
+    }
+    for (const [net, cu] of this.auto) {
+      const entry = this._netPaintEntry(net, cu);
+      this._bumpNetViaDensity(net, cu, 1);
+      this._paintEntryInto(entry, this.codeOf(net));
+    }
   }
 
   // ---------------------------------------------------------------- 查询
-  /** 线段按真实几何是否合规（间距、板边、禁布区）。返回违规列表。 */
+  /** 只对照固定障碍 + 规划硬避让区做真实几何检查（协商阶段拉直用，忽略可协商网络暂时重叠）。 */
+  checkFixed(net, layer, a, b, width) {
+    const [fixed] = this.obsSources();
+    const bad = querySegment(fixed, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround });
+    const ha = this.hardAvoidFor(net, layer);
+    for (const h of ha) {
+      if (G.copperSegHitsRect(a, b, width, h.rect)) {
+        bad.push({ obstacle: { id: `plan-avoid ${h.id}`, kind: 'plan_avoid', net: null }, distance: -1 });
+      }
+    }
+    return bad;
+  }
+
+  /** 局部协商（respectLive）用：检查固定障碍 + 冻结工具网 + 规划硬避让区（忽略当前活跃协商网络）。 */
+  checkFixedAndFrozen(net, layer, a, b, width) {
+    const bad = this.check(net, layer, a, b, width);
+    if (!this.neg) return bad;
+    const active = this.neg.active;
+    return bad.filter((hit) => !(hit.obstacle && hit.obstacle.auto && active.has(hit.obstacle.net)));
+  }
+
+  /** 线段按真实几何是否合规（间距、板边、禁布区、规划硬避让区）。返回违规列表。 */
   check(net, layer, a, b, width, extra = null) {
     // 用网格哈希索引取附近的障碍物，extra 接在最后（顺序同 [...allObs(), ...extra]），不再每次拼一个新数组
     const [fixed, auto] = this.obsSources();
-    return querySegment(fixed, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround, then: extra ? [auto, extra] : [auto] });
+    const bad = querySegment(fixed, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround, then: extra ? [auto, extra] : [auto] });
+    const ha = this.hardAvoidFor(net, layer);
+    for (const h of ha) {
+      if (G.copperSegHitsRect(a, b, width, h.rect)) {
+        bad.push({ obstacle: { id: `plan-avoid ${h.id}`, kind: 'plan_avoid', net: null }, distance: -1 });
+      }
+    }
+    return bad;
   }
 
-  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad（与 buildVia 使用同一份 o.shape 精确形状）。 */
+  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、规划硬避让区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */
   checkVia(net, at, extra = null) {
     const D = this.via.D;
     const bad = [];
@@ -471,12 +772,23 @@ export class Space {
     const g = this.grid;
     const code = this.codeOf(o.net);
     const ground = this.isGround(o.net);
-    const tab = this.width(o.w).live;
+    const wEntry = this.width(o.w);
+    const tab = o.useFixed ? wEntry.fixed : wEntry.live;
+    const hardAvoidTrack = o.hardAvoidTrack || null;
+    const avoidTrack = o.avoidTrack || null;
+    const cellLegal = (off, c) => {
+      const k = off + c;
+      if (!passable(tab[k], code, ground)) return false;
+      if (hardAvoidTrack && hardAvoidTrack[k]) return false;
+      if (avoidTrack && avoidTrack.has(k)) return false;
+      return true;
+    };
+    const layerEntry = (L) => (o.role === 'source' && o.layerEntryCost ? (o.layerEntryCost[L] || 0) : 0);
     const teeCost = Number(o.teeCost) > 0 ? Number(o.teeCost) : 0;
     const byKey = new Map();
     const pads = copper.filter((x) => x.kind === 'pad');
-    const vias = copper.filter((x) => x.kind === 'via');
-    const tracks = copper.filter((x) => x.kind === 'track');
+    const vias = o.padOnly ? [] : copper.filter((x) => x.kind === 'via');
+    const tracks = o.padOnly ? [] : copper.filter((x) => x.kind === 'track');
     const padRefs = pads.map((x) => this.ctx.parts.get(x.ref)?.pads.find((p) => p.num === x.num)).filter(Boolean);
     const allNetPads = this.ctx.pads.filter((q) => q.net === o.net);
     // 落在比线窄的同网络焊盘里的点（收窄段在焊盘里的那一头、焊盘里的导热过孔）不作端点：
@@ -503,6 +815,7 @@ export class Space {
       for (const L of x.layers) {
         if (!o.layers.includes(L)) continue;
         const off = (L - 1) * g.N;
+        const entryCost = layerEntry(L);
         const inset = Math.max(0.5, o.w / 2);
         const widePts = [];
         const edgePts = [];
@@ -512,7 +825,7 @@ export class Space {
             const p = [i * g.step, j * g.step];
             const inWide = insidePad(p, x.shape, inset);
             if (!inWide && !insidePad(p, x.shape, 0.5)) continue;
-            if (!passable(tab[off + c], code, ground)) continue;
+            if (!cellLegal(off, c)) continue;
             if (inWide) widePts.push({ c, p, edge: false });
             else edgePts.push({ c, p, edge: true });
           }
@@ -521,7 +834,7 @@ export class Space {
         // 仅在 0.5 mil 内缘的格点保留作紧密封装出线兜底（加足够高的边缘偏置 40，宽裕焊盘不会为省十几 mil 而挂到焊盘角上）
         const chosen = widePts.length ? [...widePts, ...edgePts] : edgePts;
         for (const { c, p, edge } of chosen) {
-          push({ L, c, mask: 0xff, cost: (edge && widePts.length ? 40 : 0) + 0.01 * G.dist(p, ctr), stub: null, at: p, pad: `${x.ref}.${x.num}`, isTee: false });
+          push({ L, c, mask: 0xff, cost: entryCost + (edge && widePts.length ? 40 : 0) + 0.01 * G.dist(p, ctr), stub: null, at: p, pad: `${x.ref}.${x.num}`, isTee: false });
         }
       }
     }
@@ -533,8 +846,8 @@ export class Space {
         const off = (L - 1) * g.N;
         const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
         const c = g.cellAt(x.shape.c, 0.25);
-        if (c < 0 || !passable(tab[off + c], code, ground) || inNarrow(L, x.shape.c)) continue;
-        push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, x.shape.c, o.role), cost: 0, stub: null, at: x.shape.c, isTee: false });
+        if (c < 0 || !cellLegal(off, c) || inNarrow(L, x.shape.c)) continue;
+        push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, x.shape.c, o.role), cost: layerEntry(L), stub: null, at: x.shape.c, isTee: false });
       }
     }
 
@@ -553,13 +866,13 @@ export class Space {
             if (G.pointSegDist(p, a, b) > 0.25) continue;
             if (inNarrow(L, p)) continue;
             const c = g.cell(i, j);
-            if (!passable(tab[off + c], code, ground)) continue;
+            if (!cellLegal(off, c)) continue;
             const armList = o.arms && o.arms.get(`${L}|${p[0].toFixed(3)},${p[1].toFixed(3)}`);
             const atSegEnd = G.dist(p, a) <= 0.25 || G.dist(p, b) <= 0.25;
             const isOpenEnd = atSegEnd && armList && armList.length === 1
               && !tracks.some((other) => other !== x && other.layers.includes(L) && G.pointOnSegmentInterior(p, other.shape.a, other.shape.b, 0.5));
             const isTee = !isOpenEnd && !inAnyPad(L, p) && !onAnyVia(p);
-            push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, p, o.role), cost: isTee ? teeCost : 0, stub: null, at: p, isTee });
+            push({ L, c, mask: this.maskAt(o.arms, onLayerPads, L, p, o.role), cost: layerEntry(L) + (isTee ? teeCost : 0), stub: null, at: p, isTee });
           }
         }
       }
@@ -573,7 +886,7 @@ export class Space {
         const narrow = Math.min(x.w, x.h);
         if (busy.has(`${x.ref}.${x.num}`)) continue;
         if (!o.neckAll && o.w <= narrow + 1e-9 && direct.has(`${x.ref}.${x.num}`)) continue;
-        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
+        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: layerEntry(s.L) + s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
       }
       return [...byKey.values()];
     }
@@ -588,8 +901,12 @@ export class Space {
     const g = this.grid;
     const code = this.codeOf(o.net);
     const ground = this.isGround(o.net);
-    const narrowTab = this.width(o.wn).live;
-    const fullTab = this.width(o.w).live;
+    const narrowW = this.width(o.wn);
+    const fullW = this.width(o.w);
+    const narrowTab = o.useFixed ? narrowW.fixed : narrowW.live;
+    const fullTab = o.useFixed ? fullW.fixed : fullW.live;
+    const hardAvoidTrack = o.hardAvoidTrack || null;
+    const avoidTrack = o.avoidTrack || null;
     const Lmax = Math.min(this.p.neckLength, Math.max(x.w, x.h));
     const res = new Map();
     const b = shapeBBox(x.shape);
@@ -604,7 +921,9 @@ export class Space {
           for (let i = i1; i <= i2; i += 1) {
             const T = [i * g.step, j * g.step];
             if (!insidePad(T, x.shape, ins)) continue;
-            if (!passable(narrowTab[off + g.cell(i, j)], code, ground)) continue;
+            const k0 = off + g.cell(i, j);
+            if (!passable(narrowTab[k0], code, ground)) continue;
+            if (hardAvoidTrack && hardAvoidTrack[k0]) continue;
             padCells.push([i, j, T]);
           }
         }
@@ -617,16 +936,20 @@ export class Space {
               const ii = i + DX[d] * k; const jj = j + DY[d] * k;
               if (!g.inBounds(ii, jj)) break;
               const c = g.cell(ii, jj);
-              if (!passable(narrowTab[off + c], code, ground)) break;
+              const kc = off + c;
+              if (!passable(narrowTab[kc], code, ground)) break;
+              if (hardAvoidTrack && hardAvoidTrack[kc]) break;
+              if (avoidTrack && avoidTrack.has(kc)) break;
               const P = [ii * g.step, jj * g.step];
               if (insidePad(P, x.shape, 0)) continue;
-              if (!passable(fullTab[off + c], code, ground)) continue;
+              if (!passable(fullTab[kc], code, ground)) continue;
               const len = k * stepLen;
               const key = `${L}:${c}`;
               const prev = res.get(key);
               if (prev && prev.len <= len) break;
               const A = o.role === 'source' ? T : P; const B = o.role === 'source' ? P : T;
-              if (this.check(o.net, L, A, B, o.wn).length) break;
+              const chk = o.useFixed ? this.checkFixed(o.net, L, A, B, o.wn) : this.check(o.net, L, A, B, o.wn);
+              if (chk.length) break;
               // 起点：沿 d 继续，转弯不超过 45°；终点：到达 P 时的方向与 P→T（d 的反向）相差不超过 45°
               const dd = o.role === 'source' ? d : (d + 4) % 8;
               const mask = (1 << dd) | (1 << ((dd + 1) % 8)) | (1 << ((dd + 7) % 8));

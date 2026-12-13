@@ -24,7 +24,7 @@ const HISTORY_MAX = 200;
 const iso = (now) => (now ? new Date(now) : new Date()).toISOString();
 
 /** verified 记录哪些文件的哈希：存在的才记；project/ 按整个目录算。 */
-export const VERIFIED_FILES = ['spec.json', 'design.json', 'geometry.json', 'project/'];
+export const VERIFIED_FILES = ['spec.json', 'route-plan.json', 'design.json', 'geometry.json', 'project/'];
 export const VERIFY_STALE_TEXT = '已校验，但之后文件有改动，需要重新 verify';
 
 export function verifiedHashes(work) {
@@ -179,6 +179,17 @@ export function reconcile(work, state, now) {
     const hit = invalidateFrom(state, indexOf(owner.id), reason);
     log(state, { event: 'reset', step: owner.id, detail: `${reason}；作废：${hit.join('、')}` }, now);
     notes.push(`${reason}，回到第 ${owner.n} 步 ${owner.id} 重新检查（作废：${hit.join('、')}）`);
+  }
+  // route-plan.json 是可选规划文件：若第 7 步通过时它尚不存在，事后新建它也要触发第 7 步及后续作废
+  const curAfter = deriveCurrent(state);
+  if (state.steps.route && state.steps.route.status === 'passed' && !state.files['route-plan.json']) {
+    const planHash = fileHash(path.join(work, 'route-plan.json'));
+    if (planHash && indexOf('route') < indexOf(curAfter)) {
+      const reason = 'route-plan.json 在第 7 步通过后被新增';
+      const hit = invalidateFrom(state, indexOf('route'), reason);
+      log(state, { event: 'reset', step: 'route', detail: `${reason}；作废：${hit.join('、')}` }, now);
+      notes.push(`${reason}，回到第 7 步 route 重新检查（作废：${hit.join('、')}）`);
+    }
   }
   state.current = deriveCurrent(state);
   return notes;

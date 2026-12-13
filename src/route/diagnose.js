@@ -150,6 +150,38 @@ export function diagnose(S, info, o = {}) {
   const tb = bb(tree);
   const target = groups.slice(1).map((g) => ({ g, d: G.rectGap(tb, bb(g)) })).sort((a, b) => a.d - b.d)[0].g;
   out.islands = [islandText(S, tree).text, islandText(S, target).text];
+
+  // 任务 04d2 审核意见 2.3：若启用了 route-plan.json 硬约束，先去掉硬约束试布一次；能布通则明确指出是哪条规划挡住，把“放宽这一条”排为首个选项
+  if (typeof o.probePlanHard === 'function') {
+    const planProbe = o.probePlanHard(net);
+    if (planProbe && planProbe.causes && planProbe.causes.length) {
+      out.reason = 'plan-hard';
+      out.planCauses = planProbe.causes;
+      for (const c of planProbe.causes) {
+        out.blockages.push({
+          at: null,
+          planItem: c.id,
+          section: c.section,
+          text: c.text
+        });
+      }
+      const planOpts = planProbe.causes.map((c) => ({
+        kind: 'plan-relax',
+        planItem: c.id,
+        text: `${c.relaxText}——已试过：放宽该规划硬约束后网络 ${net} 可布通`,
+        edit: { file: 'route-plan.json', path: c.id, action: 'relax' },
+        tested: true
+      }));
+      const picked = [...planOpts.slice(0, 3)];
+      picked.push({
+        kind: 'ask-user',
+        text: `把错误原文发给用户：网络 ${net} 被规划硬约束 ${planProbe.causes.map((c) => c.id).join('、')} 拦断，需放宽该条规划`,
+        edit: null
+      });
+      out.options = picked.slice(0, 4).map((x, i) => ({ id: 'ABCD'[i], ...x }));
+      return out;
+    }
+  }
   const arms = S.arms(copper);
   const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll: true };
   const sources = S.terminals(tree, { ...base, role: 'source' });

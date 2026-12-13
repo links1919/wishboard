@@ -11,3 +11,6 @@ export { resolveProvenance, buildProvenance, writeProvenance, matchReadbackProve
 export { editRoutes, formatEditReport, isPipelineWorkDir } from './edit.js';
 export { findHotspots, formatHotspots, HOTSPOT_KINDS } from './hotspots.js';
 export { renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles, svgToPng, findHeadlessBrowser } from './preview.js';
+export { checkRoutePlan, verifyChainTopology, evaluatePlanCompliance, formatPlanCheck, formatPlanCompliance, parseRegionList, clipSegmentOutsideRect } from './plan.js';
+export { stitchGroundVias } from './stitch.js';
+export { eliminateVias } from './via-elim.js';

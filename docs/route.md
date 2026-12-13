@@ -5,50 +5,66 @@
 - 流水线第 7 步：L1 保留板模板 `routes.json` 中显式声明的少量人工走线（如有，当前模板为 0 条）并由它生成其余块间网络；L2 由它布全部块间网络；L3 先保留模型在 `routes.json` 里写的走线，再由它补齐其余网络（[pipeline.md](pipeline.md) 第 2.1 节）；
 - 单独运行：给任意 design.json 布线，用于基准测试和调试，输出新文件，不修改输入。
 
-代码在 `src/route/`：`grid.js` 栅格，`space.js` 障碍和端点，`astar.js` 寻路，`post.js` 后处理，`optimize.js` 布完再优化，`explain.js` 代价解释与草图对比，`fanout.js` GND 扇出，
-`router.js` 总流程和复核，`diagnose.js` 失败诊断，`report.js` 文字输出，`params.js` 参数。基准见 [route-bench.md](route-bench.md)。
+代码在 `src/route/`：`grid.js` 栅格，`space.js` 障碍/端点/规划掩码，`astar.js` 寻路（含 PathFinder 拥挤代价），`plan.js` 布线规划（`route-plan.json` 校验、编译与链拓扑检查），`post.js` 后处理，`optimize.js` 布完再优化，`via-elim.js` 消除过孔，`stitch.js` 见缝补地过孔，`explain.js` 代价解释与草图对比，`fanout.js` GND 扇出，`hotspots.js` 最差位置分析，`preview.js` 预览图与规划叠层，`router.js` 总流程（PathFinder 协商、局部重布、兜底拆线重布与复核），`diagnose.js` 失败诊断，`report.js` 文字输出，`params.js` 参数。规划接口见 [route-plan.md](route-plan.md)，基准见 [route-bench.md](route-bench.md)。
 
 ## 1. 命令
 
 ```bash
 node bin/wish.js route --design <design.json> --geometry <geometry.json> [--out <routed.json>]
+    [--plan <route-plan.json>] [--only <网络列表|区域>]
     [--strip-tracks] [--nets VBAT,VSYS] [--grid 5] [--max-ripup 20] [--report <report.json>] [--json] [--no-fanout] [--no-stitch]
-    [--explain <网络名>] [--sketch "x1,y1;x2,y2;..."]
+    [--release <网络列表|all>] [--preview <目录>] [--explain <网络名>] [--sketch "x1,y1;x2,y2;..."]
+
+node bin/wish.js route plan-check --design <design.json> --geometry <geometry.json> --plan <route-plan.json> [--json]
+node bin/wish.js route preview    --design <design.json> --geometry <geometry.json> [--plan <route-plan.json>] --out <preview.svg>
 ```
 
 | 选项 | 作用 |
 |---|---|
 | `--out` | 布好的 design.json。不给就只报告。不能和输入文件相同 |
-| `--strip-tracks` | 先删掉全部走线和过孔，只保留器件位置，从头布（基准 B3 用）。完全落在同网络焊盘里的过孔（导热过孔）保留：它属于封装和散热设计，不算走线 |
-| `--nets A,B` | 只布这些网络。默认：所有还没连通、至少有两个焊盘的网络；地网络不走线（靠铺铜，只打扇出过孔） |
+| `--plan <file>` | 读取意图级布线规划 `route-plan.json`（层分工、走廊、经过点、焊盘连接顺序 `chains`、避让区、锁定，详见 [route-plan.md](route-plan.md)）；先校验格式与引用，有输入错误返回退出码 2 |
+| `--only <目标>` | 局部重布：接受逗号分隔的网络名（如 `3V3,VIN`）或区域（如 `@C3:F4`、`edge:top/150`、`200,100,800,400`），只重布目标网络并在冲突时自动挤动挡路工具网，其余网络与锁定/手画走线逐字节不动 |
+| `--strip-tracks` | 先删掉全部走线和过孔，只保留器件位置，从头布（基准 B3 用）。完全落在同网络焊盘里的过孔（导热过孔）以及 `route-plan.json` 里 `locks` 锁定的网络走线与过孔保留 |
+| `--nets A,B` | 只布这些网络。默认：所有还没连通、至少有两个焊盘的网络；地网络不走线（靠铺铜，只打扇出和缝合过孔） |
 | `--grid` | 网格，mil，默认 5 |
-| `--max-ripup` | 拆线重布最多几轮，默认 20 |
+| `--max-ripup` | 协商未收敛时退回顺序拆线重布的轮数上限，默认 20 |
 | `--no-fanout` | 不打 GND 扇出过孔 |
 | `--no-stitch` | 不补 GND 缝合过孔。默认：design.json 声明了地铺铜（`meta.layout.pours`）时，布线和扇出之后补（与流水线一致）；没声明就不补，报告里写明 |
-| `--report` | 完整报告（JSON）：耗时、每个网络的结果、拆线重布与优化轮记录、绕远、收窄、复核、失败诊断 |
+| `--release` | 仅限命令行显式放开手画走线（`model`/`author`）；规划文件内禁止写 `release`/`unlock` |
+| `--preview <目录>` | 同时导出带编号网格、规划叠层、最差位置编号与图例的预览 SVG/PNG |
+| `--report` | 完整报告（JSON）：耗时、按网络汇总、协商收敛轮次、规划达成情况、消除过孔、局部重布、补地过孔按用途分类、优化轮、绕远、收窄、复核、失败诊断 |
 | `--json` | 把报告打印到标准输出 |
 | `--explain <网络>` | 打印指定网络最终路线的逐段长度/层/过孔、各项规则罚分明细与总代价 |
 | `--sketch "x1,y1;..."` | 配合 `--explain` 使用：按给定拐点（单位 mil，可选 `@1`/`@2` 指定层）经局部走廊 A* 生成草图路线，检查真实几何合法性并与实际路线并排对比代价 |
 
-退出码：0 全部布通；1 有网络布不通（同时输出失败报告）；2 输入错误（缺参数、文件读不到、`--out` 与输入相同、不是两层板等）。
+子命令 `wish route plan-check` 只检查 `route-plan.json` 的格式、引用与物理冲突，不运行布线（退出码：0 通过，1 存在错误或冲突，2 命令行输入错误）。
+
+退出码（`wish route`）：0 全部布通；1 有网络布不通（同时输出失败报告）；2 输入错误（缺参数、文件读不到、`--out` 与输入相同、不是两层板、规划文件格式/引用错误等）。
 
 design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时，用它的块外框计算“穿过别的块”的代价，失败报告里的“移动”选项也按实例给。
 
 ## 2. 总流程
 
-1. **找岛**：同网络、铜相接触的焊盘、走线、过孔连成一个岛（过孔和通孔焊盘连通两层）。只连还没连通的部分；已有的走线（模型写的、块模板里的）是固定障碍，不拆。
-2. **定顺序**：电源网络（含 `powers`、`meta.layout.powerPaths` 以及 `nets`/`netClasses` 中声明了大于默认线宽的电源类网络，按线宽从大到小）→ `sensitiveNets`（WL-SIG-001）→ 其余网络（按端点外接框半周长从短到长）；同类按网络名。确定、可复现。
-3. **逐个网络布线**：从已连好的整棵树出发，A* 连到最近的一个岛，直到只剩一个岛。终点**优先选焊盘**（焊盘向内缩进半个线宽的区域均可落点，偏差在范围内直接直线进焊盘；实在受限时退回 0.5 mil 内缘兜底），落在走线中段（形成 T 形接头）加罚 `cost.tee`（信号网）/ `cost.teePower`（电源网）。
-4. **拆线重布**（布不通时，见第 3.3 节）。
-5. **布完再优化（优化轮）**：全部网络布通之后、打 GND 扇出和缝合过孔之前，按“过孔数从多到少 → 绕路比从大到小 → 网络名”逐网尝试多种拓扑（多起点贪心 + 曼哈顿 MST 逐边布线 + 串珠拓扑），对仍有换层过孔的网络尝试底层跳线投影耦合让路，只在整板总代价严格下降时采纳，最多 `maxOptRounds`（默认 3）轮，无改进即停（第 3.8 节）。
-6. **后处理**：每次连接（含优化轮）均经过合并共线点、拉直（不拉出超过 `diagMax` 的长斜线）、去掉多余过孔、正交化（把超过 `diagMax` 的斜线换成横平竖直为主的形状，第 3.4 节）、**少弯拉直**（连续 2～6 段换成弯更少的合法形状、展开局部锯齿，WL-RTE-016 / E12）、进小焊盘时收窄。
-7. **GND 扇出过孔与 T 形接头泪滴声明**：信号线和电源线都布完、优化并复核通过以后才打 GND 扇出过孔（第 3.5 节），并检查剩余无法避免的走线中段 T 形接头，将位置、网络、层、主干/支线线宽写入 `meta.layout.teardrops`（泪滴由第 8 步 build 在客户端画出：客户端没有泪滴 API，用同网络的小块铜皮代替，见 [client.md](client.md) 第 6 节；格式见 `schemas/teardrops.schema.json` 与 WL-RTE-017 / E13）。
-   **清理死头**（WL-RTE-018）：流水线第 7 步、B1/B2 基准和 L1 模板在 `wish route` 之后的整板展开里统一调用 `trimDeadEnds`（`src/route/trim.js`，`expand` 的 `trim` 选项）：块模板固定走线（`pcb.tracks` 里排在 `routes.json` 走线之前的那部分）如果有一端悬空（不在同网络焊盘、过孔内，也不在同层同网络另一条走线上），就剪回到最近的、仍连着同网络铜的点；整条悬空、或剩下的一小段整个落在同一个焊盘/过孔里，则整条删除；剪掉后又露出新死头的，再清一轮（最多 6 轮）。每个网络清理前后连通分量数不能增加，否则这一处撤销。`block.json` 不改。T 形接头在清理后重新数一遍，`meta.layout.teardrops` 只保留清理后仍然存在的接头的声明（块模板自己的声明不动）。
-   单独运行、声明了地铺铜时，接着补 **GND 缝合过孔**（与流水线第 7 步是同一个函数 `stitchVias`），补完跑一遍 drc-lite，出错的缝合过孔去掉；`--no-stitch` 关掉。
-8. **复核**：每段工具走线、每个工具过孔按真实几何检查；再跑 drc-lite 和连通性。不通过的网络整网退回，按布不通处理，**不输出违规走线**（第 3.6 节）。
-9. **失败诊断**：每个布不通的网络写明卡在哪里，给出 2～4 个可以照做的修改（第 5 节）。
+1. **找岛与来源识别**：同网络、铜相接触的焊盘、走线、过孔连成一个岛（过孔和通孔焊盘连通两层）。按 `meta.wishboard.routing.provenance` 区分 `tool`（工具走线）与 `model`/`author`（手画走线）；只连还没连通的部分，手画走线与 `locks` 锁定网络作为固定障碍逐字节不动。
+2. **加载与编译规划**（有 `--plan` 时）：编译 `layers`、`nets`、`chains`、`avoid`、`locks`（不给规划时，默认层配置为顶层 `signal / any`、底层 `gnd-priority` 且优先走向沿板长轴 `W >= H ? 'h' : 'v'`）。
+3. **定顺序**：`plan` 中带 `order` 的网络按数值升序优先；其次电源网络（含 `powers`、`meta.layout.powerPaths` 与宽线电源网，按线宽从大到小）→ `sensitiveNets`（WL-SIG-001）→ 其余网络（按端点外接框半周长从短到长）；同类按网络名。确定、可复现。
+4. **协商式全局布线（PathFinder，第 3.3 节）**：
+   - 第 1 轮在无当前拥挤惩罚下让每个网络各自找理想路线，**允许不同网络的工具铜暂时共享格子**（绝不穿过固定障碍、安全禁布区与硬避让区）；
+   - 从第 2 轮起统计每格的共享占有数，逐轮提高当前拥挤因子 `p_fac` 与历史拥挤代价 `h(c)`，仅重布涉及冲突的网络，直到 0 冲突收敛（最多 `maxNegotiate = 20` 轮）；
+   - 带 `chains` 的网络按指定焊盘顺序逐段直连并做防旁路保护；带 `waypoints` 的网络依次吸附到合法格点经过；
+   - 若到达轮数上限仍有少数网格冲突，或设为 `maxNegotiate = 0`，自动保留无冲突网络并把剩余冲突网络退回**顺序事务式拆线重布**（最多 `maxRipup = 20` 轮）兜底；
+   - 局部重布（`--only`）在同一套协商机制下只把目标网络与发生冲突的相邻工具网纳入重布集合（第 3.10 节）。
+5. **布完再优化（优化轮，第 3.8 节）**：全部网络布通之后、打 GND 扇出和缝合过孔之前，按“过孔数从多到少 → 绕路比从大到小 → 网络名”逐网尝试多拓扑重试与耦合让路，只在整板总代价严格下降（且不破坏 `chains` 拓扑）时采纳，最多 `maxOptRounds`（默认 3）轮。
+6. **布完后消除过孔（第 3.9 节）**：在优化轮之后，以短跳线为最先目标，逐一尝试将换层过孔改回单层走通；**双 `compare` 门控**——与上一步比必须“更好”、与消除前基线比不能“更差”，且保持 `chains` 拓扑成立、DRC 0 才采纳，被拒候选记录键值不再反复试，最多 `maxViaElimPasses`（默认 3）轮。
+7. **后处理（第 3.4 节）**：每次连接（含协商、优化轮、消孔）均经过合并共线点、拉直（不拉出超过 `diagMax` 的长斜线、不跨链内其他焊盘形成旁路）、去掉多余过孔、正交化（WL-RTE-014）、少弯拉直（WL-RTE-016）和进小焊盘收窄。
+8. **GND 扇出、泪滴声明、清死头与见缝补地过孔**：
+   - 打 GND 扇出过孔（WL-RTE-007，第 3.5 节），并检查剩余无法避免的走线中段 T 形接头写入 `meta.layout.teardrops`（WL-RTE-017）；
+   - 流水线第 7 步与基准统一调用 `trimDeadEnds` 清理功能块模板悬空引线（WL-RTE-018）；
+   - 声明了地铺铜（`meta.layout.pours`）且未设 `--no-stitch` 时，调用**见缝补地过孔**（`stitchGroundVias` / `stitchVias`，第 3.5 节）：按真实几何 DRC 检查见缝落孔，优先接活孤立死铜、环绕晶振包地（WL-SIG-002）、靠近信号换层过孔补回流孔、靠近贴片地焊盘补孔、最后网格补齐，按用途分类并记录仍被挡住的缺口。
+9. **输出前复核与规划履约检查**：每段工具走线、每个工具过孔按真实几何检查，再跑 drc-lite 和连通性（第 3.6 节）；核对每条 `route-plan.json` 规则（含 `chains` 拓扑校验）是否做到，未做到的逐条记入 `report.plan.unmet`。
+10. **失败诊断**：每个布不通的网络写明卡在哪里，给出 2～4 个可以照做的修改（第 5 节）。
 
-流水线里，第 7 步拿到结果后再补 GND 缝合过孔（存在待布线块间网络时，L1/L2/L3 的缝合过孔均在布线之后补，免得先占掉块间通道）。
+流水线里，第 7 步在工作目录存在 `route-plan.json` 时自动校验并启用规划；拿到结果后再清理死头与补 GND 缝合过孔（存在待布线块间网络时，L1/L2/L3 的缝合过孔均在布线之后补，免得先占掉块间通道）。
 
 ## 3. 算法
 
@@ -68,33 +84,51 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 
 ### 3.2 寻路：A*
 
-- 状态 =（层，格子，进入这一格时的方向）。8 个方向，斜走一格按 √2 × `cost.diagonal`（默认 1.35）计。
+- 状态 =（层，格子，进入这一格时的方向）。8 个方向，斜走一格按 √2 × `cost.diagonal`（默认 1.4）计（满足 √2 × 1.40 ≈ 1.98 < 2，保持八方向最短路性质，同时在协商轮进一步抑制无谓斜线）。
   斜走加价是为了在寻路阶段就偏向横平竖直，再由后处理正交化把所有超过 `diagMax` 的长斜段换成“横平竖直 + 短倒角”（第 3.4 节）。
-  实测过把“当前连续斜走步数”放进 A* 状态并在超过 `diagMax` 后大幅加价（任务 03d 第 3.2 节），结果在 B3 上会沿走廊一侧挤占 Q1 引脚空间导致 WL-MECH-004 退化、在 `cost.diagonal < √2` 时产生“49.5 mil 斜线 + 10 mil 短直段”的锯齿且状态展开数近翻倍；单独靠后处理正交化 + `cost.diagonal = 1.35` 在 B1～B3 上都是 0 例外、lint 更好、也更快（[route-bench.md](route-bench.md) 第 4 节）。
+  实测过把“当前连续斜走步数”放进 A* 状态并在超过 `diagMax` 后大幅加价（任务 03d 第 3.2 节），结果在 B3 上会沿走廊一侧挤占 Q1 引脚空间导致 WL-MECH-004 退化、在 `cost.diagonal < √2` 时产生“49.5 mil 斜线 + 10 mil 短直段”的锯齿且状态展开数近翻倍；单独靠后处理正交化 + `cost.diagonal = 1.4` 在 B1～B3 上都是 0 例外、lint 更好、也更快（[route-bench.md](route-bench.md) 第 4 节）。
 - **一步最多转 45°**：从方向 d 只能走 d−1、d、d+1，所以路径天然是 45° 倒角，不会出现 90° 直角（WL-RTE-010）。
-- **换层**就是在同一格打过孔，代价高（`cost.via`，持续电流 ≥ 500 mA 的网络用 `cost.viaHighCurrent`；连接器本体下方打孔另加重罚 `50 × cost.connectorBody`，避免在本体内产生非引出段触发 WL-MECH-004）；落到另一层后方向重新任选。
+- **换层与地平面保护代价**：在同一格打过孔换层，按次计 `cost.via`（默认 350；持续电流 ≥ 500 mA 的网络用 `cost.viaHighCurrent` 默认 1400；连接器本体下方打孔另加重罚 `50 × cost.connectorBody`）。
+  - **进地平面优先层的一次性入口代价（`cost.gndLayerEntry`，默认 600）**：当某层声明为 `gnd-priority`（默认底层为 `gnd-priority`、优先走向沿板长轴）且网络从另一层换入该层时，额外按次加罚 `cost.gndLayerEntry`，而**不再按底层每 mil 长度加罚**（`cost.bottom = 0`）。结果是：短跳线为了绕几步障碍打一对孔的成本高达 `2×350 + 600 = 1300` mil 折合长度，自然被抑制；而确实需要跨半块板的长干线一旦进底层，走 500 mil 与走 50 mil 不再被按长度惩罚，减少来回穿孔把底层地铜切碎。
+  - **层优先走向（`cost.wrongDir`，默认 1.5）**：底层默认沿板长轴（`W >= H ? 'h' : 'v'`），逆向走线每 mil 加罚 `cost.wrongDir`，让底层少量走线彼此平行、不纵横交叉围出死铜。
+  - **局部过孔密度罚分（`cost.viaDensity`，默认 120）**：半径 `viaDensityRadius`（100 mil）内已有其他网络过孔时，新打过孔按局部密度追加罚分，避免过孔扎堆把两层铺铜打穿。
+  - **贴线代价（未采用）**：曾实测紧挨同层已有非地走线给空旷地带加价，在 B2 上全部正值档位都会拉低顶层地平面最大占比（95.8% → 93.7%，`compare` 退化），在密板上非单调且存在地平面塌陷风险，按“试过有用才保留”原则已移除（A/B 数字见 [route-bench.md](route-bench.md) 第 12 节）。
 - **多起点、多终点（焊盘内缩 + 优先焊盘到焊盘）**：起点是整棵已连好的树（焊盘、过孔、走线开放端头及走线中段），终点是其余所有岛；先到哪个岛就连哪个。
   - **进焊盘不对准中心**：焊盘范围向内缩进半个线宽（`w/2`）后的区域内的全部格点均可作为终点，仅加极小中心偏置（0.01/mil），偏差在该范围内直接直线进焊盘、不再拐小台阶；仅在 0.5 mil 内缘的格点保留作紧密封装兜底（加边缘偏置 40，宽裕焊盘不会挂到焊盘角上，而紧密焊盘内缩无格点时自动零偏置兜底）。
   - **优先连到焊盘、少用 T 形接头**：焊盘、过孔和走线开放端头（如功能块端口锚点）不加 T 罚分；落在走线中段或已有拐点处（形成 T 形接头）加罚 `cost.tee`（信号网默认 120）或 `cost.teePower`（电源网默认 80），引导多端网络从焊盘直接连到焊盘（E13 / WL-RTE-017）。
   - 落在比线窄的同网络焊盘里的点（收窄段在焊盘里的那一头、焊盘里的导热过孔）不作全宽端点：从这里以全宽出线会触发 WL-RTE-009，窄焊盘只能经收窄引出段进出（第 3.4 节）。
-- **启发函数**：到最近目标岛外接框的八方向距离（octile），斜走一格按 min(√2 × `cost.diagonal`, 2) 计。所有代价系数 ≥ 1，所以可采纳；排序键 = g + h × 1.000001，同分时偏向离目标近的。
-- 每一步的代价 = 长度 × (1 + 规则罚分)，规则罚分见第 4 节：底层（WL-RTE-005）、贴板边和平行板边（WL-RTE-003）、
-  连接器固定脚附近和本体下方（WL-MECH-004）、穿过别的功能块、敏感网络（罚分除以权重，相当于长度权重更高）、每转 45° 一点罚分。
-  **这些都是加罚，不是禁止**；禁止只有间距、板边、禁布区。
-- 三种模式：`strict`（只走能走的格子）；`soft`（还允许穿过别的网络的工具走线，每格加 `cost.softCross`，拆线重布用）；
-  `diag`（还允许穿过固定的铜，每格加 `cost.diagCross`，板边和禁布区仍然不能穿，失败诊断用）。
-- 一次搜索最多展开 `maxExpansions` 个状态，超过记为“搜索超过上限”。
+- **启发函数**：到最近目标岛外接框的八方向距离（octile），斜走一格按 min(√2 × `cost.diagonal`, 2) 计。所有代价系数 ≥ 1，所以严格搜索下可采纳；协商第 2 轮起引入经典加权启发系数 `negHWeight = 1.4` 加速收敛，收敛后由优化轮与后处理精细化。排序键 = g + h × weight × 1.000001，同分时偏向离目标近的。
+- 每一步的代价 = 长度 × (1 + 规则罚分)，规则罚分见第 4 节：规划软层偏好（`wrongLayer`）、逆向走向（`wrongDir`）、离开走廊（`corridorOut`）、进入软避让区（`avoidSoft`）、单段超 `maxRunMil`（`maxRunOver`）、贴板边和平行板边（WL-RTE-003）、连接器固定脚附近和本体下方（WL-MECH-004）、穿过别的功能块、敏感网络（罚分除以权重）、每转 45° 一点罚分。
+  **这些都是加罚，不是禁止**；禁止只有间距、板边、禁布区、晶振/非屏蔽电感禁区、规划 `strict` 禁层与 `avoid hard`。
+- 四种模式：`strict`（只走无冲突格子）；`negotiate`（PathFinder 协商模式：允许与其他工具网共享格子，按拥挤代价 `(1 + p_fac × occ) × (1 + h(c))` 计价，绝不穿过固定障碍与安全禁区）；`soft`（顺序拆线重布用，每穿一格工具走线加 `cost.softCross`）；`diag`（失败诊断用，每穿一格固定铜加 `cost.diagCross`，板边和禁布区仍然不能穿）。
+- 一次搜索最多展开 `maxExpansions` 个状态（协商第 2 轮起单网展开上限 `negLimit = 1 000 000`），超过记为“搜索超过上限”。
 
-### 3.3 拆线重布
+### 3.3 协商式布线（PathFinder）与兜底拆线重布
 
-某个网络按 `strict` 布不通时：
+默认启用基于 **PathFinder**（McMurchie & Ebeling, 1995，第 9 节）的协商式全局布线，从根源消除“先布的线乱占地盘、后布的线被迫满板打过孔”的顺序依赖：
 
-1. 用 `soft` 再搜一次，路径压到的工具走线属于哪些网络，就是挡路的网络；
-2. 拆掉它们的工具走线，先布这个网络，再按原顺序重布被拆的网络；若某个被拆网络重布时又被其他已布网络挡住，避开本轮已先布好的网络再做一次软搜索找出外层挡路网络，一并拆掉并把受阻网络排到其挡路网络之前重试（最多扩 2 层，受 `reverted` 签名集合保护不兜圈）；
-3. 其中任何一个布不通，**整体撤销**，恢复拆之前的状态，并记下这次的组合（同样的拆法不再试第二次）。所以拆线重布只会让结果变好，不会越拆越差；
-4. 最多 `maxRipup` 轮（默认 20）。第一遍布完以后，再给失败的网络重试一遍（后面的网络拆线重布以后，通道可能已经让出来）。
+1. **第 1 轮（无拥挤惩罚）**：按排序让所有待布网络在 `negotiate` 模式下各自找最自然路径，允许不同网络的工具铜暂时共享格点，但不允许穿过固定铜、板边、安全禁布区（含晶振/电感禁区）或规划硬避让区；
+2. **第 2～`maxNegotiate` 轮（拥挤协商）**：
+   - 检查所有活跃网络的实际几何/格点冲突（`findNegotiationConflicts`）；若冲突网数为 0，立即收敛结束；
+   - 逐轮递增当前拥挤因子 `p_fac`（第 2 轮初值 `presentInit = 1.0`，每轮乘 `presentGrowth = 1.6`，上限 `presentMax = 6.0`），并对本轮冲突区格子累加历史代价 `h(c) = min(historyMax, h(c) + historyInc)`；
+   - 按“低优先级 / 无显式 `order` 先让路 → 冲突数降序（横穿多根信号的干扰源先让位）→ 线宽升序 → 网络名”排序，**只重布本轮仍然冲突的网络**，把共享过载格子的代价 `(1 + p_fac × occ) × (1 + h(c))` 纳入 A* 寻路，直到双方自动协商出互不干扰且总过孔更少的路径；
+   - 协商轮内仅做轻量拉直，收敛后再对全部无冲突网络统一执行完整后处理（正交化、少弯拉直）并做真实几何与 `chains` 拓扑校验；
+3. **停滞检测与顺序拆线重布兜底**：
+   - 当 `p_fac` 触顶且连续 3 轮冲突网数未下降（或到达 `maxNegotiate = 20` 轮上限仍未清零）时，保留已经无冲突的网络，把剩余少数冲突或失败网络卸下，交由**事务式顺序拆线重布**（最多 `maxRipup = 20` 轮）收尾：
+     - `soft` 搜索找出挡路的工具走线 → 拆掉挡路网络 → 先布受阻网络再按原顺序重布被拆网络（最多向外扩 2 层）→ 任一布不通则**整体撤销**并记住组合不重复试；
+   - 手画走线（`model`/`author`）、块模板走线与规划 `locks` 网络在协商和拆线重布中一律不拆。
+   - 设 `maxNegotiate = 0` 可直接关闭协商退回纯顺序拆线重布（供单元测试和 A/B 对照使用）。
 
-模型写的走线和块模板里的走线不拆。每轮记录在报告的 `ripups` 里：哪个网络、拆了谁、成没成、没成的原因。
+报告的 `negotiate` 字段记录每轮冲突网数（`conflictsByRound`）、总轮数、是否收敛、历史代价峰值以及退回兜底的网络清单。
+
+### 3.3b 规划约束与连接顺序（`route-plan.json`、`plan.js`）
+
+启用 `--plan` 时（规则语法见 [route-plan.md](route-plan.md)）：
+
+- **软约束进代价**：`nets[].layer`（非 `strict`）走异层加 `wrongLayer`；`layers[].direction` 逆向走线加 `wrongDir`；`layers[].maxRunMil` 超限段加 `maxRunOver`；`corridor` 走廊外加 `corridorOut`；`avoid`（`soft`）区内加 `avoidSoft`；`maxVias` 超出上限后的换层过孔追加 `maxViasOver`；
+- **硬约束进掩码**：`nets[].layer`（`strict: true`）限定允许层集；`avoid`（`hard`）写入走线与过孔禁入掩码并在 `Space.check` 中按真实几何复核；`locks` 锁定网络归入固定铜集合逐字节保护；
+- **经过点（`waypoints`）**：按顺序把每个粗略点吸附到最近的合法格点，A* 分段串接经过；无法吸附或未经过时记录在 `report.plan.unmet`；
+- **连接顺序（`chains`）**：对链 `pads[0] → pads[1] → … → pads[k]` 逐段连线（可单独覆写每段的层、`strict`、更宽线宽、通道与经过点），寻路与拉直/少弯后处理均通过 `avoidTrack` 避开链内非本段目标焊盘及已布前置段，防止跨焊盘形成旁路；布完、优化轮及消除过孔后统一用 `verifyChainTopology` 验证（拿掉任意中间焊盘后前后两头必须断开）。`strict: false` 且链布不通时退回自由连接并在报告里列为未做到；`strict: true` 时保留不布并记为未布通。
 
 ### 3.4 后处理
 
@@ -115,14 +149,22 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
   长度不超过 `neckLength`（50 mil）和焊盘长边；收窄段单独成一条走线，按真实几何复核。焊盘周围太挤、全宽出不来时也可以用收窄段（加 `cost.neck` 罚分）。
   收窄的位置记在 `meta.wishboard.routing.necks`（WL-RTE-002 允许这样做，WL-RTE-009 要求进焊盘的线不宽于焊盘）。
 
-### 3.5 GND 扇出过孔（WL-RTE-007）
+### 3.5 GND 扇出过孔（WL-RTE-007）与见缝补地过孔（`stitch.js`）
 
-信号线和电源线布完、复核通过以后才打，免得过孔占掉通道：
+信号线和电源线布完、优化并消孔通过以后才打地过孔，免得过孔占掉通道：
 
-- 每个贴片 GND 焊盘，100 mil 内要有 GND 过孔或接地通孔焊盘，并且要有“自己的”过孔；同一器件上相邻、同层直连的 GND 焊盘算一组，可以共用。
-  分组和二分匹配直接复用 lint WL-RTE-007 的实现，所以判定和 lint 完全一致；
-- 缺过孔的组：在焊盘 100 mil 内由近到远找合法的过孔位置（两层间距、不压焊盘、离同网络焊盘边缘 ≥ 6 mil、不在禁布区），用一小段走线连到焊盘；
-- 打不下的写进报告 `fanout.failed`。
+1. **GND 扇出过孔（`fanout.js`，WL-RTE-007）**：
+   - 每个贴片 GND 焊盘，100 mil 内要有 GND 过孔或接地通孔焊盘，并且要有“自己的”过孔；同一器件上相邻、同层直连的 GND 焊盘算一组，可以共用。分组和二分匹配直接复用 lint WL-RTE-007 的实现，判定与 lint 完全一致；
+   - 缺过孔的组：在焊盘 100 mil 内由近到远找合法的过孔位置（两层间距、不压焊盘、离同网络焊盘边缘 ≥ 6 mil、不在禁布区），用一小段走线连到焊盘；打不下的写进报告 `fanout.failed`。
+2. **见缝补地过孔（`stitch.js` / `stitchVias`）**：
+   - 旧版缝合只查 200 × 200 mil 整块空白格，密板上几乎补不进孔；新版改为**真实几何见缝找空位**——凡两层铜间距满足 `pcb.rules.clearance`、不压焊盘、离同网络焊盘边缘 ≥ `sameNetViaToPad`、离板边 ≥ `edgeClearance`、不在禁布区与晶振/非屏蔽电感下方异网禁区、且两层均能接入 GND 铺铜的合法空隙均可落孔（与现有 GND 过孔保持合理最小间距，不堆叠），每颗候选均以 drc-lite 几何复核并保证幂等（二次调用补 0 个）。
+   - 按工程价值分 5 级优先顺序补打并按用途分类记入报告 `stitch.byPurpose`：
+     1. **`dead_copper`（死铜/孤岛接地）**：用连通分量扫描两层地平面网格，对每个无接地焊盘/过孔的死铜岛，在其内部寻找能连通对层主地平面的合法空位打孔接活；仍被走线/禁布完全占住而打不进孔的死铜岛逐块列出坐标、面积与阻挡原因（`stitch.deadCopper.ungroundable`）；
+     2. **`crystal_guard`（晶振外围包地，WL-SIG-002）**：沿晶振本体禁区外缘按均匀间隔环绕补打 GND 过孔，达到 WL-SIG-002 要求数量（默认 ≥ 10）；某处被禁布区或走线挡住而打不下时记为缺口并说明被什么挡住（`stitch.crystalGuard.gaps`）；
+     3. **`return_via`（信号换层回流孔）**：在非地信号换层过孔周围优先补打就近 GND 回流过孔，缩短两层回流路径；
+     4. **`gnd_pad`（贴片地焊盘就近补孔）**：对周围已有扇出但仍缺少多点低阻接地的地焊盘周边空隙补孔；
+     5. **`grid_fill`（空旷区均匀补齐）**：覆盖其余 200 mil 空白格（WL-RTE-012）并按网格间距把大块空旷地铜缝合均匀。
+   - 单独运行时若 `design.json` 声明了地铺铜（`meta.layout.pours`）默认启用（`--no-stitch` 关闭）；流水线第 7 步在整板展开与清理死头之后统一调用同一函数。
 
 ### 3.6 输出前复核
 
@@ -151,23 +193,49 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 4. **严格改进才采纳**：单网重试与耦合让路均只在**整板总代价严格下降**时才替换，否则原样恢复；
 5. **终止条件**：最多循环 `maxOptRounds`（默认 3）轮，某一轮没有任何改进立即停止；若某网络自上次尝试以来整板未发生任何变动，直接跳过以加速。每轮改进记录（网络、拓扑、代价前后变化、过孔数变化）写入 `reports/route.json` 的 `optimization` 字段。
 
-### 3.9 路线解释与草图对比（`--explain` / `--sketch`，`explain.js`）
+### 3.9 布完后消除过孔（`via-elim.js`）
+
+在优化轮之后、打 GND 扇出和缝合过孔之前运行（最多 `maxViaElimPasses = 3` 轮）：
+
+1. **短跳线优先**：先从当前指标中提取所有短跳线（`shortJumpers.list`，按长度升序），先试仅拆该短跳线两孔及跳线段在原主层单层直连，再试整网单层重布；之后按过孔数从少到多扫描其余有非地过孔的网络（锁定网络不碰）；
+2. **双 `compare` 门控与拓扑校验**：每次单层重布后先查真实几何复核、DRC 0、整网连通以及 `chains` 拓扑（`verifyChainTopology`）；再调用 `compareRouting` 做**双重比较**：
+   - 与“消除前的上一步”相比必须判定为**“更好”（`better`）**；
+   - 与“进入消除过孔前的初始基线”相比**不能为“更差”（`!worse`）**，防止多步累加把地平面慢慢切坏；
+   若消孔导致顶层地平面碎裂或总绕行显著恶化，门控自动拒绝并原样保留原过孔；
+3. **去重不反复试**：被拒绝的尝试按候选键记入 `rejectedKeys`，后续轮次不重复尝试同一处。消除结果记入报告 `viaElimination`。
+
+### 3.10 局部重布与局部推挤（`--only`）
+
+修改了某条规划或只想调整局部走线时，传入 `--only <网络列表|区域>`（例如 `--only 3V3` 或 `--only @C3:F4`）：
+
+1. **确定目标集合**：网络模式直接取指定网络；区域模式找出走线或过孔经过该区域的全部非地、非锁定工具网络；
+2. **多目标直接协商，单目标快速通道**：目标网络不止一个时直接一起进入 PathFinder 协商（不再逐根按顺序布，避免先布逼远后布）；单网络时先在 `strict` 模式下试布，受阻或未满足规划再拉入挡路冻结网协商；
+3. **前后 `compare` 与二次扩网协商**：第一版布完并做局部优化与消孔后，与重布前执行 `compareRouting`；若结论为“更差”，先收紧启发重跑协商，仍“更差”时用 `soft` 探测挡路的非锁定工具网络一起拉入局部协商再试一版，在两版中取较好的一版；其余未涉冲突的网络、锁定网络与手画走线保持**逐字节不动**；
+4. **报告输出**：在 `report.localReroute` 中列出模式、目标网络、`pushedNets`（实际被挤动的网络）以及局部重布前后的 `compare` 结论；若最终结论仍为“更差”，文字报告第一行直接写明“比重布前更差”并列出退化项。
+
+### 3.11 路线解释与草图对比（`--explain` / `--sketch`，`explain.js`）
 
 - **`--explain <网络>`**：使用与 A* 搜索及优化轮完全一致的规则罚分口径（`cellPenalties`、`viaBodyPenalty`），输出该网络最终路线的每段长度、层、方向、各项罚分（底层、板边近边/平行、连接器固定脚/本体/本体打孔、别的块、本块、转角、斜走、收窄）以及总代价；
 - **`--sketch "x1,y1;x2,y2;..."`**：在相邻拐点之间的局部走廊内用同一套 A* 规则生成草图路线（允许局部微调，支持 `@1`/`@2` 指定层），逐段做真实几何合法性检查（间距、板边、禁布区；不合法时标出具体段号和原因），并与实际路线（多端网络自动提取起止点对应的最短子路径）并排对比逐项代价。
 
 ## 4. 参数和默认值
 
-参数在 `src/route/params.js`。代价单位是“折合多少 mil 顶层直线走线”：一格直走的代价 = 格长 ×（1 + 各项罚分）。
+参数在 `src/route/params.js`。代价单位是“折合多少 mil 顶层直线走线”：一格直走的代价 = 格长 ×（1 + 各项罚分）。未提供 `route-plan.json` 时，默认层分工为：**层 1 `signal / any`，层 2 `gnd-priority` 且优先走向沿板长轴（板宽 ≥ 板高为 `"h"`，否则 `"v"`）**。
 
-| 参数 | 默认值 | 含义 |
+| 参数 | 默认值 | 含义与设定依据 |
 |---|---|---|
 | `grid` | 5 | 网格，mil |
-| `maxRipup` | 20 | 拆线重布最多几轮 |
+| `maxNegotiate` | 20 | PathFinder 协商式布线最大轮数（0 = 退回纯顺序拆线重布） |
+| `presentInit` / `presentGrowth` / `presentMax` | 1.0 / 1.6 / 6.0 | 协商拥挤因子 `p_fac` 初值（第 2 轮）、倍率与上限；`(1+6)×(1+6) = 49×` 足以压倒换层代价同时保持高速收敛 |
+| `historyInc` / `historyMax` | 1.0 / 6.0 | 每轮冲突格子累加的历史代价步长与上限 |
+| `negHWeight` / `negLimit` | 1.4 / 1 000 000 | 协商第 2 轮起的 A* 启发权重与单网展开上限（降低大板受阻网展开量 10～30 倍，收敛后由优化轮与后处理精细化） |
+| `maxRipup` | 20 | 协商未收敛时兜底顺序拆线重布的轮数上限 |
 | `maxOptRounds` | 3 | 布完后的优化轮上限（某一轮无改进立即停止） |
-| `maxExpansions` | 4 000 000 | 一次 A* 最多展开多少个状态 |
+| `maxViaElimPasses` | 3 | 布完后消除过孔的最大轮数（无采纳提前结束） |
+| `maxExpansions` | 4 000 000 | 严格模式与协商第 1 轮一次 A* 最多展开多少个状态 |
 | `via.diameter` / `via.drill` | 24 / 12 | 过孔外径、孔径，mil（与功能块模板一致） |
 | `sameNetViaToPad` | 6 | 过孔边缘到同网络焊盘边缘，mil |
+| `viaDensityRadius` | 100 | 局部过孔密度统计半径，mil |
 | `neckLength` | 50 | 进入小焊盘时允许收窄的最大长度，mil |
 | `fanoutRadius` | 100 | GND 焊盘到扇出过孔的最大距离，mil（WL-RTE-007） |
 | `detourRatio` | 1.3 | 布完后报告“走线长度 / 曼哈顿距离”超过它的连接（WL-RTE-004；只报告，不限制） |
@@ -176,13 +244,21 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 | `connectorZone` | 40 | WL-MECH-004：连接器不接网络的焊盘铜边外多少 mil 内加罚 |
 | `diagMax` | 50 | WL-RTE-014（作者经验 E9）：45° 斜线段长度上限，mil（WishBoard 默认值，待校准；设计声明 `meta.layout.diagMax` 时自动采用） |
 | `rasterSlack` | 0 | **只给测试用**：把障碍的膨胀半径减小多少 mil，用来证明复核有效 |
-| `cost.via` | 300 | 一个过孔（在 150/300/500/800 中由 B1～B3 与 T1 校准选定，避免 WL-RTE-015 短跳线式换层；[route-bench.md](route-bench.md)） |
-| `cost.viaHighCurrent` | 1200 | 持续电流 ≥ 500 mA 的网络的过孔（与 `cost.via` 保持 4× 比例，尽量不换层） |
+| `cost.via` | 350 | 单个换层过孔代价（由 300 提至 350，与 `gndLayerEntry` 配合使一对短跳线成本达 1300 mil，抑制无谓换层且 B1～B3/T1/S1/S2 均无退化） |
+| `cost.viaHighCurrent` | 1400 | 持续电流 ≥ 500 mA 的网络的过孔（与 `cost.via` 保持 4× 比例，尽量不换层） |
+| `cost.gndLayerEntry` | 600 | 进入 `gnd-priority` 层（默认底层）的一次性入口代价（按次不按长：取代旧版 `cost.bottom = 3` 按长度加罚，既防短跳线随意穿层，又让确需借道底层的长干线一次走完、不再反复穿孔碎裂地铜） |
+| `cost.viaDensity` | 120 | 局部 100 mil 半径内已有过孔时的额外加罚，抑制过孔扎堆打碎两层地铜 |
 | `cost.turn` | 20 | 每转 45°（在 5 / 10 / 12 / 15 / 20 / 25 中由 L1/B1～B3/T1 校准选定，抑制无谓小弯与台阶，[route-bench.md](route-bench.md) 第 1.3 节） |
-| `cost.tee` | 120 | 信号网络在走线中段分叉（形成 T 形接头）的一次性加罚（高于电源网，引导优先焊盘到焊盘串珠；同时低于一对换层过孔代价，不会逼出无谓换层） |
+| `cost.tee` | 120 | 信号网络在走线中段分叉（形成 T 形接头）的一次性加罚（引导优先焊盘到焊盘串珠；同时低于一对换层过孔代价） |
 | `cost.teePower` | 80 | 电源网络在走线中段分叉（形成 T 形接头）的一次性加罚（低于信号网，避免电源主干大绕圈；地网络不走线不受影响） |
-| `cost.diagonal` | 1.35 | 斜走的长度按几倍算（八方向距离是 1）：寻路阶段适度偏向横平竖直，配合后处理正交化，由基准 B1～B3 选定（[route-bench.md](route-bench.md) 第 4 节） |
-| `cost.bottom` | 3 | 底层每 mil 加罚（底层走线代价是顶层的 4 倍，WL-RTE-005） |
+| `cost.diagonal` | 1.4 | 斜走长度倍率（由 1.35 调至 1.40：保持 √2 × 1.40 ≈ 1.98 < 2 的八方向最短路性质，避免 1.55 破坏八方向不变量；在 B1～B3/T1/S1/S2 上不退化且略提速，并在协商轮进一步减少无谓斜线） |
+| `cost.bottom` | 0 | 底层每 mil 加罚（由 3 改为 0；底层保护改由 `gndLayerEntry = 600` + 默认 `direction` 长轴走向 `wrongDir = 1.5` 承担，彻底消除“怕底层长而故意打短跳线”的反向激励） |
+| `cost.wrongLayer` | 2.5 | 规划软层偏好（`nets[].layer` 非 `strict`）走另一层时的每 mil 加罚 |
+| `cost.wrongDir` | 1.5 | 层优先走向（`h` / `v`，默认底层沿板长轴）逆向走线的每 mil 加罚 |
+| `cost.corridorOut` | 2.5 | 规划通道（`corridor`）区域外走线的每 mil 加罚（通道内 0，保持启发函数可采纳） |
+| `cost.avoidSoft` | 12 | 规划软避让区（`avoid` `mode: "soft"`）内走线的每 mil 加罚 |
+| `cost.maxRunOver` | 20 | 规划 `layers[].maxRunMil` 单段超限后的每 mil 加罚 |
+| `cost.maxViasOver` | 2500 | 规划 `maxVias` 超出上限后的每个额外换层过孔重罚 |
 | `cost.edgeNear` | 2 | 铜边离板边 < 40 mil（WL-RTE-003） |
 | `cost.edgeParallel` | 4 | 平行于板边、铜边离板边 < 80 mil，再加在 `edgeNear` 之上（WL-RTE-003） |
 | `cost.connectorFix` | 10 | 连接器不接网络的焊盘周围 40 mil（WL-MECH-004，重罚，不是禁止） |
@@ -191,10 +267,10 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 | `cost.ownBlock` | 0.5 | 在本网络所在块的外框里走（让块间走线尽量从锚点出块） |
 | `cost.sensitiveWeight` | 3 | 敏感网络的规则罚分与过孔代价均除以它（WL-SIG-001，防止高阻敏感网因过孔加价绕远超 500 mil） |
 | `cost.neck` | 2 | 收窄段每 mil 加罚 |
-| `cost.softCross` | 400 | 拆线重布的 `soft` 搜索：每穿过一格工具走线 |
+| `cost.softCross` | 400 | 拆线重布与局部重布探测的 `soft` 搜索：每穿过一格工具走线 |
 | `cost.diagCross` | 2000 | 失败诊断的 `diag` 搜索：每穿过一格固定的铜 |
 
-`floorplan.json` 可以用 `routing.layers` 限定网络只走哪几层，例如 `{"routing": {"layers": {"VBUS": [1]}}}`；不写时两层都可以走。
+`floorplan.json` 可以用 `routing.layers` 限定网络只走哪几层，例如 `{"routing": {"layers": {"VBUS": [1]}}}`；不写时两层都可以走。更细粒度的意图规划写在 `route-plan.json`（[route-plan.md](route-plan.md)）。
 
 ## 5. 布不通时的失败报告
 
@@ -255,10 +331,8 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 | `provenance` | 逐条走线与过孔的来源指纹记录（`version: 1`，每条 `{ source: "tool"\|"model"\|"author", fp }`）。重新运行时只替换 `tool`；指纹对不上或旧文件无指纹时按 `author` 保护，不因改一条锁死全部；手动走线（`model`/`author`）仅经 `--release`、`--strip-tracks` 或 `wish route edit` 显式放开 |
 | `trimmed` | 清理死头的记录：每处 `{ net, layer, width, block, pass, end, at, to, removed_mil, whole }`（网络、层、线宽、所属块、第几轮、原端点、剪到哪里、剪掉的长度、是否整条删除）；没有死头时为空数组 |
 
-- **报告**（`--report`、`reports/route.json`）另外有：耗时 `elapsed_ms`、A* 展开的状态数、统计（`stats`，过孔分换层、扇出、缝合三类）、集中式布线质量指标（`metrics`，来自 `src/metrics/routing.js`，含地平面碎裂、短跳线、敏感区异网铜、绕远、弯数、斜线例外等）、最差位置清单（`hotspots`，前 10 处）、放开的手动走线列表（`releasedManual`）、
-  优化轮记录（`optimization`：每轮改进的网络、采用的拓扑、代价前后对比、过孔变化）、绕远（`detours`，比值 > 3 的带 `warn: true`）、斜线正交化例外（`diagExceptions`：通道太窄无法换成横平竖直时保留的原斜线及原因）、缝合过孔（`stitch`：补了几个、复核去掉几个、没补的原因）、
-  复核（检查了几段走线、几个过孔、退回了哪些网络）、drc-lite、连通性、失败诊断（`failures`），以及 `--explain` 输出的代价解释与草图对比（`explain`）。
-- **预览与改线子命令**：`wish route` 支持 `--preview <目录> [--zoom @C3:F4] [--congestion]` 输出带编号网格、最差位置序号、手动/工具线区分的 SVG 与 PNG（本机有 Edge/Chrome 时自动转换）；另提供 `wish route compare`、`wish route hotspots`、`wish route edit`（用法见 [route-edit.md](route-edit.md)）。
+- **报告**（`--report`、`reports/route.json`）另外有：耗时 `elapsed_ms`、A* 展开的状态数、统计（`stats`，过孔分换层、扇出、缝合三类）、**按网络汇总**（`perNet`：状态、顶/底层线长、过孔、绕远比、规划匹配）、**协商式布线收敛记录**（`negotiation`：轮数、每轮冲突网数、是否收敛、退回拆线重布的网络）、**规划履约清单**（`plan`：逐条是否满足、未做到原因）、**消除过孔记录**（`viaElimination`）、**局部重布记录**（`localReroute`：目标网络、被挤动网络、前后 `compare`）、**集中式布线质量指标**（`metrics`，来自 `src/metrics/routing.js`，含地平面碎裂、短跳线、敏感区异网铜、绕远、弯数、斜线例外等）、最差位置清单（`hotspots`，前 10 处）、放开的手动走线列表（`releasedManual`）、优化轮记录（`optimization`）、绕远（`detours`，比值 > 3 的带 `warn: true`）、斜线正交化例外（`diagExceptions`）、缝合过孔（`stitch`：补了几个、按用途分类 `byPurpose`、无法接地死铜岛列表 `deadCopper.ungroundable`、晶振外围缺口列表 `crystalGuard.gaps`）、复核（检查了几段走线、几个过孔、退回了哪些网络）、drc-lite、连通性、失败诊断（`failures`），以及 `--explain` 输出的代价解释与草图对比（`explain`）。
+- **预览与改线子命令**：`wish route` 支持 `--preview <目录> [--zoom @C3:F4] [--congestion]` 及 `wish route preview --plan <plan.json>` 输出带编号网格、规划叠层、最差位置序号、手动/工具线区分的 SVG 与 PNG（本机有 Edge/Chrome 时自动转换）；另提供 `wish route plan-check`、`wish route compare`、`wish route hotspots`、`wish route edit`（改线用法见 [route-edit.md](route-edit.md)，规划用法见 [route-plan.md](route-plan.md)）。
 - **程序接口的三个可选项**（`routeDesign(design, geometry, opts)`；CLI 不暴露，规模压力测试 `tools/bench-scale.js` 在用）：`opts.allowLargeBoard`（取消 100 × 100 mm 的板子上限，默认关）、`opts.onProgress({ pass, net, done, total, ok, ripRounds, expanded })`（每布完一个网络回调一次，不影响结果）；统计里的 `stats.expansion_limit_hits` 是 A* 因超过 `maxExpansions` 放弃的次数。
 
 ### 6.1 人工反馈变成回归测试
@@ -280,7 +354,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 
 ## 7. 不支持的功能和已知限制
 
-- **推挤（push and shove）**：不支持。自动布线阶段已布的工具走线只能整网拆掉重布；需要局部改线时使用 `wish route edit`（[route-edit.md](route-edit.md)），但当前只支持单独的 `design.json`，暂未接入流水线（计划在 04e 接入）；
+- **实时交互式几何推挤（continuous geometric push-and-shove）**：不支持交互拖动时的连续几何滑移；但已支持通过 `wish route --only <网络|区域>` 结合 PathFinder 局部协商完成**局部重布与自动让位推挤**（自动挤动挡路的非锁定工具网、保护其余网络与手画走线不动），以及通过 `wish route edit` 做单段精修（[route-edit.md](route-edit.md)）；
 - **等长、差分对、阻抗控制**：不支持；
 - **四层及以上**：不支持，遇到直接报输入错误（退出码 2）；
 - **绕远不设硬上限**：长度只进代价。绕远比超过 1.3 的连接写进报告，由 lint 的 WL-RTE-004 判定；超过 3 的，在流水线 `check` 输出里
@@ -291,9 +365,8 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
        问题：(340, 1140) → (1080, 1010) 走线 5571.96 mil，是曼哈顿距离 870 mil 的 6.405 倍（> 3），绕得很远
        修改：不算失败。想缩短：让两端的块在平面布局里靠近，或者允许这个网络走底层（floorplan.json → routing.layers）
   ```
-- **大电流网络换层只打 1 个过孔**：WL-RTE-008 要求持续电流 ≥ 500 mA 时换层用 2 个过孔。现在只是把这类网络的过孔代价调到 1200，尽量不换层；
-  真的换层了，lint 会报出来；
-- **地网络不走线**：两面 GND 铺铜由第 8 步 build 在客户端生成，布线器只给 GND 焊盘打扇出过孔；没有声明铺铜的设计，GND 在连通性检查里会显示未连通；
+- **大电流网络换层只打 1 个过孔**：WL-RTE-008 要求持续电流 ≥ 500 mA 时换层用 2 个过孔。现在只是把这类网络的过孔代价调到 1400（配合 `gndLayerEntry = 600`），尽量不换层；真的换层了，lint 会报出来；
+- **地网络不走线**：两面 GND 铺铜由第 8 步 build 在客户端生成，布线器只给 GND 焊盘打扇出过孔并用 `stitchGroundVias` 见缝补地过孔（含死铜接地、晶振包地、回流孔与网格缝合）；没有声明铺铜的设计，GND 在连通性检查里会显示未连通；`chains` 第一版不支持地网络；
 - **5 mil 网格**：引脚间距很小（< 0.5 mm）的器件可能出不了线，靠收窄和“从焊盘中心方向进出”缓解；更细的网格会慢；
 - **客户端自动布线（备用方案）：任务 04 实测过（[route-bench.md](route-bench.md) 第 9 节 B4），不接进流水线。** 官方 `eda.js route`
   （`pcb_Document.autoRouting()`，没有参数）在 L2 布局上 25 个网络全部布通、保留全部模板走线、客户端 DRC 0 违规，但：
@@ -301,19 +374,20 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
   按 WishBoard 的 10 mil 间距有 10 处不够（试跑那次 27 处，两次结果不一样），出现 90° 拐角，lint 28/42（`wish route` 39/42）。所以只在 `wish route` 布不通、用户同意时手工使用：
   在临时副本上 `node tools/bench-b4.js`（或 `eda.js route`），再 `wish readback --from <回读> --geometry … --out …` 写回 `pcb.tracks`、`pcb.vias`，
   看 lint 和 drc-lite 的结果，由人决定是否采用；
-- **窄通道里的斜线例外**：后处理正交化尝试 L 形、Z 形、“短斜 + 直线 + 短斜”和两段阶梯，并逐段复核；如果周围通道确实太窄、所有正交候选都通不过间距或禁布复核，会保留原来的斜线并记入报告 `diagExceptions`；保护回路这类网络“引脚到引脚直连优先”的连接顺序还没有做（[route-bench.md](route-bench.md) 第 6 节）。
+- **窄通道里的斜线例外**：后处理正交化尝试 L 形、Z 形、“短斜 + 直线 + 短斜”和两段阶梯，并逐段复核；如果周围通道确实太窄、所有正交候选都通不过间距或禁布复核，会保留原来的斜线并记入报告 `diagExceptions`；需要强制“焊盘到焊盘”串连顺序的网络现可通过 `route-plan.json` 的 `chains` 声明（[route-plan.md](route-plan.md) 第 3.3 节）。
 
-## 8. 两阶段布线：没有做
+## 8. 演进与后续规划
 
-任务说明 5.6 节建议：如果基准里出现“因为布线顺序布不通、拆线重布也解决不了”的情况，就实现先粗网格规划通道、再细网格走线的两阶段布线。
-
-**没有做，原因**：B1、B2、B3 都一次布通，拆线重布 0 轮（B3 是 24 个网络从头布）；为失败报告构造的例子里，布不通的原因是“限定只走顶层 + 禁布区”，
-不是顺序——事务式拆线重布已经试过把挡路的网络拆掉重布，换任何顺序在同一层上都还是交叉。现在没有能证明两阶段布线有用的用例，
-做了也没法验证。等出现这样的用例（更密的板子、更多块间网络）再做。
+- **为什么用“PathFinder 协商 + 意图规划”替代粗网格两阶段布线**：
+  - 早期小板基准（B1～B3）一次布通不需要全局粗布线，但后续真实密板（B5）暴露了“先布的电源线横穿通道、把后续大量信号逼成短跳线换层”的顺序依赖问题；
+  - 04d2 升级改为采用 **PathFinder 协商式布线**（第 3.3 节）直接按真实 5 mil 细网格迭代协商拥挤代价，再辅以 **意图级规划 `route-plan.json`**（层分工、通道、`chains` 连接顺序、避让与锁定）、**按次计价的地平面入口代价**、**双 `compare` 门控消除过孔**与**见缝补地过孔**，在无需维护两套粗/细模型的前提下大幅降低过孔数并恢复两层地平面连续性；
+- **留给后续任务（04e）的工作**：
+  - 放开 L3 流水线让模型在布线前读预览图与热点、主动编写并迭代 `<work>/route-plan.json`（及用 `--only` 做局部迭代改线）；当前第 7 步与状态机已就绪（[pipeline.md](pipeline.md) 第 2.1 节），L1/L2 继续默认不生成规划文件；
+  - 大电流换层自动双过孔阵列、多锚点功能块（05b）与自动清理死头后的二次拉直。
 
 ## 9. 思路来源
 
-用到的都是教科书算法，按这些思路自己实现，**没有复制任何代码**，也没有打开、下载过下面这些项目的源代码：
+用到的都是教科书与公开学术论文算法，按这些思路自己实现，**没有复制任何代码**，也没有打开、下载或阅读过下面任何外部布线项目或官方脚本的源代码：
 
 - C. Y. Lee, “An Algorithm for Path Connections and Its Applications”, *IEEE Transactions on Electronic Computers*, vol. EC-10, no. 3, pp. 346–365, 1961.
   <https://doi.org/10.1109/TEC.1961.5219222> —— 网格上的迷宫布线：把障碍画进网格、在网格上找路。
@@ -321,14 +395,13 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
   <https://doi.org/10.1109/TSSC.1968.300136> —— A* 搜索和可采纳的启发函数。
 - Amit Patel, “Heuristics”（A* 网页教程）<http://theory.stanford.edu/~amitp/GameProgramming/Heuristics.html> —— 八方向网格的 octile 距离、同分时的打破方式。
 - R. Nair, “A Simple Yet Effective Technique for Global Wiring”, *IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems*, vol. 6, no. 2, pp. 165–172, 1987.
-  <https://doi.org/10.1109/TCAD.1987.1270260> —— 拆线重布（rip-up and reroute）。
-- L. McMurchie, C. Ebeling, “PathFinder: A Negotiation-Based Performance-Driven Router for FPGAs”, FPGA ’95, pp. 111–117, 1995.
-  <https://doi.org/10.1145/201310.201328> —— “允许先穿过、再看谁挡路”的思路；这里只用来找挡路的网络，没有做协商式的代价迭代。
+  <https://doi.org/10.1109/TCAD.1987.1270260> —— 顺序拆线重布（rip-up and reroute，作为协商未收敛时的兜底）。
+- L. McMurchie, C. Ebeling, “PathFinder: A Negotiation-Based Performance-Driven Router for FPGAs”, *Proceedings of the 1995 ACM Third International Symposium on Field-Programmable Gate Arrays (FPGA ’95)*, pp. 111–117, 1995.
+  <https://doi.org/10.1145/201310.201328> —— **协商式布线（Negotiated Congestion Routing）的核心思路**：允许早期轮次共享过载资源，按当前拥挤因子 `p_fac` 与跨轮累加历史拥挤代价 `h(c)` 迭代重布冲突网络直至无冲突收敛；本仓库按该公开论文的算法原理在双层 PCB 网格上独立实现（含冲突网按影响面排序重布、停滞检测、局部协商推挤与顺序拆线重布兜底）。
 - Freerouting <https://github.com/freerouting/freerouting>（GPL-3.0）、tscircuit <https://tscircuit.com>、KiCad 的交互式布线器
-  （PCB 编辑器手册 <https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html>）：只作为背景——自动布线器常见的功能划分（推挤、拆线重布、两阶段布线）。
-  其中“先粗网格规划通道、再细网格走线”是任务说明里对 tscircuit 做法的描述，本工具没有实现（第 8 节）。
+  （PCB 编辑器手册 <https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html>）：只作为背景——自动布线器常见的功能划分，未阅读或引用任何源码。
 
-以上链接 2026-12-08 逐条打开核实过（只读访问，不登录，没有下载代码）。改了的：Nair 一条原来的 DOI（10.1109/TCAD.1987.1270258）指向的不是这篇论文，改为 10.1109/TCAD.1987.1270260，并补上卷期页码；Lee 一条的刊名按 DOI 登记的写法改为 IEEE，并补上卷期页码；Hart、PathFinder 补上卷期页码；KiCad 改为指向 PCB 编辑器手册（其中写了交互式布线器的推挤、绕行模式）。没有删掉的链接。
+以上链接 2026-12-08 逐条打开核实过（只读访问，不登录，没有下载代码）。
 
-- **布完再优化（优化轮，`src/route/optimize.js`）**：按过孔数与绕路比排序、拆单网重试多种拓扑（多起点贪心 + 曼哈顿 MST 逐边布线）并仅在整板代价下降时采纳的思路，来自通用布线器的常见做法（rip-up-and-reoptimize / 多拓扑重试），结合本仓库的规则代价与真实几何复核自行实现，未复制任何外部代码。
-- 由“规则 → 代价”的做法（底层加罚、贴板边加罚、连接器固定脚附近加罚等）来自本仓库的布局规则 `skills/wishboard-layout/rules.json`，不是来自上面的项目。
+- **布完再优化（优化轮，`src/route/optimize.js`）与布完后消除过孔（`src/route/via-elim.js`）**：按过孔数与绕路比排序重试多种拓扑并做双 `compare` 门控单层消孔，结合本仓库的质量指标（`src/metrics/`）与真实几何复核自行实现，未复制任何外部代码。
+- 由“规则 → 代价”的做法（进地平面优先层入口代价、局部过孔密度、贴板边加罚、连接器固定脚附近加罚等）来自本仓库的布局规则 `skills/wishboard-layout/rules.json`，不是来自上面的项目。

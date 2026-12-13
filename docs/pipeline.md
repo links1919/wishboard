@@ -22,7 +22,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 | 命令 | 作用 | 退出码 |
 |---|---|---|
-| `wish schema <spec\|blocks\|block\|floorplan\|routes\|teardrops> [--json]` | 打印文件格式的字段表；`--json` 打印完整 JSON Schema | 0；2 格式名写错 |
+| `wish schema <spec\|blocks\|block\|floorplan\|routes\|teardrops\|route-plan> [--json]` | 打印文件格式的字段表；`--json` 打印完整 JSON Schema | 0；2 格式名写错 |
 | `wish blocks list` / `wish blocks show <块 id> [--json]` | 列出功能块库；查看一个块的参数、端口和实例模板（第 3 步用）。查找目录见环境变量 `WISH_BLOCKS_PATH` | 0；2 块 id 不存在 |
 | `wish calc <种类> …` | 指标计算，种类：`555`、`rprog`、`led`、`rc`、`ldo`、`battery`、`series`（E 系列取值）、`trace-width`。详见 `docs/metrics.md` | 0；1 结果超出器件极限；2 参数错误 |
 | `wish verify …` | 校验汇总（第 9 步），见 `docs/verify.md` | 0 通过；1 不通过；2 |
@@ -30,7 +30,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 | `wish lint-pcb …`、`wish trace-width …` | 布局质量检查、IPC-2221 线宽（任务 02） | 见 `--help` |
 | `wish block check <块 id>`、`wish boards list\|show` | 功能块自检；L1 整板模板，见 `docs/blocks-format.md` 第 10 节、`docs/layout.md` 第 5 节 | 0；1；2 |
 | `wish compose …`、`wish expand …`、`wish drc-lite …` | 第 4、6 步的单独版和离线铜间距预检，见 `docs/layout.md` | 0；1；2 |
-| `wish route --design <d> --geometry <g> [--out <o>] …` | 离线布线器（第 7 步 L2、L3 用的就是它），单独运行时输出新文件、不改输入，见 `docs/route.md` | 0 全部布通；1 有网络布不通（附失败报告）；2 输入错误 |
+| `wish route --design <d> --geometry <g> [--plan <p>] [--only <目标>] [--out <o>] …` | 离线布线器（第 7 步 L1～L3 用的就是它），支持意图规划 `route-plan.json`（[route-plan.md](route-plan.md)）、`plan-check`、局部重布 `--only` 与预览，见 [route.md](route.md) | 0 全部布通；1 有网络布不通或规划冲突；2 输入错误 |
 
 ### 1.3 环境变量
 
@@ -89,15 +89,19 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 不要在客户端里手工修改工程：重建会把手工修改全部丢掉。
 
-### 2.1 第 7 步 route（任务 03c～03g）
+### 2.1 第 7 步 route（任务 03c～04d2）
 
 | 档位 | `wish check` 做什么 | 模型做什么 |
 |---|---|---|
-| L1 | 保留板模板 `routes.json` 中显式声明的人工走线（如有），其余块间网络由 `wish route` 自动布线、清理块模板里没被布线用到的死头（记入 `meta.wishboard.routing.trimmed`，WL-RTE-018）、按清理后的实际 T 形接头写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、补 GND 扇出与缝合过孔并复核 | 什么都不用写 |
-| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），清理死头、写泪滴声明、打 GND 扇出过孔、补缝合过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
-| L3 | 先校验 `routes.json` 里模型写的走线（没有 `"auto": true` 的条目），合并；再由 `wish route` 补齐其余网络 | 只写要亲自定的走线，其余交给工具 |
+| L1 | 保留板模板 `routes.json` 中显式声明的人工走线（如有），其余块间网络由 `wish route` 自动布线、清理块模板里没被布线用到的死头（记入 `meta.wishboard.routing.trimmed`，WL-RTE-018）、按清理后的实际 T 形接头写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、补 GND 扇出与见缝补地过孔并复核 | 什么都不用写 |
+| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），清理死头、写泪滴声明、打 GND 扇出过孔、见缝补地过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
+| L3 | 先校验 `routes.json` 里模型写的走线（没有 `"auto": true` 的条目），合并；再由 `wish route` 补齐其余网络 | 只写要亲自定的走线，其余交给工具（模型自动写 `route-plan.json` 留给 04e） |
 
-- 布通：`routes.json` = 模型写的条目 + 工具条目（带 `"auto": true`）；按它重新展开，再补 GND 缝合过孔（L2、L3 的缝合过孔从第 6 步挪到这里，
+- **可选布线规划 `route-plan.json`（任务 04d2）**：
+  - 工作目录里存在 `<work>/route-plan.json` 时，第 7 步会自动先做 `plan-check`（有格式/引用错误或物理冲突时报错 `RTE-P01` 并停止），校验通过后将其传给 `wish route --plan` 执行布线；不存在时按默认参数布线（详见 [route-plan.md](route-plan.md)）；
+  - `state.json` 同时跟踪 `route-plan.json` 的存在性与内容哈希：**新增、修改或删除 `route-plan.json`** 都会使第 7 步及后续步骤作废并清掉 `verified`（已校验）标记；
+  - L1/L2 默认不生成 `route-plan.json`；在 L3 档位放开让模型自动编写并迭代 `route-plan.json` 留给任务 04e。
+- 布通：`routes.json` = 模型写的条目 + 工具条目（带 `"auto": true`）；按它重新展开，再见缝补 GND 缝合过孔（L2、L3 的缝合过孔从第 6 步挪到这里，
   免得先占掉块间通道），写 `design.json`、`geometry.json`；然后 drc-lite 没有错误、整板完全连通才算通过。
   `meta.wishboard.routing` 记布线器版本、网格、输入哈希、每个网络的结果、收窄位置和工具走线的下标范围；耗时只写在 `reports/route.json`
   （写进 design.json 会让同样的输入得到不同的文件）。
@@ -146,7 +150,7 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 | 字段 | 什么时候写 | 什么时候清掉 |
 |---|---|---|
-| `verified = { at, hashes }` | 第 9 步 verify 总结论通过。`hashes` 是工作目录里 `spec.json`、`design.json`、`geometry.json` 的哈希；有 `project/` 时再加整个工程目录的哈希（只记存在的文件） | verify 之后这些文件被改过、增删过；verify 重新检查不通过；更早的步骤作废 |
+| `verified = { at, hashes }` | 第 9 步 verify 总结论通过。`hashes` 是工作目录里 `spec.json`、`design.json`、`geometry.json`（及存在时的 `route-plan.json`）的哈希；有 `project/` 时再加整个工程目录的哈希（只记存在的文件） | verify 之后这些文件被改过、增删过（含新增、修改或删除 `route-plan.json`）；verify 重新检查不通过；更早的步骤作废 |
 | `done = true` | 第 10 步 export 通过，**并且**上面这些文件的哈希仍与 `verified` 一致 | 同上 |
 
 - verify 之后文件又被改过：下次 `status`、`next` 或 `check` 时工具发现哈希变了，清掉 `verified`，记下 `verify_stale = { at, files }`，

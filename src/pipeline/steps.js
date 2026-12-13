@@ -26,7 +26,7 @@ export const STEPS = [
     id: 'route', n: 7, title: '布线',
     actor: { L1: 'tool', L2: 'tool', L3: 'model' },
     actorNote: { L1: '工具（wish route）', L2: '工具（wish route）', L3: '模型 + 工具补齐' },
-    files: { L1: ['routes.json', 'design.json', 'geometry.json'], L2: ['routes.json', 'design.json', 'geometry.json'], L3: ['routes.json', 'design.json', 'geometry.json'] },
+    files: { L1: ['route-plan.json', 'routes.json', 'design.json', 'geometry.json'], L2: ['route-plan.json', 'routes.json', 'design.json', 'geometry.json'], L3: ['route-plan.json', 'routes.json', 'design.json', 'geometry.json'] },
     schema: 'routes',
     plannedIn: 'L1 板模板与 L3 routes.json：任务 03b；离线布线器 wish route：任务 03c（L1 改用自动布线：任务 03g）'
   },

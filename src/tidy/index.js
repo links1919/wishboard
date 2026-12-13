@@ -235,6 +235,10 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
     }
     return false;
   };
+  const prevStitchSet = new Set(
+    routingMeta && routingMeta.auto && Array.isArray(routingMeta.auto.stitchVias) ? routingMeta.auto.stitchVias : []
+  );
+  const viaPosKey = (v) => `${v.net}|${(Math.round(Number(v.at[0]) * 10) / 10).toFixed(1)},${(Math.round(Number(v.at[1]) * 10) / 10).toFixed(1)}`;
   const dropVias = new Set();
   (d.pcb.vias || []).forEach((v, vi) => {
     if (isThermalVia(v, newCtx.pads)) return;
@@ -245,8 +249,11 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
     if (isAff && !isGnd) {
       if (!hasAuto || inAutoVias(vi)) dropVias.add(vi);
     } else if (isGnd && hasAuto && inAutoVias(vi)) {
-      // 工具打的旧 GND 扇出/缝合过孔若紧邻旧焊盘，清掉让 wish route 按新位置重打
-      if (oldMovedPads.some((p) => newCtx.isGround(p.net) && G.dist(v.at, p.at) <= 105)) dropVias.add(vi);
+      // 工具打的旧 GND 扇出/缝合过孔：紧邻旧焊盘的扇出孔或旧见缝补地孔在重布前清掉，布完由 wish route 按新布局重补
+      if (oldMovedPads.some((p) => newCtx.isGround(p.net) && G.dist(v.at, p.at) <= 105)
+        || (hasGroundPour && prevStitchSet.has(viaPosKey(v)))) {
+        dropVias.add(vi);
+      }
     }
   });
 

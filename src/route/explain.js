@@ -62,6 +62,7 @@ function zeroCosts() {
     connector: 0,
     otherBlock: 0,
     ownBlock: 0,
+    plan: 0,
     turn: 0,
     diagonal: 0,
     neck: 0,
@@ -74,7 +75,7 @@ function finalizeCosts(c) {
   c.edge = c.edgeNear + c.edgeParallel;
   c.connector = c.connectorFix + c.connectorBody + c.viaBody;
   c.total = c.base + c.via + c.viaBody + c.bottom + c.edgeNear + c.edgeParallel
-    + c.connectorFix + c.connectorBody + c.otherBlock + c.ownBlock + c.turn + c.diagonal + c.neck + c.tee;
+    + c.connectorFix + c.connectorBody + c.otherBlock + c.ownBlock + c.plan + c.turn + c.diagonal + c.neck + c.tee;
   return c;
 }
 
@@ -125,12 +126,17 @@ function countNetTees(S, net, tracks, vias) {
 export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
   const g = S.grid;
   const C = S.p.cost;
+  const masks = S.planMasksFor ? S.planMasksFor(info.net, info.w) : {};
   const baseP = {
     net: info.net,
     w: info.w,
+    ground: S.isGround ? S.isGround(info.net) : false,
     sensitive: info.sensitive,
     own: info.own,
-    ownConn: info.ownConn
+    ownConn: info.ownConn,
+    prefLayer: info.prefLayer || 0,
+    corridorMask: masks.corridorMask || null,
+    softAvoidMask: masks.softAvoidMask || null
   };
   const totals = zeroCosts();
   const segments = [];
@@ -190,6 +196,7 @@ export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
           sCosts.connectorBody += eff * pen.connectorBody;
           sCosts.otherBlock += eff * pen.otherBlock;
           sCosts.ownBlock += eff * pen.ownBlock;
+          sCosts.plan += eff * ((pen.wrongLayer || 0) + (pen.wrongDir || 0) + (pen.corridorOut || 0) + (pen.avoidSoft || 0));
         }
         if (prev >= 0 && effDir !== prev) {
           sCosts.turn += C.turn;
@@ -214,6 +221,9 @@ export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
       });
     }
 
+    if (!isNeck && tLen > 1e-6 && info.layerEntryCost && info.layerEntryCost[t.layer] > 0) {
+      tCosts.bottom += info.layerEntryCost[t.layer];
+    }
     finalizeCosts(tCosts);
     addCosts(totals, tCosts);
     trackRows.push({

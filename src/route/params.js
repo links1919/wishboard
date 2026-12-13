@@ -2,15 +2,25 @@
 // 代价单位是“折合多少 mil 顶层直线走线”：一格直走的代价 = 格长 ×（1 + 各项罚分），斜走一格按 √2 倍格长。
 // 罚分是“加罚”，不是禁止：真正的禁止只有间距、板边、禁布区（用户明确要求的晶振、非屏蔽电感下方禁铺不能放宽）。
 
-export const ROUTER_VERSION = '1.0.0';
+export const ROUTER_VERSION = '2.0.0';
 
 export const DEFAULTS = Object.freeze({
   grid: 5, // 网格，mil
-  maxRipup: 20, // 拆线重布最多几轮
+  maxNegotiate: 20, // PathFinder 协商式布线最大轮数（0 = 退回顺序拆线重布）
+  presentInit: 1.0, // 协商第 2 轮的当前拥挤因子 p_fac 初值（第 1 轮为 0）
+  presentGrowth: 1.6, // 每轮 p_fac 乘数
+  presentMax: 6.0, // p_fac 上限（(1+6)*(1+6)=49x 压倒换层过孔代价，同时保持 A* 高速）
+  historyInc: 1.0, // 每轮冲突格子累加的历史代价步长
+  historyMax: 6.0, // 单格历史代价上限
+  negHWeight: 1.4, // PathFinder 协商轮 A* 启发权重（经典加速，降低大板/受阻网展开量 10～30 倍；收敛后由优化轮与后处理精细化）
+  negLimit: 1_000_000, // 协商第 2 轮起的单网展开上限（第 1 轮用完整 maxExpansions）
+  maxRipup: 20, // 拆线重布最多几轮（协商未收敛时的兜底）
   maxOptRounds: 3, // 布完后的优化轮上限（无改进则提前停止）
+  maxViaElimPasses: 3, // 布完后消除过孔最大轮数
   maxExpansions: 4_000_000, // 一次 A* 最多展开多少个状态（防止卡死）
   via: Object.freeze({ diameter: 24, drill: 12 }), // 与 wish expand、功能块模板一致
   sameNetViaToPad: 6, // 过孔边缘到同网络焊盘边缘（WL-RTE-007，WishBoard 默认值）
+  viaDensityRadius: 100, // 局部过孔密度统计半径（mil）
   neckLength: 50, // 进入小焊盘时允许收窄的最大长度（WL-RTE-002；不超过焊盘长边）
   fanoutRadius: 100, // GND 焊盘中心到扇出过孔中心的最大距离（WL-RTE-007）
   detourRatio: 1.3, // 布完后报告“走线长度 / 曼哈顿距离”超过它的连接（WL-RTE-004；判定由 lint 做）
@@ -21,13 +31,21 @@ export const DEFAULTS = Object.freeze({
   diagMax: 50, // WL-RTE-014（作者经验 E9）：45° 斜线段长度上限，mil（WishBoard 默认值，待校准；设计声明 meta.layout.diagMax 时以设计为准）
   rasterSlack: 0, // 只给测试用：栅格化时把障碍的膨胀半径减小多少 mil（故意让网格“放水”，证明输出前的 querySegment 复核有效）
   cost: Object.freeze({
-    via: 300, // 一个过孔折合多少 mil 走线（由 B1～B3 与 T1 校准选定，避免短跳线式换层）
-    viaHighCurrent: 1200, // 持续电流 ≥ 500 mA 的网络（按 4× 同比例调整，WL-RTE-008 要求换层用 2 个过孔，尽量不换层）
+    via: 350, // 一个过孔折合多少 mil 走线（每次换层单独计价，短段比长段贵；由基准校准）
+    viaHighCurrent: 1400, // 持续电流 ≥ 500 mA 的网络（按 4× 同比例调整，WL-RTE-008 要求换层用 2 个过孔）
+    gndLayerEntry: 600, // 进入 gnd-priority 层（默认底层）的一次性固定入口代价（按次不按长：避免直插信号随意掉底层，同时长干线进底层成本远低于旧版 per-mil 罚分）
+    viaDensity: 120, // 局部过孔密度高时每单位加罚（抑制过孔扎堆打碎地平面）
     turn: 20, // 每转 45° 加罚，少拐弯、少台阶、少锯齿（由 B1～B3、L1、T1 校准选定）
     tee: 120, // 信号网络在走线中段分叉（形成 T 形接头）加罚：优先焊盘到焊盘连接，同时不因躲 T 形接头而宁可打一对换层过孔（由基准校准选定）
     teePower: 80, // 电源网络在走线中段分叉加罚（比信号网络轻；地网络不布线不受影响）
-    diagonal: 1.35, // 斜走的长度按几倍算（八方向距离是 1）：配合后处理正交化（post.js），由基准 B1～B3 实测选定（docs/route-bench.md）
-    bottom: 3, // WL-RTE-005：底层每 mil 加罚（底层走线代价是顶层的 4 倍）
+    diagonal: 1.4, // 斜走长度倍率（由 1.35 微调至 1.40，满足 √2×1.40 ≈ 1.98 < 2 保持八方向最短路性质，同时在协商轮压低无谓斜线）
+    bottom: 0, // 不再单独按底层总长度加罚（04d2 第 1.2 / 3.3 节：改由换层固定代价 + gndLayerEntry 保护地平面，避免短跳线）
+    wrongLayer: 2.5, // 规划软层偏好：走在非偏好层上的每 mil 加罚
+    wrongDir: 1.5, // 层优先走向（h/v）逆向每 mil 加罚（默认底层沿板子长边方向走，防止横竖交叉把底层地平面切成孤岛）
+    corridorOut: 2.5, // 规划通道（corridor）：走在通道外的每 mil 加罚（通道内 0，保持启发函数可采纳）
+    avoidSoft: 12, // 规划软避让区（avoid soft）：进入的每 mil 加罚
+    maxRunOver: 20, // 规划 maxRunMil：连续段超出上限后的每 mil 加罚
+    maxViasOver: 2500, // 规划 maxVias：超出过孔上限时每个额外过孔的重罚
     edgeNear: 2, // WL-RTE-003：铜边离板边 < 40 mil
     edgeParallel: 4, // WL-RTE-003：平行于板边、铜边离板边 < 80 mil（再加在 edgeNear 之上）
     connectorFix: 10, // WL-MECH-004：连接器不接网络的焊盘铜边外 40 mil 内（重罚，不是禁止）

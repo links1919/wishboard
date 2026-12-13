@@ -97,6 +97,24 @@ function octiLinks(a, b) {
   return [[pt([a[0] + diag[0], a[1] + diag[1]])], [pt([b[0] - diag[0], b[1] - diag[1]])]];
 }
 
+/** 线段 [a, b] 在层 L 上是否落入禁止集合 avoidTrack（如链段禁止接触同网其他焊盘/已有铜）。 */
+function hitsAvoidTrack(S, avoidTrack, L, a, b) {
+  if (!avoidTrack || !avoidTrack.size) return false;
+  const g = S.grid;
+  const off = (L - 1) * g.N;
+  const len = G.dist(a, b);
+  const steps = Math.max(1, Math.ceil(len / (g.step * 0.5)));
+  for (let k = 0; k <= steps; k += 1) {
+    const t = k / steps;
+    const x = a[0] + (b[0] - a[0]) * t;
+    const y = a[1] + (b[1] - a[1]) * t;
+    const i = Math.min(g.nx - 1, Math.max(0, Math.round(x / g.step)));
+    const j = Math.min(g.ny - 1, Math.max(0, Math.round(y / g.step)));
+    if (avoidTrack.has(off + g.cell(i, j))) return true;
+  }
+  return false;
+}
+
 /**
  * 拉直一条同层折线。
  * @param {{net, w, L, startMask, endMask, factor, diagMax?}} o
@@ -104,8 +122,21 @@ function octiLinks(a, b) {
 export function straighten(S, pts0, o) {
   let pts = mergeCollinear(pts0);
   const diagMax = o.diagMax > 0 ? o.diagMax : 0;
+  const checkFn = o.checkFn || (o.checkFixed ? (a, b) => S.checkFixed(o.net, o.L, a, b, o.w) : (a, b) => S.check(o.net, o.L, a, b, o.w));
+  const avoidTrack = o.avoidTrack || null;
+  const pins = Array.isArray(o.pinPoints) && o.pinPoints.length ? o.pinPoints : null;
+  const spansPin = (i, j) => {
+    if (!pins) return false;
+    for (let k = i + 1; k < j; k += 1) {
+      if (pins.some((p) => G.dist(pts[k], p) <= 10)) return true;
+    }
+    return false;
+  };
   const clear = (seq) => {
-    for (let i = 1; i < seq.length; i += 1) if (S.check(o.net, o.L, seq[i - 1], seq[i], o.w).length) return false;
+    for (let i = 1; i < seq.length; i += 1) {
+      if (hitsAvoidTrack(S, avoidTrack, o.L, seq[i - 1], seq[i])) return false;
+      if (checkFn(seq[i - 1], seq[i]).length) return false;
+    }
     return true;
   };
   let total = polylineCost(S, o.factor, o.L, pts);
@@ -113,6 +144,7 @@ export function straighten(S, pts0, o) {
     let changed = false;
     outer: for (let i = 0; i < pts.length - 2; i += 1) {
       for (let j = pts.length - 1; j >= i + 2; j -= 1) {
+        if (spansPin(i, j)) continue;
         for (const mid of octiLinks(pts[i], pts[j])) {
           const link = [pts[i], ...mid, pts[j]];
           if (diagMax > 0 && link.slice(1).some((q, k) => isLongDiag(link[k], q, diagMax))) continue;
@@ -341,13 +373,16 @@ export function orthogonalize(S, pts0, o) {
         // 不能与同层同网络已有走线内部交叉（不同网络的交叉由下面的 S.check 拦截）
         if (sameNetSegs.length && cleanSub.slice(1).some((q, k) => sameNetSegs.some(([sa, sb]) => G.segmentsCrossProper(cleanSub[k], q, sa, sb)))) continue;
 
-        // 真实几何复核（间距、板边、禁布区、不与其他网络走线交叉）
+        // 真实几何复核（间距、板边、禁布区、不与其他网络走线交叉、不碰链段禁止区）
         geomTried += 1;
         let hit = null;
+        let hitAvoid = false;
         for (let k = 1; k < cand.length; k += 1) {
+          if (hitsAvoidTrack(S, o.avoidTrack, o.L, cand[k - 1], cand[k])) { hitAvoid = true; break; }
           const v = S.check(o.net, o.L, cand[k - 1], cand[k], o.w);
           if (v.length) { hit = v; break; }
         }
+        if (hitAvoid) continue;
         if (hit) {
           for (const h of hit) {
             const label = `${h.obstacle.id}${h.obstacle.net ? `（${h.obstacle.net}）` : ''}`;
@@ -460,6 +495,7 @@ export function simplifyBends(S, pts0, o) {
       if (zonePenaltyOf(S, penOf, o.L, localCand) > origLocalPen + 1e-6) return false;
     }
     for (let k = 1; k < subToCheck.length; k += 1) {
+      if (hitsAvoidTrack(S, o.avoidTrack, o.L, subToCheck[k - 1], subToCheck[k])) return false;
       if (S.check(o.net, o.L, subToCheck[k - 1], subToCheck[k], o.w).length) return false;
     }
     return true;
@@ -651,33 +687,49 @@ export function buildPieces(S, P, res, opts = {}) {
   const factor = costFactor(S, P);
   const diagMax = P.mode === 'diag' ? 0 : (P.diagMax !== undefined ? P.diagMax : S.p.diagMax);
 
+  const negMode = P.mode === 'negotiate';
+  const checkSeg = negMode
+    ? (P.respectLive ? (L, a, b) => S.checkFixedAndFrozen(P.net, L, a, b, P.w) : (L, a, b) => S.checkFixed(P.net, L, a, b, P.w))
+    : (L, a, b) => S.check(P.net, L, a, b, P.w);
+  const avoidTrack = P.avoid && P.avoid.track && P.avoid.track.size ? P.avoid.track : null;
+  const pinPoints = opts.pinPoints || null;
+
   // 拉直每一段（首段受起点方向约束，末段受终点方向约束；不拉直出超过 diagMax 的长斜线）
   runs.forEach((r, k) => {
-    r.pts = straighten(S, r.pts, { net: P.net, w: P.w, L: r.L, factor, startMask: k === 0 ? startMask : 0xff, endMask: k === runs.length - 1 ? endMask : 0xff, diagMax });
+    r.pts = straighten(S, r.pts, {
+      net: P.net, w: P.w, L: r.L, factor,
+      startMask: k === 0 ? startMask : 0xff,
+      endMask: k === runs.length - 1 ? endMask : 0xff,
+      diagMax, checkFn: (a, b) => checkSeg(r.L, a, b), pinPoints, avoidTrack
+    });
   });
-  // 去掉多余的过孔：L → L' → L，中间一段放回 L
-  for (let guard = 0; guard < 20; guard += 1) {
-    let changed = false;
-    for (let k = 1; k + 1 < runs.length; k += 1) {
-      const a = runs[k - 1]; const m = runs[k]; const b = runs[k + 1];
-      if (a.L !== b.L || m.L === a.L) continue;
-      const merged = mergeCollinear([...a.pts, ...m.pts.slice(1), ...b.pts.slice(1)]);
-      const sm = k - 1 === 0 ? startMask : 0xff; const em = k + 1 === runs.length - 1 ? endMask : 0xff;
-      if (!polylineOk(merged, sm, em)) continue;
-      let ok = true;
-      for (let i = 1; i < m.pts.length && ok; i += 1) if (S.check(P.net, a.L, m.pts[i - 1], m.pts[i], P.w).length) ok = false;
-      if (!ok) continue;
-      const pts = straighten(S, merged, { net: P.net, w: P.w, L: a.L, factor, startMask: sm, endMask: em, diagMax });
-      runs.splice(k - 1, 3, { L: a.L, pts, viaBefore: a.viaBefore });
-      changed = true;
-      break;
+  // 去掉多余的过孔：L → L' → L，中间一段放回 L（协商模式仅在无重叠检查时不强删，避免引入新冲突）
+  if (!negMode) {
+    for (let guard = 0; guard < 20; guard += 1) {
+      let changed = false;
+      for (let k = 1; k + 1 < runs.length; k += 1) {
+        const a = runs[k - 1]; const m = runs[k]; const b = runs[k + 1];
+        if (a.L !== b.L || m.L === a.L) continue;
+        const merged = mergeCollinear([...a.pts, ...m.pts.slice(1), ...b.pts.slice(1)]);
+        const sm = k - 1 === 0 ? startMask : 0xff; const em = k + 1 === runs.length - 1 ? endMask : 0xff;
+        if (!polylineOk(merged, sm, em)) continue;
+        let ok = true;
+        for (let i = 1; i < m.pts.length && ok; i += 1) {
+          if (hitsAvoidTrack(S, avoidTrack, a.L, m.pts[i - 1], m.pts[i]) || checkSeg(a.L, m.pts[i - 1], m.pts[i]).length) ok = false;
+        }
+        if (!ok) continue;
+        const pts = straighten(S, merged, { net: P.net, w: P.w, L: a.L, factor, startMask: sm, endMask: em, diagMax, pinPoints, avoidTrack });
+        runs.splice(k - 1, 3, { L: a.L, pts, viaBefore: a.viaBefore });
+        changed = true;
+        break;
+      }
+      if (!changed) break;
     }
-    if (!changed) break;
   }
 
-  // 正交化（第 3.1 节）与少弯拉直（03g 第 3.3 节）：仅在 strict 模式下执行
+  // 正交化（第 3.1 节）与少弯拉直（03g 第 3.3 节）：仅在 strict 模式下执行（协商模式收敛后再统一执行）
   const diagExceptions = [];
-  if (P.mode !== 'soft' && P.mode !== 'diag') {
+  if (P.mode !== 'soft' && P.mode !== 'diag' && !negMode) {
     const sameNetByLayer = opts.sameNetByLayer || { 1: [], 2: [] };
     const penOf = cellPenalties(S, P);
     const findPadObs = (label) => {
@@ -697,18 +749,22 @@ export function buildPieces(S, P, res, opts = {}) {
         const resO = orthogonalize(S, r.pts, {
           net: P.net, w: P.w, L: r.L, factor,
           startMask: sm, endMask: em, diagMax,
-          sameNetSegs: sameNetByLayer[r.L] || []
+          sameNetSegs: sameNetByLayer[r.L] || [],
+          avoidTrack
         });
         r.pts = resO.points;
         diagExceptions.push(...resO.exceptions);
       }
-      r.pts = simplifyBends(S, r.pts, {
-        net: P.net, w: P.w, L: r.L, factor, penOf,
-        startMask: sm, endMask: em, diagMax,
-        sameNetSegs: sameNetByLayer[r.L] || [],
-        startPad: k === 0 ? startPad : null,
-        endPad: k === runs.length - 1 ? endPad : null
-      });
+      if (!pinPoints || !pinPoints.length) {
+        r.pts = simplifyBends(S, r.pts, {
+          net: P.net, w: P.w, L: r.L, factor, penOf,
+          startMask: sm, endMask: em, diagMax,
+          sameNetSegs: sameNetByLayer[r.L] || [],
+          startPad: k === 0 ? startPad : null,
+          endPad: k === runs.length - 1 ? endPad : null,
+          avoidTrack
+        });
+      }
     });
   }
 
@@ -734,6 +790,82 @@ export function buildPieces(S, P, res, opts = {}) {
   const lastT = tracks[tracks.length - 1];
   const last = lastT ? lastT.points[lastT.points.length - 1] : pt(g.xy(res.nodes[res.nodes.length - 1].c));
   return { tracks, vias, necks, diagExceptions, length: r3(length), start: first, end: last };
+}
+
+/**
+ * 协商收敛后的整网后处理：对已无冲突的走线逐条执行拉直、正交化（WL-RTE-014）与少弯拉直（WL-RTE-016）。
+ * 所有候选都用 S.check 严格复核，不会引入新的间距/板边/禁布/避让违规。
+ */
+export function polishCopper(S, info, cu, opts = {}) {
+  const diagMax = opts.diagMax !== undefined ? opts.diagMax : S.p.diagMax;
+  const pinPoints = opts.pinPoints && opts.pinPoints.length ? opts.pinPoints : null;
+  const masks = S.planMasksFor ? S.planMasksFor(info.net, info.w) : {};
+  const P = {
+    net: info.net, w: info.w, ground: S.isGround(info.net), sensitive: info.sensitive,
+    own: info.own, ownConn: info.ownConn, prefLayer: info.prefLayer || 0,
+    corridorMask: masks.corridorMask || null, softAvoidMask: masks.softAvoidMask || null
+  };
+  const factor = costFactor(S, P);
+  const penOf = cellPenalties(S, P);
+  const fixedNetObs = S.fixedObs.filter((o) => o.net === info.net);
+  const netPads = S.ctx.pads.filter((p) => p.net === info.net);
+  const findPadAt = (L, p) => {
+    const pd = netPads.find((q) => q.layers.includes(L) && G.pointInRect(p, q.rect, 0.01));
+    if (!pd) return null;
+    return fixedNetObs.find((o) => o.kind === 'pad' && o.ref === pd.ref && o.num === pd.num) || null;
+  };
+
+  const tracks = cu.tracks.map((t) => ({ ...t, points: t.points.map((p) => p.slice()) }));
+  const diagExceptions = [];
+  const vias = cu.vias.map((v) => ({ ...v, at: v.at.slice() }));
+
+  for (let ti = 0; ti < tracks.length; ti += 1) {
+    const t = tracks[ti];
+    if (t.kind === 'neck' || !t.points || t.points.length < 2) continue;
+    const L = t.layer;
+    const w = t.width || info.w;
+    const otherSegs = [];
+    const otherObs = [];
+    for (const o of fixedNetObs) {
+      if (o.kind === 'track' && o.layers.includes(L)) {
+        otherSegs.push([o.shape.a, o.shape.b]);
+        otherObs.push(o);
+      }
+    }
+    for (let j = 0; j < tracks.length; j += 1) {
+      if (j === ti || tracks[j].layer !== L) continue;
+      const pts2 = tracks[j].points;
+      for (let k = 1; k < pts2.length; k += 1) {
+        otherSegs.push([pts2[k - 1], pts2[k]]);
+        otherObs.push({ kind: 'track', layers: [L], shape: { a: pts2[k - 1], b: pts2[k] } });
+      }
+    }
+    const arms = S.arms(otherObs);
+    const padsOnL = netPads.filter((p) => p.layers.includes(L));
+    const sm = S.maskAt(arms, padsOnL, L, t.points[0], 'source');
+    const em = S.maskAt(arms, padsOnL, L, t.points[t.points.length - 1], 'target');
+    const tP = w === info.w ? P : { ...P, w };
+    const tFactor = w === info.w ? factor : costFactor(S, tP);
+    const tPenOf = w === info.w ? penOf : cellPenalties(S, tP);
+
+    let pts = straighten(S, t.points, { net: info.net, w, L, factor: tFactor, startMask: sm, endMask: em, diagMax, pinPoints });
+    if (diagMax > 0) {
+      const resO = orthogonalize(S, pts, { net: info.net, w, L, factor: tFactor, startMask: sm, endMask: em, diagMax, sameNetSegs: otherSegs });
+      pts = resO.points;
+      diagExceptions.push(...resO.exceptions);
+    }
+    if (!pinPoints) {
+      pts = simplifyBends(S, pts, {
+        net: info.net, w, L, factor: tFactor, penOf: tPenOf,
+        startMask: sm, endMask: em, diagMax, sameNetSegs: otherSegs,
+        startPad: findPadAt(L, pts[0]),
+        endPad: findPadAt(L, pts[pts.length - 1])
+      });
+    }
+    t.points = pts;
+  }
+
+  return { tracks, vias, diagExceptions };
 }
 
 export { segDir };

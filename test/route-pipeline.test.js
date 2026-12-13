@@ -191,7 +191,7 @@ for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1'
     for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-MECH-008', 'WL-RTE-014', 'WL-RTE-017', 'WL-RTE-018', ...(name === 'B2' ? ['WL-RTE-015', 'WL-RTE-016'] : [])]) {
       assert.equal(b.lint.status[id], 'pass', `${name} ${id}`);
     }
-    if (name === 'B1' && b.vias.route === 2) assert.equal(b.lint.status['WL-RTE-015'], 'fail', '必须检出 VSYS 70 mil 的短跳线');
+    if (name === 'B1' && b.vias.route === 2) assert.equal(b.lint.status['WL-RTE-015'], 'pass', '04d2 改按进底层固定代价后消除 70 mil 短跳线，WL-RTE-015 通过');
     assert.ok(b.vias.route <= maxRouteVias, `${name} 自动换层过孔 ${b.vias.route} > ${maxRouteVias}`);
     assert.ok(b.vias.nonGndTotal <= maxNonGndVias, `${name} 整板非地过孔 ${b.vias.nonGndTotal} > ${maxNonGndVias}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);

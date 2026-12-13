@@ -45,31 +45,18 @@ function stub({ base = M(), a = GOOD, b = GOOD } = {}) {
 }
 const checkB1 = (fp, extra = {}) => checkFloorplan({ floorplan: fp, composed: composedB1, library, spec, ...extra });
 
-test('B1 的 golden 平面布局（真试布）：试布确认 VBAT 有 1 个小台阶，给出 sw 向 x+ 移 10 mil 或 prot 向 x− 移 10 mil，选项带试布数字（小台阶 1→0）', () => {
+test('B1 的 golden 平面布局（真试布）：升级后 VBAT 走底层长段无小台阶，FP-A01 只试布 1 次且不误报；与 wish route 实测一致', () => {
   const real = makeTrial({ composed: composedB1, library, spec });
   const results = [];
   const trial = (fp) => { const r = real(fp); results.push(r); return r; };
   const r = checkB1(goldenFp, { trial });
-  const hints = a01(r);
-  assert.equal(hints.length, 1, JSON.stringify(r.issues));
-  const h = hints[0];
-  assert.equal(h.level, 'info', '只是提示，不阻断');
-  assert.equal(results.length, 3, '当前布局 1 次 + 两个挪法各 1 次');
+  assert.equal(results.length, 1, '当前布局试布无小台阶，只试布 1 次不展开挪法');
   const base = results[0];
-  assert.deepEqual([base.ok, base.bends, base.vias, base.drc, base.length], [true, 52, 2, 0, 3166.1], '当前布局的试布与 wish route 实测（bench:route B1）一致');
-  assert.deepEqual(base.steps, { VBAT: 1 });
-  assert.match(h.msg, /试布显示 VBAT 有 1 个小台阶/);
-  assert.match(h.msg, /sw 与 prot|prot 与 sw/);
-  assert.match(h.msg, /VBAT 锚点在 x 方向只差 10 mil/);
-  assert.match(h.fix, /A\. sw 的 x 由 1325 改为 1335（试布：小台阶 1→0，总弯 52→\d+，线长 3166\.1→[\d.]+，过孔不变）/);
-  assert.match(h.fix, /B\. prot 的 x 由 1360 改为 1350（试布：小台阶 1→0，总弯 52→\d+，线长 3166\.1→[\d.]+，过孔不变）/);
-  assert.match(h.fix, /C\. 不改/);
-  assert.equal(r.issues.filter((i) => i.level === 'error').length, 0, '提示不阻断：没有任何错误');
-  assert.ok(r.notes.some((n) => /FP-A01：1 处.*试布 3 次/.test(n)));
-  // 选项里写的数字就是副本的试布结果
-  const [, a, b] = results;
-  assert.match(h.fix, new RegExp(`线长 3166\\.1→${a.length}`));
-  assert.match(h.fix, new RegExp(`线长 3166\\.1→${b.length}`));
+  assert.deepEqual([base.ok, base.bends, base.vias, base.drc, base.length], [true, 52, 2, 0, 3145.6], '当前布局的试布与 wish route 实测（bench:route B1）一致');
+  assert.deepEqual(base.steps, {}, 'VBAT 不再产生小台阶');
+  assert.deepEqual(a01(r), [], '无小台阶时不给误报提示');
+  assert.equal(r.issues.filter((i) => i.level === 'error').length, 0);
+  assert.ok(r.notes.some((n) => /FP-A01：有 1 处.*试布验证没有好处.*试布 1 次/.test(n)));
 });
 
 test('L1 模板（led y=40）：VSYS 锚点差 25 mil，但试布没有小台阶，不提示（防止误报）；只试布 1 次', () => {
