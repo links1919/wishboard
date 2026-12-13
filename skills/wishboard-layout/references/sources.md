@@ -79,7 +79,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | WL-RTE-002 | WishBoard 原创 | — | 方阻按铜电阻率计算；由基线问题 #3 归纳 |
 | WL-RTE-003 | WishBoard 原创；参考 conventions §8.5 | — | 由基线问题 #5 归纳 |
 | WL-RTE-004 | WishBoard 原创 | — | — |
-| WL-RTE-005 | design-rules §4.3；conventions §7.5 | 回流路径连续、两层板底层做完整地 | 增加底层跳线 300 mil 阈值（WishBoard 默认值） |
+| WL-RTE-005 | design-rules §4.3；conventions §7.5 | 回流路径连续、两层板底层做完整地 | 改为按结果判定：底层的走线要少而长，不要零散的短跳线；底层非地走线全 ≤ 300 mil 直接通过，有 > 300 mil 且声明了底层地铺铜并提供 `--geometry` 时用 `src/metrics/planes.js` 量底层地平面，最大一块占比 ≥ 99 %（WishBoard 默认值，待校准，依据作者实物板、旧/新引擎与 B1 实测对照）且无死铜即通过，否则不通过；无铺铜声明或缺 `--geometry` 时沿用 ≤ 300 mil 长度判定 |
 | WL-RTE-006 | design-rules §5、§8.4 | 铺铜策略、去孤岛、板边地过孔 | 落地为 `eda.js pour`；缝合过孔单独立为 WL-RTE-012 |
 | WL-RTE-007 | conventions §5.1；作者经验 E1 | 电容地焊盘 100 mil 内有地过孔 | 扩展到所有 GND 贴片焊盘，并允许接地通孔焊盘；按 E1 要求每个地焊盘有自己的过孔（同一器件上相邻、同层直连的引脚算一组）、过孔不压焊盘、同网络过孔边缘到焊盘边缘 ≥ `sameNetViaToPad_mil`（默认 6 mil） |
 | WL-RTE-008 | IPC-2221；design-rules §2.3、§8.3 | 电源换层用过孔阵列 | 改为“至少 2 个过孔 + 孔壁截面积估算” |
@@ -154,7 +154,7 @@ pcb-layout-conventions.md、pcb-design-rules.md、pcb-routing.md、pcb-layout.md
 | 先布电源主干和关键网络，再处理其余网络 | easyeda-agent pcb-routing.md“整板布线顺序与扇出、诊断”一节；行业通用做法 | 改成“先写进 `pcb.tracks`”，与官方流程衔接 |
 | 三种布线方式及取舍 | 官方 eprj3 Skill 的 SKILL.md 和 docs/ai-layout.md | 用自己的话总结三种方式各自的好处和代价；“自动布线是否保留已有走线”标为未验证（任务 03） |
 | 从焊盘长方向引出、同网络相邻焊盘各自引出后再汇合（防连锡） | easyeda-agent pcb-design-rules.md §4.1 | 改写为手写折线的操作步骤 |
-| 一层横、一层竖；小两层板底层只做短跳线；拐角 45° | 行业通用做法；WL-RTE-005、WL-RTE-010 | — |
+| 一层横、一层竖；两层板底层的走线要少而长，不要零散的短跳线，判定看地平面是否仍是一整块；拐角 45° | 行业通用做法；WL-RTE-005、WL-RTE-010 | — |
 
 ## 7. 没有采用的内容
 

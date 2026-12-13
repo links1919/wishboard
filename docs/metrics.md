@@ -97,7 +97,7 @@ LED 的 Vs ≤ Vf、LDO 结温超过上限（默认 125 °C，或 `--tj-max` 给
 | L7 | `rules.json` WL-SIG-002、`references/placement.md` | 晶振到 MCU 引脚走线目标 ≤ 300 mil | 所用 MCU 和晶振的数据手册、应用笔记 |
 | L8 | `rules.json` WL-SIG-003 | 差分对长度差 ≤ 10 %、平行段间距变化 ≤ 20 % | 对应接口规范（USB 2.0 等）和芯片厂的布局指南 |
 | L9 | `rules.json` WL-SIG-006、`references/placement.md` | 晶振正下方所有层禁铺（项目负责人决定的默认做法） | 晶振厂和 MCU 厂的应用笔记（另一派做法是下一层保留完整地） |
-| L10 | `rules.json` WL-RTE-005 | 底层信号跳线 ≤ 300 mil | 实板校准 |
+| L10 | `rules.json` WL-RTE-005、`src/lint/routing.js` | 有底层地铺铜声明且提供 `--geometry` 时，底层存在 > 300 mil 非地走线按底层地平面最大一块占比 ≥ 99 %（WishBoard 默认值，待校准）且死铜 = 0 判定；无铺铜声明或缺 `--geometry` 时沿用 ≤ 300 mil 长度判定 | 实板与多用例校准（99 % 依据作者实物板、旧/新引擎与 B1 实测初定） |
 | L11 | `src/lint/power.js`、`rules.json` WL-PWR-004 | B− 走线 ≤ 300 mil、保护 IC 到 MOSFET ≤ 250 mil | 保护 IC（例如 DW01A）数据手册的布局建议 |
 | L12 | `rules.json` WL-OUT-003、WL-RTE-003、WL-MECH-004，`references/board-outline.md`、`references/routing.md` | 非边缘器件外框、任意走线到板边 ≥ 40 mil；与板边平行、长 ≥ 300 mil 的走线 ≥ 80 mil（标“待校准”） | 嘉立创工艺能力页（板边禁布、V-cut 和铣边要求） |
 | L13 | `rules.json` WL-MECH-002、WL-MECH-003，`references/board-outline.md` | 禁布半径余量 0.3 mm；短边 ≥ 30 mm 默认 M3，否则 M2.5 | ISO 7089 垫圈尺寸已有依据；余量和选型规则按实际外壳核实 |

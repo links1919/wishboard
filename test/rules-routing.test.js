@@ -64,8 +64,46 @@ test('WL-RTE-004 不通过：绕行比值 2.25', () => {
 test('WL-RTE-005 通过：底层只有地走线', () => {
   expectStatus(makeBoard({ tracks: [track('GND', [[100, 100], [900, 100]], 20, 2)] }), 'WL-RTE-005', 'pass');
 });
-test('WL-RTE-005 不通过：底层有 800 mil 长的信号线', () => {
-  expectStatus(makeBoard({ tracks: [track('VCC', [[100, 300], [900, 300]], 10, 2)] }), 'WL-RTE-005', 'fail');
+test('WL-RTE-005 不通过（无铺铜声明按旧长度判定）：底层有 800 mil 长的信号线', () => {
+  const r = expectStatus(makeBoard({ tracks: [track('VCC', [[100, 300], [900, 300]], 10, 2)] }), 'WL-RTE-005', 'fail');
+  assert.match(r.evidence.join('\n'), /未在 meta\.layout\.pours 中声明底层地铺铜/);
+  assert.match(r.evidence.join('\n'), /800\.0 mil/);
+});
+test('WL-RTE-005 通过：有底层地铺铜与 geometry，底层 600 mil 长线但底层地平面仍完整（≥ 99 % 且 0 死铜）', () => {
+  const b = makeBoard({
+    width: 1000, height: 600,
+    tracks: [track('VCC', [[200, 300], [800, 300]], 10, 2)],
+    vias: [via('GND', 100, 100)],
+    meta: { layout: { pours: [{ net: 'GND', layers: [1, 2], outline: [0, 0, 1000, 600] }] } }
+  });
+  const r = expectStatus(b, 'WL-RTE-005', 'pass');
+  const txt = r.evidence.join('\n');
+  assert.match(txt, /100\.00 %/);
+  assert.match(txt, /死铜 0 块/);
+  assert.match(txt, /600\.0 mil/);
+});
+test('WL-RTE-005 不通过：有底层地铺铜与 geometry，底层长线把地平面切成两半（< 99 % 或产生死铜）', () => {
+  const b = makeBoard({
+    width: 1000, height: 600,
+    tracks: [track('VCC', [[0, 300], [1000, 300]], 12, 2)],
+    vias: [via('GND', 100, 100)],
+    meta: { layout: { pours: [{ net: 'GND', layers: [1, 2], outline: [0, 0, 1000, 600] }] } }
+  });
+  const r = expectStatus(b, 'WL-RTE-005', 'fail');
+  const txt = r.evidence.join('\n');
+  assert.match(txt, /最大一块占比 \d+\.\d+ %/);
+  assert.match(txt, /死铜 1 块/);
+  assert.match(txt, /1000\.0 mil/);
+});
+test('WL-RTE-005 不通过（缺少 geometry 按旧长度判定）：有铺铜声明但无 geometry 时底层长线仍不通过', () => {
+  const b = makeBoard({
+    width: 1000, height: 600,
+    tracks: [track('VCC', [[200, 300], [800, 300]], 10, 2)],
+    vias: [via('GND', 100, 100)],
+    meta: { layout: { pours: [{ net: 'GND', layers: [1, 2], outline: [0, 0, 1000, 600] }] } }
+  });
+  const r = expectStatus({ design: b.design, geometry: null }, 'WL-RTE-005', 'fail');
+  assert.match(r.evidence.join('\n'), /缺少 --geometry/);
 });
 
 // ---------------------------------------------------------------- WL-RTE-007

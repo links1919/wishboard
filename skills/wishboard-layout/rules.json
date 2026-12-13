@@ -678,11 +678,11 @@
       "severity": "should",
       "appliesWhen": "两层板",
       "rationale": "两层板的回流主要走底层地铜。底层被信号线切成长条时，回流被迫绕行，回路面积变大。",
-      "howToApply": "底层尽量整片铺 GND；底层信号线只做短跳线（≤ 300 mil，WishBoard 默认值），走向与顶层的主要走线垂直；大电流回路正下方保持地铜连续。",
+      "howToApply": "底层尽量整片铺 GND；底层的走线要少而长，不要零散的短跳线；判定看地平面是否仍是一整块（有底层地铺铜声明且提供 --geometry 时，底层存在 > 300 mil 非地走线要求底层地平面最大一块占比 ≥ 99 % 且死铜 0 块；99 % 为 WishBoard 默认值，待校准）；大电流回路正下方保持地铜连续。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：pcb.tracks（layer = 2）。判定：底层每条非 GND 走线的长度 ≤ 300 mil。地铜是否连续要在客户端铺铜后看（见 WL-RTE-006）。"
+        "method": "数据：pcb.tracks（layer = 2）、meta.layout.pours、--geometry。判定：仅适用于两层板。底层非 GND 走线全部 ≤ 300 mil 时通过；存在 > 300 mil 的非 GND 走线时，若有底层地铺铜声明（meta.layout.pours）且提供 --geometry，用 src/metrics/planes.js 量底层地平面，最大一块占比 ≥ 99 %（WishBoard 默认值，待校准）且没有死铜则通过，否则不通过，证据写出占比、死铜数和超长走线；没有底层地铺铜声明或缺少 --geometry 时沿用 ≤ 300 mil 长度判定。客户端铺铜后的孤岛与缝合过孔另见 WL-RTE-006。"
       },
       "source": "easyeda-agent pcb-design-rules.md §4.3、pcb-layout-conventions.md §7.5 改写",
       "baselineFinding": null

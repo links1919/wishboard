@@ -173,7 +173,7 @@ test('绕远提醒：走线超过曼哈顿距离 3 倍的连接，第 7 步照�
 
 // SW1 外移后 B1 的 VBAT 从开关上方经过，VSYS 用一对换层孔跨过 VBAT；B2 仍为零。
 // ---------------------------------------------------------------- 11. 基准 B1、B2
-for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1', benchB1, 2, 2, 39, 37], ['B2', benchB2, 0, 0, 41, 38]]) {
+for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1', benchB1, 2, 2, 40, 38], ['B2', benchB2, 0, 0, 41, 38]]) {
   test(`基准 ${name}：全部布通、drc-lite 0 错误、没有 must 级 fail 或 unknown、lint 通过率 ≥ 80 %、布线 ≤ 10 s、非地过孔不增、工具走线无超 diagMax 斜线`, async () => {
     const b = await fn();
     assert.deepEqual(b.nets.failed, []);
@@ -191,7 +191,10 @@ for (const [name, fn, maxRouteVias, maxNonGndVias, minLint, minLint59] of [['B1'
     for (const id of ['WL-PART-005', 'WL-PART-006', 'WL-PART-007', 'WL-MECH-008', 'WL-RTE-014', 'WL-RTE-017', 'WL-RTE-018', ...(name === 'B2' ? ['WL-RTE-015', 'WL-RTE-016'] : [])]) {
       assert.equal(b.lint.status[id], 'pass', `${name} ${id}`);
     }
-    if (name === 'B1' && b.vias.route === 2) assert.equal(b.lint.status['WL-RTE-015'], 'pass', '04d2 改按进底层固定代价后消除 70 mil 短跳线，WL-RTE-015 通过');
+    if (name === 'B1' && b.vias.route === 2) {
+      assert.equal(b.lint.status['WL-RTE-015'], 'pass', '04d2 改按进底层固定代价后消除 70 mil 短跳线，WL-RTE-015 通过');
+      assert.equal(b.lint.status['WL-RTE-005'], 'pass', 'WL-RTE-005 改为按底层地平面完整性判定后，B1 底层地平面 100 % 完整无死铜，通过');
+    }
     assert.ok(b.vias.route <= maxRouteVias, `${name} 自动换层过孔 ${b.vias.route} > ${maxRouteVias}`);
     assert.ok(b.vias.nonGndTotal <= maxNonGndVias, `${name} 整板非地过孔 ${b.vias.nonGndTotal} > ${maxNonGndVias}`);
     assert.ok(b.elapsed_ms <= 10000, `布线耗时 ${b.elapsed_ms} ms`);

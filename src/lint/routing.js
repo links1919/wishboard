@@ -2,6 +2,7 @@
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
+import { groundPlanes } from '../metrics/planes.js';
 import { protectionCircuit, WHOLE_BOARD_SHORT, WHOLE_BOARD_NOTE } from './power-nets.js';
 import { exposedPad } from './thermal.js';
 import {
@@ -216,7 +217,19 @@ function rte004(ctx) {
   return pass([`检查 ${checked} 条走线（两端点曼哈顿距离 ≥ 150 mil），最大比值 ${worst.ratio.toFixed(2)}（${trackName(worst.t)}）≤ 1.3`]);
 }
 
-/** WL-RTE-005 两层板底层以地为主 */
+const BOTTOM_GROUND_MIN_SHARE = 0.99; // 99 %（WishBoard 默认值，待校准）
+
+function hasBottomGroundPour(ctx) {
+  if (ctx.layout.pours.some((p) => ctx.isGround(p.net) && p.layers.includes(2))) return true;
+  const raw = Array.isArray(ctx.layout.raw && ctx.layout.raw.pours) ? ctx.layout.raw.pours : [];
+  return raw.some((p) => {
+    if (!p || typeof p !== 'object' || !p.net || !ctx.isGround(String(p.net))) return false;
+    const layers = Array.isArray(p.layers) ? p.layers.map(Number) : [Number(p.layer) || 1];
+    return layers.includes(2);
+  });
+}
+
+/** WL-RTE-005 两层板底层以地为主，回流路径连续 */
 function rte005(ctx) {
   if (ctx.board.layers !== 2) return na([`板子是 ${ctx.board.layers} 层`]);
   const bottom = ctx.tracks.filter((t) => t.layer === 2);
@@ -224,8 +237,32 @@ function rte005(ctx) {
   const sig = bottom.filter((t) => !ctx.isGround(t.net));
   const long = sig.filter((t) => G.polylineLength(t.points) > 300);
   const ev = [`底层 ${bottom.length} 条走线，其中非地网络 ${sig.length} 条${sig.length ? `（${[...new Set(sig.map((t) => t.net))].join('、')}）` : ''}`];
-  if (long.length) return fail(ev.concat(`超过 300 mil 的底层跳线：${long.map((t) => `${trackName(t)} ${f1(G.polylineLength(t.points))} mil`).join('；')}`), '底层信号线只做短跳线（≤ 300 mil），长线移到顶层');
-  return pass(ev.concat(sig.length ? '底层非地走线都 ≤ 300 mil' : '底层全部是地走线').concat('地铜是否连续要在客户端铺铜后确认（WL-RTE-006）'));
+  if (!long.length) {
+    return pass(ev.concat(sig.length ? '底层非地走线都 ≤ 300 mil' : '底层全部是地走线').concat('地铜是否连续要在客户端铺铜后确认（WL-RTE-006）'));
+  }
+  const longDesc = long.map((t) => `${trackName(t)} ${f1(G.polylineLength(t.points))} mil`).join('；');
+  if (ctx.hasGeometry && hasBottomGroundPour(ctx)) {
+    const [bot] = groundPlanes(ctx, { layers: [2] });
+    const share = bot && bot.maxShare != null ? bot.maxShare : 0;
+    const dead = bot ? bot.deadCount : 0;
+    const islands = bot ? bot.islands : 0;
+    const sharePct = (share * 100).toFixed(2);
+    const evPlane = ev.concat(
+      `超过 300 mil 的底层非地走线：${longDesc}`,
+      `底层地平面：最大一块占比 ${sharePct} %（阈值 ≥ 99 %，WishBoard 默认值，待校准），岛数 ${islands}，死铜 ${dead} 块`
+    );
+    if (bot && bot.maxShare != null && share >= BOTTOM_GROUND_MIN_SHARE && dead === 0) {
+      return pass(evPlane.concat('底层地平面保持完整（最大块 ≥ 99 % 且无死铜），回流路径连续'));
+    }
+    return fail(evPlane, '底层的走线要少而长，不要零散的短跳线，并避免纵横切割底层地平面（使最大一块占比 ≥ 99 % 且无死铜）');
+  }
+  const fallbackWhy = !ctx.hasGeometry
+    ? '缺少 --geometry，无法评估底层地平面完整性，沿用 ≤ 300 mil 长度判定'
+    : '未在 meta.layout.pours 中声明底层地铺铜，沿用 ≤ 300 mil 长度判定';
+  return fail(
+    ev.concat(`超过 300 mil 的底层非地走线：${longDesc}`, fallbackWhy),
+    '底层的走线要少而长，不要零散的短跳线；判定看地平面是否仍是一整块（声明底层地铺铜并提供 --geometry，或将超长走线移到顶层）'
+  );
 }
 
 /** 二分图最大匹配：每个焊盘分到自己的过孔。wish route 的 GND 扇出复用它，保证和 lint 的判定一致。 */
