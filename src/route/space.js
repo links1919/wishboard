@@ -7,6 +7,7 @@ import * as G from '../geom/index.js';
 import { buildObstacles, querySegment, shapeBBox, ObstacleIndex } from '../drc-lite/geometry.js';
 import { buildContext } from '../lint/context.js';
 import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
+import { resolveProvenance, isManualSource } from './provenance.js';
 
 const COPPER = new Set(['pad', 'track', 'via']);
 export { ZONE_MARGIN } from '../lint/zones.js';
@@ -40,7 +41,18 @@ export class Space {
     this.geometry = geometry;
     this.p = params;
     const { obstacles, board, rules } = buildObstacles(design, geometry);
+    const prov = resolveProvenance(design);
+    for (const o of obstacles) {
+      if (o.kind === 'track' && o.track != null) {
+        const src = prov.tracks[o.track];
+        if (isManualSource(src)) o.manualSource = src;
+      } else if (o.kind === 'via' && o.via != null) {
+        const src = prov.vias[o.via];
+        if (isManualSource(src)) o.manualSource = src;
+      }
+    }
     this.fixedObs = obstacles;
+    this.padObs = obstacles.filter((o) => o.kind === 'pad');
     this.board = board;
     this.rules = rules;
     this.counters = { limitHits: 0 }; // A* 展开数触顶（maxExpansions）的次数，写进报告 stats.expansion_limit_hits
@@ -369,14 +381,16 @@ export class Space {
     return querySegment(fixed, { layer, net, a, b, width }, this.clearance, { board: this.board, edgeClearance: this.edgeClearance, isGround: this.isGround, then: extra ? [auto, extra] : [auto] });
   }
 
-  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */
+  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad（与 buildVia 使用同一份 o.shape 精确形状）。 */
   checkVia(net, at, extra = null) {
     const D = this.via.D;
     const bad = [];
     for (const L of [1, 2]) bad.push(...this.check(net, L, at, at, D, extra));
-    for (const p of this.ctx.pads) {
-      const gap = G.pointRectDist(at, p.rect) - D / 2;
-      if (gap < -1e-6 || (p.net === net && gap < this.p.sameNetViaToPad - 1e-6)) bad.push({ obstacle: { id: `pad ${p.ref}.${p.num}`, kind: 'pad', net: p.net, ref: p.ref }, distance: gap });
+    for (const o of this.padObs) {
+      const gap = pointShapeDist(at, o.shape) - D / 2;
+      if (gap < -1e-6 || (o.net === net && gap < this.p.sameNetViaToPad - 1e-6)) {
+        bad.push({ obstacle: { id: o.id, kind: 'pad', net: o.net, ref: o.ref }, distance: gap });
+      }
     }
     return bad;
   }

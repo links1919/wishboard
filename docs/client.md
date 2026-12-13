@@ -177,7 +177,11 @@ node bin/wish.js readback --design <design.json> --from <reports/readback.json> 
 
 - 同网络、同层、同线宽、首尾相接的线段串成一条 `pcb.tracks` 折线，T 形接头处断开；过孔原样写进 `pcb.vias`；
   圆弧按弦近似。泪滴铜皮和铺铜不读成走线，只报告数量。
-- `meta.wishboard.unrouted` 里已经布通的网络删掉；`meta.wishboard.readback` 记下来源和数量。
+- `meta.wishboard.unrouted` 里已经布通的网络删掉；`meta.wishboard.readback` 记下来源和数量；
+- **走线来源更新与作者手画保护**：`readback` 按线段（网络、层、线宽、位置）和过孔逐条与原 `design.json` 核对，一致的沿用原来源（`tool` / `model` / `author`），其余一律记为 `author` 并写入 `meta.wishboard.routing.provenance`。作者手画关键网络的标准用法：
+  1. 在嘉立创 EDA 客户端里画好关键走线和过孔；
+  2. 运行 `wish readback --design <design.json> --project <工程目录> --out <after-rb.json> --geometry <geometry.json>` 读回（离线可用 `--from <readback.json>`）；
+  3. 运行 `wish route --design <after-rb.json> --geometry <geometry.json> --out <final.json>` 补齐其余未布通网络——作者画的走线和过孔会被当作固定障碍逐字节保留，不会被删除或挪动（只有加 `--release <网络>` 或 `--strip-tracks` 才会放开）。
 - 给了 `--geometry` 就接着跑 lint-pcb 和 drc-lite（退出码 1 表示 drc-lite 有错误或 lint must 级不通过）。
 - 布线基准 B4（`node tools/bench-b4.js`，[route-bench.md](route-bench.md) 第 9 节）就是用它把客户端自动布线的结果读回来复核的。
 

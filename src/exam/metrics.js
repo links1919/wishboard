@@ -1,12 +1,9 @@
 import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
-import { foreignCopper, sensitiveZones } from '../lint/zones.js';
-import { inspectDiagonals, inspectShortJumpers, inspectRouteBends, inspectTeeJunctions, inspectDeadEnds } from '../lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../lint/load.js';
 import { runLint } from '../lint/index.js';
-import { runDrcLite, connectivity } from '../drc-lite/check.js';
+import { measureRouting } from '../metrics/routing.js';
 import { mirror, facing } from './placement.js';
-import { planes } from './planes.js';
 
 const r = n => G.round(n, 2);
 // Prim；等权时保留位号、焊盘号顺序中先到的边。
@@ -77,32 +74,34 @@ export function distances(ctx, parts) {
 
 export function measure({design,geometry}, parts) {
   const ctx = buildContext({ design,geometry });
-  const drc = runDrcLite(design,geometry), conn = connectivity(design,geometry);
+  const rm = measureRouting(design, geometry, { ctx, includeCongestion: false });
   const lint = runLint({ design,geometry,rulesDoc: loadRules(DEFAULT_RULES) });
   const rate = lint.summary.passRate;
   const gnd = ctx.vias.filter(v => ctx.isGround(v.net));
   const distancesG = ctx.pads.filter(q => ctx.isGround(q.net)).map(q => Math.min(...gnd.map(v => G.dist(q.at,v.at))));
-  const need = conn.nets.filter(n => !ctx.isGround(n.net) && n.pads > 1);
-  const dead = inspectDeadEnds(ctx).deadEnds;
-  const dia = inspectDiagonals(ctx.tracks,ctx.pads,{ diagMax: ctx.layout.diagMax || 50 });
-  const under = sensitiveZones(ctx).filter(z => z.part.kind === 'crystal').flatMap(z => foreignCopper(ctx,z).tracks);
+  const dead = rm.deadEnds.list;
+  const planeRows = rm.planes.map(p => ({ 岛数: p.islands, 最大占比: p.maxShare, 死铜数: p.deadCount, '死铜面积mil²': p.deadArea_mil2 }));
   const stats = { ...wires(ctx), ...distances(ctx,parts),
     摆放规则: Object.fromEntries(lint.results.filter(x => /^WL-(PART|OUT|MECH)-/.test(x.id)).map(x => [x.id,x.status])),
-    布通: `${need.filter(n => n.connected).length}/${need.length}`, 未通: conn.unconnected,
-    非地过孔: ctx.vias.length-gnd.length, 地过孔: gnd.length,
-    非地线长: r(ctx.tracks.reduce((s,t) => s+(ctx.isGround(t.net) ? 0 : G.polylineLength(t.points)),0)),
-    弯数: inspectRouteBends(ctx).totalBends, T形接头: inspectTeeJunctions(ctx).tees.length, 死头: dead.length,
-    斜段: dia.diagCount, 最长斜段: r(dia.maxDiag), 超限斜段: dia.tooLong.length,
-    DRC错误: drc.errors.length, lint: `${rate.pass}/${rate.of}`, 短跳线: inspectShortJumpers(ctx).suspicious.length,
-    晶振下异网走线: new Set(under.map(t => t.index)).size,
+    布通: rm.connectivity.ratio, 未通: rm.connectivity.unconnected,
+    非地过孔: ctx.vias.length - gnd.length, 地过孔: gnd.length,
+    非地线长: rm.length.nonGnd_mil,
+    弯数: rm.bends.total, T形接头: rm.tees.total, 死头: dead.length,
+    斜段: rm.diagonals.count, 最长斜段: rm.diagonals.max_mil, 超限斜段: rm.diagonals.overDiagMax,
+    DRC错误: rm.drc.errors, lint: `${rate.pass}/${rate.of}`, 短跳线: rm.shortJumpers.count,
+    晶振下异网走线: rm.sensitiveZones.crystalTrackCount,
     地孔最远: !distancesG.length ? null : gnd.length ? r(Math.max(...distancesG)) : '无地孔',
-    地孔超过100: distancesG.filter(x => x>100).length, 地平面: planes(ctx) };
+    地孔超过100: distancesG.filter(x => x>100).length, 地平面: planeRows };
   const electrical = lint.results.filter(x => /^WL-(PWR|SIG)-/.test(x.id) && x.status === 'fail');
+  // 任务 04d1 第 2.1 节：布通与 DRC 同在第一级（能不能用 → 电气 → 美观），防止漏布的板凭更完整的地平面胜出
   stats.逐级结论 = {
-    安全: drc.errors.length ? `DRC 错误 ${drc.errors.length}，需修正` : '离线 DRC 无错误',
-    电气: electrical.length || dead.length ? `电源/信号规则未过 ${electrical.length}，死头 ${dead.length}` : '未见电源/信号规则失败或死头',
-    布通: stats.未通.length ? `仍有 ${stats.未通.length} 个非地断网` : '非地全通',
-    美观: stats.未通.length ? '未全通，不比较美观' : `短跳线 ${stats.短跳线}，超限斜段 ${stats.超限斜段}`
+    能不能用: (rm.drc.errors || stats.未通.length)
+      ? `DRC 错误 ${rm.drc.errors}，非地未通 ${stats.未通.length}`
+      : '离线 DRC 无错误，非地全通',
+    电气: electrical.length || dead.length || rm.sensitiveZones.count
+      ? `电源/信号规则未过 ${electrical.length}，晶振/电感下异网铜 ${rm.sensitiveZones.count}，死头 ${dead.length}`
+      : '未见电源/信号规则失败、敏感区异网铜或死头',
+    美观: (rm.drc.errors || stats.未通.length) ? '未全通或有 DRC 错误，不比较美观' : `非地过孔 ${stats.非地过孔}，短跳线 ${stats.短跳线}，超限斜段 ${stats.超限斜段}`
   };
-  return { stats, dead, drc: drc.errors, opens: conn.nets.filter(n => !n.connected), failures: lint.results.filter(x => x.status === 'fail') };
+  return { stats, dead, drc: rm.drc.list, opens: rm.connectivity.nets.filter(n => !n.connected), failures: lint.results.filter(x => x.status === 'fail') };
 }

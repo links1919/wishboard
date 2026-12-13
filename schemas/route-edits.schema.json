@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wish route edit 操作清单",
+  "description": "按线段修改布线的原子操作列表（wish route edit --edits edits.json）。每条操作按顺序执行，全部合法才写出结果，否则整组不执行。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "routesHash", "edits"],
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "格式版本，固定为 1"
+    },
+    "routesHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "原 design.json 的布线指纹（tools/routes-hash.js），对不上就拒绝执行，防止删错线"
+    },
+    "edits": {
+      "type": "array",
+      "minItems": 1,
+      "description": "按顺序执行的操作列表",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "reason"],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["rip", "draw", "route"],
+            "description": "操作类型：rip 删除、draw 模型亲自画（来源记 model）、route 工具按提示寻路（来源记 tool）"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "修改原因（必填，写进报告）"
+          },
+          "target": {
+            "type": "string",
+            "description": "rip：单个编号（走线 t12、线段 t12.3、过孔 v7）"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "rip：多个编号列表"
+          },
+          "net": {
+            "type": "string",
+            "minLength": 1,
+            "description": "网络名（rip 按焊盘/区域删、draw、route 时必填）"
+          },
+          "between": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "string" },
+            "description": "rip：某网络里两个焊盘之间的那一段，例如 [\"C1.2\", \"U1.3\"]"
+          },
+          "region": {
+            "description": "rip 或 route：区域（@C3、@C3:F4、edge:top/150 或 [x1, y1, x2, y2]）",
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": { "type": "number" }
+              }
+            ]
+          },
+          "layer": {
+            "type": "integer",
+            "enum": [1, 2],
+            "description": "层号：1 顶层，2 底层"
+          },
+          "layers": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "enum": [1, 2] },
+            "description": "route：允许使用的层（默认 [1, 2]）"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "线宽（mil）；不能比声明线宽窄（焊盘处局部收窄除外）"
+          },
+          "points": {
+            "type": "array",
+            "minItems": 2,
+            "description": "draw：折线顶点列表，每项为 [x, y]、焊盘（C1.2）或已有过孔/走线引用",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "number" }
+                },
+                { "type": "string", "minLength": 1 }
+              ]
+            }
+          },
+          "vias": {
+            "type": "array",
+            "description": "draw：要添加的过孔列表",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["at"],
+              "properties": {
+                "at": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "number" }
+                },
+                "diameter": { "type": "number", "exclusiveMinimum": 0 },
+                "drill": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          },
+          "from": {
+            "description": "route：起点（焊盘如 C1.2、过孔如 v7、或坐标 [x, y]）",
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number" }
+              }
+            ]
+          },
+          "to": {
+            "description": "route：终点（焊盘如 U1.3、过孔如 v8、或坐标 [x, y]）",
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number" }
+              }
+            ]
+          },
+          "via": {
+            "type": "array",
+            "description": "route：建议经过点（[x, y] 列表）",
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "number" }
+            }
+          },
+          "corridor": {
+            "description": "route：限定走廊区域（同 region，支持单个区域或区域数组）",
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": { "type": "number" }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "anyOf": [
+                    { "type": "string", "minLength": 1 },
+                    {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": { "type": "number" }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "maxVias": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "route：允许使用的最大过孔数（0 表示单层不换层）"
+          }
+        }
+      }
+    }
+  }
+}

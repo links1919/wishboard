@@ -262,6 +262,10 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
     const m = routingMeta ? clone(routingMeta) : {};
     if (trimInfo) {
       if (m.auto && m.auto.tracks) m.auto.tracks.from -= trimInfo.removedOrig.filter((i) => i < m.auto.tracks.from).length;
+      if (m.provenance && Array.isArray(m.provenance.tracks)) {
+        const drop = new Set(trimInfo.removedOrig);
+        m.provenance.tracks = m.provenance.tracks.filter((_, idx) => !drop.has(idx));
+      }
       m.trimmed = trimInfo.trimmed;
       if (m.teardrops !== undefined) m.teardrops = trimInfo.teardrops.after;
     }

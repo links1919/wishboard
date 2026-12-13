@@ -1247,7 +1247,7 @@ function candidatesSingle(part, blockOrient, polDirs, ctx, constraints, block, e
 }
 
 /** 为一个子组生成排好序的候选摆放列表（几何不交叉的优先在前）。 */
-export function planGroupCandidates(group, block, ctx, constraints, { blockOrient, polDirs, minGap = 20, blockAnchors = [] } = {}) {
+export function planGroupCandidates(group, block, ctx, constraints, { blockOrient, polDirs, minGap = 20, blockAnchors = [], protectedTracks = [] } = {}) {
   const pref = preferredAxis(group, ctx);
   const groupSet = new Set(group.map((p) => p.id));
   const others = block.passives.filter((p) => !groupSet.has(p.id));
@@ -1270,10 +1270,34 @@ export function planGroupCandidates(group, block, ctx, constraints, { blockOrien
     }
     raw.push(...candidates2D(group, blockOrient, polDirs, ctx, constraints, block, minGap, blockAnchors, groupSet));
   }
-  for (const c of raw) {
+  // 把手动走线（model/author）作为固定障碍：剔除新焊盘会撞到异网手动走线的候选（任务 04d1 第 4.2.3 节）
+  const clr = Number(ctx.pcbRules && ctx.pcbRules.clearance) || 10;
+  const collidesProtected = (c) => {
+    if (!protectedTracks.length) return false;
+    for (const p of group) {
+      const pl = c.map.get(p.id);
+      if (!pl) continue;
+      const pads = geomAt(p, pl).pads;
+      for (const pd of pads) {
+        const pdLayers = pd.layers || (pd.tht ? [1, 2] : [1]);
+        for (const t of protectedTracks) {
+          if (!pdLayers.includes(t.layer) || t.net === pd.net) continue;
+          const pts = t.points || [];
+          const half = (Number(t.width) || 0) / 2;
+          for (let i = 1; i < pts.length; i += 1) {
+            if (G.segRectDist(pts[i - 1], pts[i], pd.rect) - half < clr - 1e-6) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+  const filteredRaw = protectedTracks.length ? raw.filter((c) => !collidesProtected(c)) : raw;
+  const workRaw = filteredRaw.length ? filteredRaw : raw;
+  for (const c of workRaw) {
     c.score = scoreCandidate(c.ev, c.valMetrics, c.disp, c.axis === pref, { preserveDfm002 });
   }
-  raw.sort((a, b) => b.score - a.score || a.disp - b.disp || a.axis.localeCompare(b.axis));
+  workRaw.sort((a, b) => b.score - a.score || a.disp - b.disp || a.axis.localeCompare(b.axis));
   // 几何预检筛选：优先挑不交叉（crossings === 0）的候选并覆盖不同形状/排列/翻转，避免把明显交叉的候选送给 wish route
   const top = [];
   const seen = new Set();
@@ -1284,8 +1308,8 @@ export function planGroupCandidates(group, block, ctx, constraints, { blockOrien
     top.push(c);
     return true;
   };
-  const dfmPool = preserveDfm002 ? raw.filter((c) => c.ev.flipped === 0) : raw;
-  const active = dfmPool.length ? dfmPool : raw;
+  const dfmPool = preserveDfm002 ? workRaw.filter((c) => c.ev.flipped === 0) : workRaw;
+  const active = dfmPool.length ? dfmPool : workRaw;
   const minCx = active.length ? Math.min(...active.map((c) => c.ev.crossings)) : 0;
   const crossingFree = active.filter((c) => c.ev.crossings === 0);
   const pool = active.filter((c) => c.ev.crossings === minCx);
@@ -1300,7 +1324,7 @@ export function planGroupCandidates(group, block, ctx, constraints, { blockOrien
   // 若最优交叉层候选不足 6 个，最多补 2 个高分备选（仍须通过 wish route 与过孔数不增复核）
   if (pool.length && top.length < 6) {
     let extra = 0;
-    for (const c of raw) {
+    for (const c of workRaw) {
       if (top.length >= 8 || extra >= 2) break;
       if (push(c)) extra += 1;
     }

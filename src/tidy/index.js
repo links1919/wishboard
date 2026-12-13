@@ -11,6 +11,7 @@ import { loadRules, DEFAULT_RULES, InputError } from '../lint/load.js';
 import { blockPassives, isTwoPinPassive, passiveCenter } from '../lint/partition.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { routeDesign } from '../route/router.js';
+import { resolveProvenance, writeProvenance, isManualSource } from '../route/provenance.js';
 import { declaredWidth, powerTrunkWidth } from '../metrics/widths.js';
 import { loadLibrary, validateBlock } from '../blocks/load.js';
 import { checkBlock, filterLint } from '../blocks/check.js';
@@ -148,7 +149,7 @@ function isThermalVia(v, pads) {
 }
 
 /** 整板模式：删掉受影响网络中工具生成的走线（及因器件挪动断开或碰撞的走线/非导热过孔），交给 wish route 重布。 */
-function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = true } = {}) {
+function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = true, protectManual = true } = {}) {
   if (!route) return { ok: true, design: newDesign, routed: false, report: null };
   const hadTracks = Array.isArray(oldDesign.pcb && oldDesign.pcb.tracks) && oldDesign.pcb.tracks.length > 0;
   if (!hadTracks) return { ok: true, design: newDesign, routed: false, report: null };
@@ -161,10 +162,17 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
   const oldMovedPads = oldCtx.pads.filter((p) => movedSet.has(p.ref));
   const newMovedPads = newCtx.pads.filter((p) => movedSet.has(p.ref));
   const affectedNets = new Set(oldMovedPads.map((p) => p.net).filter(Boolean));
-  const autoMeta = d.meta && d.meta.wishboard && d.meta.wishboard.routing && d.meta.wishboard.routing.auto;
-  const hasAuto = !!(autoMeta && autoMeta.tracks);
-  const inAutoTracks = (ti) => hasAuto && ti >= autoMeta.tracks.from && ti < autoMeta.tracks.from + autoMeta.tracks.count;
-  const inAutoVias = (vi) => hasAuto && autoMeta.vias && vi >= autoMeta.vias.from && vi < autoMeta.vias.from + autoMeta.vias.count;
+  const routingMeta = d.meta && d.meta.wishboard && d.meta.wishboard.routing;
+  const prov = resolveProvenance(d);
+  const hasProv = !prov.legacy;
+  const hasLegacyAuto = prov.legacy && !!(routingMeta && routingMeta.auto && (routingMeta.auto.tracks || routingMeta.auto.vias));
+  // 当输入设计带有 provenance / routing 记录（protectManual=true）时，严格保护手动走线（model/author），绝不删除；
+  // 原始未标注走线来源的基线板（如 T1）沿用原有整板整理行为。
+  const isProtectedTrack = (ti) => protectManual && ((hasProv && isManualSource(prov.tracks[ti])) || hasLegacyAuto);
+  const isProtectedVia = (vi) => protectManual && ((hasProv && isManualSource(prov.vias[vi])) || hasLegacyAuto);
+  const inAutoTracks = (ti) => hasProv && prov.tracks[ti] === 'tool';
+  const inAutoVias = (vi) => hasProv && prov.vias[vi] === 'tool';
+  const hasAuto = hasProv || hasLegacyAuto;
   const hasGroundPour = newCtx.layout.pours.some((x) => newCtx.isGround(x.net));
 
   const trackTouchesOldPad = (t) => t.points.length >= 2 && [t.points[0], t.points[t.points.length - 1]].some((e) =>
@@ -190,6 +198,7 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
   const dropTracks = new Set();
   const extraNets = new Set();
   (d.pcb.tracks || []).forEach((t, ti) => {
+    if (isProtectedTrack(ti)) return;
     const isAff = t.net && affectedNets.has(t.net);
     const isGnd = t.net && newCtx.isGround(t.net);
     if (trackCollidesNewPad(t)) {
@@ -199,7 +208,7 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
     }
     if (isAff) {
       if (hasAuto) {
-        if (inAutoTracks(ti) || trackTouchesOldPad(t)) dropTracks.add(ti);
+        if (inAutoTracks(ti) || (!protectManual && trackTouchesOldPad(t))) dropTracks.add(ti);
       } else if (!isGnd || hasGroundPour || trackTouchesOldPad(t)) {
         dropTracks.add(ti);
       }
@@ -208,6 +217,7 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
   // 若非受影响网络因碰撞被删了其中一条走线，且是工具生成走线或无 auto 元数据，则清掉该网工具走线便于完整重布
   if (extraNets.size) {
     (d.pcb.tracks || []).forEach((t, ti) => {
+      if (isProtectedTrack(ti)) return;
       if (!t.net || !extraNets.has(t.net)) return;
       if (!hasAuto || inAutoTracks(ti)) dropTracks.add(ti);
     });
@@ -228,6 +238,7 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
   const dropVias = new Set();
   (d.pcb.vias || []).forEach((v, vi) => {
     if (isThermalVia(v, newCtx.pads)) return;
+    if (isProtectedVia(vi)) return;
     if (viaCollidesNewPad(v)) { dropVias.add(vi); return; }
     const isAff = v.net && (affectedNets.has(v.net) || extraNets.has(v.net));
     const isGnd = v.net && newCtx.isGround(v.net);
@@ -239,13 +250,28 @@ function rerouteWholeBoard(oldDesign, newDesign, geometry, movedIds, { route = t
     }
   });
 
-  d.pcb.tracks = (d.pcb.tracks || []).filter((_, i) => !dropTracks.has(i));
-  d.pcb.vias = (d.pcb.vias || []).filter((_, i) => !dropVias.has(i));
+  const keptTrackSrc = [];
+  d.pcb.tracks = (d.pcb.tracks || []).filter((_, i) => {
+    if (dropTracks.has(i)) return false;
+    keptTrackSrc.push(hasProv ? prov.tracks[i] : 'author');
+    return true;
+  });
+  const keptViaSrc = [];
+  d.pcb.vias = (d.pcb.vias || []).filter((_, i) => {
+    if (dropVias.has(i)) return false;
+    keptViaSrc.push(hasProv ? prov.vias[i] : 'author');
+    return true;
+  });
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
+  if (protectManual && (hasProv || hasLegacyAuto)) {
+    // 保留剩余走线的 provenance，使后续 routeDesign 继续保护手动走线（不会把 tool 线锁死，也不会放开 author/model）
+    writeProvenance(d, keptTrackSrc, keptViaSrc);
+  }
 
   const wb = d.meta && d.meta.wishboard;
   const baseOpts = {
     stripTracks: false,
+    keepToolTracks: true,
     fanout: true,
     stitch: hasGroundPour,
     diagnose: false,
@@ -327,6 +353,12 @@ export function tidyDesign(design, geometry, opts = {}) {
   };
 
   let current = clone(design);
+  const protectManual = !!(design.meta && design.meta.wishboard && design.meta.wishboard.routing);
+  const protectedTracksOf = (d) => {
+    if (!protectManual) return [];
+    const pr = resolveProvenance(d);
+    return (d.pcb && d.pcb.tracks ? d.pcb.tracks : []).filter((_, i) => isManualSource(pr.tracks[i]));
+  };
   const initialEval = evalState(current, geometry, rulesDoc, { blockFilter: blockLintFilter });
   const initialCtx = buildContext({ design: current, geometry });
   const targetBlocks = selectTargetBlocks(initialCtx, blockFilterOpt);
@@ -423,7 +455,7 @@ export function tidyDesign(design, geometry, opts = {}) {
         && beforeBlockScore.crossings === 0
         && !liveGroup.some((p) => Math.min(...Object.values(G.edgeDistances(p.bbox, curCtx.board.width, curCtx.board.height, curCtx.board.cornerRadius || 0))) < 40 - 1e-6);
 
-      const planned = planGroupCandidates(liveGroup, liveBlock, curCtx, constraints, { blockOrient, polDirs, minGap, blockAnchors });
+      const planned = planGroupCandidates(liveGroup, liveBlock, curCtx, constraints, { blockOrient, polDirs, minGap, blockAnchors, protectedTracks: protectedTracksOf(current) });
       if (!planned.candidates.length) {
         return {
           status: 'rejected',
@@ -510,7 +542,7 @@ export function tidyDesign(design, geometry, opts = {}) {
 
         const routedRes = routeFn
           ? routeFn(current, withSilk, geometry, ids)
-          : rerouteWholeBoard(current, withSilk, geometry, ids, { route: routeEnabled });
+          : rerouteWholeBoard(current, withSilk, geometry, ids, { route: routeEnabled, protectManual });
         if (!routedRes.ok) {
           const failedNets = routedRes.report && routedRes.report.meta ? routedRes.report.meta.failed : (routedRes.report && routedRes.report.failures ? routedRes.report.failures.map((f) => f.net) : []);
           failReasons.push(`候选 ${cand.axis} 重布未通${failedNets.length ? `（${failedNets.join('、')}）` : ''}`);
@@ -627,7 +659,7 @@ export function tidyDesign(design, geometry, opts = {}) {
         curCtx,
         { blockAnchors, focusIds: new Set(liveGroup.map((p) => p.id)) }
       );
-      const planned = planGroupCandidates(liveGroup, liveBlock, curCtx, constraints, { blockOrient: item.blockOrient, polDirs, minGap, blockAnchors });
+      const planned = planGroupCandidates(liveGroup, liveBlock, curCtx, constraints, { blockOrient: item.blockOrient, polDirs, minGap, blockAnchors, protectedTracks: protectedTracksOf(current) });
       if (!planned.candidates.length) continue;
       const ids = liveGroup.map((p) => p.id);
       let accepted = null;
@@ -664,7 +696,7 @@ export function tidyDesign(design, geometry, opts = {}) {
         const withSilk = applyGroupPlacement(current, geometry, cand.map, silkPlan);
         const routedRes = routeFn
           ? routeFn(current, withSilk, geometry, ids)
-          : rerouteWholeBoard(current, withSilk, geometry, ids, { route: routeEnabled });
+          : rerouteWholeBoard(current, withSilk, geometry, ids, { route: routeEnabled, protectManual });
         if (!routedRes.ok) {
           const failedNets = routedRes.report && routedRes.report.meta ? routedRes.report.meta.failed : [];
           failReasons.push(`候选 ${cand.axis} 重布未通${failedNets.length ? `（${failedNets.join('、')}）` : ''}`);

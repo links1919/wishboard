@@ -28,9 +28,10 @@ import { replayCase } from '../src/cases/replay.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { runLint } from '../src/lint/index.js';
 import { buildContext } from '../src/lint/context.js';
-import { inspectDiagonals, inspectShortJumpers, inspectRouteBends, inspectTeeJunctions, inspectDeadEnds } from '../src/lint/routing.js';
+import { inspectDiagonals } from '../src/lint/routing.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { planNetWidths, applyPlan } from '../src/metrics/trace-width.js';
+import { measureRouting, compactRoutingMetrics } from '../src/metrics/routing.js';
 import { tidyDesign, NEW_RULE_IDS } from '../src/tidy/index.js';
 import { previewSvg } from './preview-svg.js';
 import { routesHash } from './routes-hash.js';
@@ -123,19 +124,17 @@ function inPadVias(vias, pads) {
   return (vias || []).filter((v) => Array.isArray(v.at) && pads.some((q) => q.net && q.net === v.net && G.pointInRect(v.at, q.rect, -(Number(v.diameter) || 24) / 2)));
 }
 
-function beautyStats(ctx) {
-  const b = inspectRouteBends(ctx);
-  const t = inspectTeeJunctions(ctx);
+function beautyStats(m) {
   return {
-    beauty: { bends: b.totalBends, smallSteps: b.smallSteps.length, zigzags: b.zigzags.length, simplifiable: b.simplifiable.length },
-    tees: { total: t.tees.length, covered: t.covered.length, missing: t.uncovered.length }
+    beauty: { bends: m.bends.total, smallSteps: m.bends.smallSteps, zigzags: m.bends.zigzags, simplifiable: m.bends.simplifiable },
+    tees: { total: m.tees.total, covered: m.tees.covered, missing: m.tees.uncovered }
   };
 }
 
 /** 死头、T 形接头和泪滴声明的“清理前 → 清理后”：做过清理（expand 的 trim）的板用清理时记下的数字，没做过的两头相同。 */
-function trimStats(t, ctx) {
-  const dead = inspectDeadEnds(ctx).deadEnds.length;
-  const tees = inspectTeeJunctions(ctx).tees.length;
+function trimStats(t, m, ctx) {
+  const dead = m.deadEnds.count;
+  const tees = m.tees.total;
   const declared = (ctx.layout.teardrops || []).length;
   return {
     deadEnds: t ? t.deadEnds : { before: dead, after: dead },
@@ -146,45 +145,44 @@ function trimStats(t, ctx) {
 }
 
 function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cmpTracks, cmpVias, elapsed, note, samePlacement = true, stitchVias = null, trim = null, cmpTrim = null }) {
-  const drc = runDrcLite(design, geometry);
-  const conn = connectivity(design, geometry);
+  const ctx = buildContext({ design, geometry });
+  const cmpCtx = buildContext({ design: cmp.design, geometry: cmp.geometry });
+  const diagMax = report.diagMax || ctx.layout.diagMax || 50;
+  const mAuto = measureRouting(design, geometry, { ctx, diagMax, includeCongestion: false });
+  const mCmp = measureRouting(cmp.design, cmp.geometry, { ctx: cmpCtx, diagMax, includeCongestion: false });
   const lint = lintOf(design, geometry);
   const lintCmp = lintOf(cmp.design, cmp.geometry);
   const need = report.stats.nets_total - report.stats.nets_already;
   const routeT = autoTracks.filter((t) => t.kind !== 'fanout');
-  const ctx = buildContext({ design, geometry });
   const pads = ctx.pads;
-  const cmpCtx = buildContext({ design: cmp.design, geometry: cmp.geometry });
   const cmpPads = cmpCtx.pads;
   const len = (ts) => r1(ts.reduce((x, t) => x + G.polylineLength(t.points), 0));
   const cmpSame = cmpTracks.filter((t) => !cmpCtx.isGround(t.net));
-  const diagMax = report.diagMax || ctx.layout.diagMax || 50;
   const dAuto = inspectDiagonals(autoTracks, pads, { diagMax });
   const dCmp = inspectDiagonals(cmpTracks, cmpPads, { diagMax });
-  const jAuto = inspectShortJumpers(ctx);
-  const jCmp = inspectShortJumpers(cmpCtx);
-  const bAuto = beautyStats(ctx);
-  const bCmp = beautyStats(cmpCtx);
-  const allNonGndVias = ctx.vias.filter((v) => v.net && !ctx.isGround(v.net) && !inPadVias([v], pads).length).length;
+  const bAuto = beautyStats(mAuto);
+  const bCmp = beautyStats(mCmp);
   return {
     name, note,
-    nets: { need, routed: report.stats.nets_routed, failed: report.meta ? report.meta.failed : report.nets.filter((n) => n.status === 'failed').map((n) => n.net), unconnected: conn.unconnected },
+    nets: { need, routed: report.stats.nets_routed, failed: report.meta ? report.meta.failed : report.nets.filter((n) => n.status === 'failed').map((n) => n.net), unconnected: mAuto.connectivity.unconnected },
     samePlacement,
     length_mil: len(routeT),
     vias: {
       route: autoVias.filter((v) => v.kind !== 'fanout' && v.kind !== 'stitch').length,
-      nonGndTotal: allNonGndVias,
+      nonGndTotal: mAuto.vias.nonGnd,
       fanout: autoVias.filter((v) => v.kind === 'fanout').length,
       stitch: stitchVias ?? autoVias.filter((v) => v.kind === 'stitch').length
     },
-    shortJumpers: jAuto.suspicious.length,
-    shortJumperList: jAuto.suspicious.map((j) => ({ net: j.net, length: r1(j.length), v1: j.v1.at, v2: j.v2.at })),
+    shortJumpers: mAuto.shortJumpers.count,
+    shortJumperList: mAuto.shortJumpers.list.map((j) => ({ net: j.net, length: r1(j.length), v1: j.v1.at, v2: j.v2.at })),
+    planes: mAuto.planes,
+    metrics: compactRoutingMetrics(mAuto),
     corners_90: sharpCount(routeT, pads),
     diagonals: { count: dAuto.diagCount, max_mil: r1(dAuto.maxDiag), over_diagMax: dAuto.tooLong.length, non45: dAuto.non45.length, diagMax, exceptions: report.diagExceptions || [] },
     beauty: bAuto.beauty,
     tees: bAuto.tees,
-    trim: trimStats(trim, ctx),
-    drc_errors: drc.errors.length,
+    trim: trimStats(trim, mAuto, ctx),
+    drc_errors: mAuto.drc.errors,
     lint: {
       pass: lint.passRate.pass, of: lint.passRate.of, ratio: lint.passRate.ratio,
       no14: { pass: lint.passRateNo14.pass, of: lint.passRateNo14.of, ratio: lint.passRateNo14.ratio },
@@ -202,12 +200,12 @@ function summary(name, { design, geometry, report, autoTracks, autoVias, cmp, cm
     failures: report.failures,
     cmp: {
       length_mil: len(cmpSame), length_all_mil: len(cmpTracks),
-      vias: cmpVias, shortJumpers: jCmp.suspicious.length, corners_90: sharpCount(cmpTracks, cmpPads),
+      vias: cmpVias, shortJumpers: mCmp.shortJumpers.count, planes: mCmp.planes, metrics: compactRoutingMetrics(mCmp), corners_90: sharpCount(cmpTracks, cmpPads),
       diagonals: { count: dCmp.diagCount, max_mil: r1(dCmp.maxDiag), over_diagMax: dCmp.tooLong.length, non45: dCmp.non45.length, diagMax },
       beauty: bCmp.beauty,
       tees: bCmp.tees,
-      trim: trimStats(cmpTrim, cmpCtx),
-      drc_errors: runDrcLite(cmp.design, cmp.geometry).errors.length,
+      trim: trimStats(cmpTrim, mCmp, cmpCtx),
+      drc_errors: mCmp.drc.errors,
       lint: {
         pass: lintCmp.passRate.pass, of: lintCmp.passRate.of, ratio: lintCmp.passRate.ratio,
         no14: { pass: lintCmp.passRateNo14.pass, of: lintCmp.passRateNo14.of, ratio: lintCmp.passRateNo14.ratio },

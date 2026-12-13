@@ -25,6 +25,10 @@ import { diagnose } from './diagnose.js';
 import { explainNet, parseSketch } from './explain.js';
 import { optimizeRoutes } from './optimize.js';
 import { stitchVias } from '../floorplan/expand.js';
+import { resolveProvenance, buildProvenance, isManualSource, routesHash } from './provenance.js';
+import { trackId, viaId } from './ref.js';
+import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
+import { findHotspots } from './hotspots.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -269,32 +273,88 @@ export function routeDesign(design, geometry, opts = {}) {
   d.pcb.tracks = Array.isArray(d.pcb.tracks) ? d.pcb.tracks : [];
   d.pcb.vias = Array.isArray(d.pcb.vias) ? d.pcb.vias : [];
   const notes = [];
-  // 重新运行：上次工具生成的走线、过孔和泪滴声明（meta.wishboard.routing.auto 记的范围）先去掉
+  // 逐条核对来源指纹（任务 04d1 第 4 节）：只替换 tool 走线，手动走线（model / author）作为固定障碍保留，除非 --release 或 --strip-tracks 放开
+  const prov = resolveProvenance(d);
+  for (const w of prov.warnings) notes.push(w);
   const prev = d.meta && d.meta.wishboard && d.meta.wishboard.routing && d.meta.wishboard.routing.auto;
   const tdKey = (td) => `${td.net}|${Number(td.layer) === 2 ? 2 : 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
-  if (prev && !opts.stripTracks) {
-    d.pcb.tracks.splice(prev.tracks.from, prev.tracks.count);
-    d.pcb.vias.splice(prev.vias.from, prev.vias.count);
-    if (Array.isArray(prev.teardrops) && prev.teardrops.length && d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) {
+  const releaseSet = new Set(Array.isArray(opts.release) ? opts.release.filter(Boolean) : []);
+  const releasedManual = [];
+  let keptTrackSources = [];
+  let keptViaSources = [];
+
+  if (!opts.stripTracks) {
+    const keptT = [];
+    const keptTSrc = [];
+    let removedToolT = 0;
+    d.pcb.tracks.forEach((t, ti) => {
+      const src = prov.tracks[ti] || 'author';
+      if (src === 'tool' && !opts.keepToolTracks) { removedToolT += 1; return; }
+      if (isManualSource(src) && releaseSet.has(t.net)) {
+        releasedManual.push({ kind: 'track', id: trackId(ti), net: t.net || null, source: src });
+        return;
+      }
+      keptT.push(t);
+      keptTSrc.push(src);
+    });
+    const keptV = [];
+    const keptVSrc = [];
+    let removedToolV = 0;
+    d.pcb.vias.forEach((v, vi) => {
+      const src = prov.vias[vi] || 'author';
+      if (src === 'tool' && !opts.keepToolTracks) { removedToolV += 1; return; }
+      if (isManualSource(src) && releaseSet.has(v.net)) {
+        releasedManual.push({ kind: 'via', id: viaId(vi), net: v.net || null, source: src });
+        return;
+      }
+      keptV.push(v);
+      keptVSrc.push(src);
+    });
+    d.pcb.tracks = keptT;
+    d.pcb.vias = keptV;
+    keptTrackSources = keptTSrc;
+    keptViaSources = keptVSrc;
+    if ((removedToolT > 0 || removedToolV > 0) && prev && Array.isArray(prev.teardrops) && prev.teardrops.length && d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) {
       const drop = new Set(prev.teardrops);
       d.meta.layout.teardrops = d.meta.layout.teardrops.filter((td) => !drop.has(tdKey(td)));
     }
-    notes.push(`去掉上次工具生成的 ${prev.tracks.count} 条走线、${prev.vias.count} 个过孔后重布`);
-  }
-  if (opts.stripTracks) {
+    if (removedToolT > 0 || removedToolV > 0) {
+      notes.push(`去掉上次工具生成的 ${removedToolT} 条走线、${removedToolV} 个过孔后重布`);
+    }
+    if (releasedManual.length) {
+      notes.push(`--release 放开了 ${releasedManual.length} 条手动走线/过孔：${releasedManual.map((m) => `${m.id}(${m.net},${m.source})`).join('、')}`);
+    }
+  } else {
     // 完全落在同网络焊盘里的过孔（外露焊盘的导热过孔）属于封装和散热设计，不算走线，保留
     const pads = buildContext({ design: d, geometry }).pads;
     const inPad = (v) => {
       const r = (Number(v.diameter) || p.via.diameter) / 2;
       return Array.isArray(v.at) && pads.some((q) => q.net && q.net === v.net && G.pointInRect(v.at, q.rect, -r));
     };
-    const keep = d.pcb.vias.filter(inPad);
+    d.pcb.tracks.forEach((t, ti) => {
+      const src = prov.tracks[ti] || 'author';
+      if (isManualSource(src)) releasedManual.push({ kind: 'track', id: trackId(ti), net: t.net || null, source: src });
+    });
+    const keep = [];
+    const keepSrc = [];
+    d.pcb.vias.forEach((v, vi) => {
+      const src = prov.vias[vi] || 'author';
+      if (inPad(v)) { keep.push(v); keepSrc.push(src); }
+      else if (isManualSource(src)) releasedManual.push({ kind: 'via', id: viaId(vi), net: v.net || null, source: src });
+    });
     notes.push(`--strip-tracks：删掉 ${d.pcb.tracks.length} 条走线、${d.pcb.vias.length - keep.length} 个过孔，只保留器件位置`
       + (keep.length ? `；保留 ${keep.length} 个完全落在同网络焊盘里的过孔（导热过孔属于封装和散热设计，不算走线）` : ''));
     d.pcb.tracks = []; d.pcb.vias = keep;
+    keptTrackSources = [];
+    keptViaSources = keepSrc;
     if (d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) delete d.meta.layout.teardrops;
   }
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
+  if (d.pcb.tracks.length || d.pcb.vias.length) {
+    d.meta = d.meta || {};
+    d.meta.wishboard = d.meta.wishboard || {};
+    d.meta.wishboard.routing = { provenance: buildProvenance(d.pcb.tracks, d.pcb.vias, keptTrackSources, keptViaSources) };
+  }
   const W = Number(d.board && d.board.width) || 0; const H = Number(d.board && d.board.height) || 0;
   if (!(W > 0 && H > 0)) throw new InputError('design.json 没有板框尺寸（board.width、board.height）');
   if (!opts.allowLargeBoard && (W > 3937.1 || H > 3937.1)) throw new InputError(`wish route 只处理 100 × 100 mm 以内的板子，这块是 ${r1(G.mil2mm(W))} × ${r1(G.mil2mm(H))} mm`);
@@ -604,6 +664,8 @@ export function routeDesign(design, geometry, opts = {}) {
     expansion_limit_hits: S.counters.limitHits,
     unconnected: conn.unconnected
   };
+  const finalTrackSources = [...keptTrackSources, ...built.autoT.map(() => 'tool')];
+  const finalViaSources = [...keptViaSources, ...built.autoV.map(() => 'tool')];
   const meta = {
     tool: 'wish route', version: ROUTER_VERSION, grid: p.grid, maxRipup: p.maxRipup, inputHash,
     order: ordered, ripups, nets: netRows, failed: netRows.filter((x) => x.status === 'failed').map((x) => x.net),
@@ -614,20 +676,34 @@ export function routeDesign(design, geometry, opts = {}) {
       vias: { from: baseVias, count: built.autoV.length },
       teardrops: autoTeardrops.map(tdKey)
     },
+    provenance: buildProvenance(out.pcb.tracks, out.pcb.vias, finalTrackSources, finalViaSources),
     note: '耗时不写在这里（同样的输入要得到逐字节相同的输出），见 --report 或 reports/route.json'
   };
   out.meta = out.meta || {};
   out.meta.wishboard = out.meta.wishboard || {};
   out.meta.wishboard.routing = meta;
   if (out.pcb.tracks.length) out.pcb.mode = 'routed';
+  let qualityMetrics = null;
+  let hotspots = null;
+  if (opts.diagnose !== false && opts.metrics !== false) {
+    const fullM = measureRouting(out, geometry, { ctx: finalCtx, drc, conn, includePlanes: opts.includePlanes !== false, includeCongestion: false });
+    qualityMetrics = compactRoutingMetrics(fullM);
+    if (opts.hotspots !== false) {
+      hotspots = findHotspots(out, geometry, { ctx: finalCtx, metrics: fullM }).hotspots;
+    }
+  }
+  const outRoutesHash = routesHash(out);
   const elapsed = Date.now() - t0;
   const report = {
-    schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, diagMax: p.diagMax, inputHash, elapsed_ms: elapsed, expanded,
+    schema: 'wishboard-route-report/1', version: ROUTER_VERSION, grid: p.grid, diagMax: p.diagMax, inputHash, routesHash: outRoutesHash, elapsed_ms: elapsed, expanded,
     ok: failures.length === 0, notes, skipped, order: ordered, stats, nets: netRows, ripups,
+    releasedManual,
     optimization: { rounds: optimization.rounds, totalImprovements: optimization.totalImprovements, viasSaved: optimization.viasSaved, costSaved: optimization.costSaved },
     detours, necks, diagExceptions, teardrops: allTeardrops,
     fanout: fan, stitch, verify: { segments: segs, vias: viasChecked, rejected }, drc: { errors: drc.errors.length, byCode: drc.byCode, list: drc.errors.slice(0, 20).map((e) => e.text) },
     connectivity: { unconnected: conn.unconnected }, failures,
+    ...(qualityMetrics ? { metrics: qualityMetrics } : {}),
+    ...(hotspots ? { hotspots } : {}),
     ...(explain ? { explain } : {})
   };
   return { ok: failures.length === 0, design: out, autoTracks: built.autoT, autoVias: built.autoV, autoTeardrops, meta, report, space: S };

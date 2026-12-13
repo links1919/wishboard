@@ -25,7 +25,7 @@ export const REASON_CN = {
 export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
   const s = report.stats;
   const lines = [];
-  lines.push(`wish route ${report.version}：网格 ${report.grid} mil，输入哈希 ${report.inputHash}，耗时 ${(report.elapsed_ms / 1000).toFixed(1)} s`);
+  lines.push(`wish route ${report.version}：网格 ${report.grid} mil，输入哈希 ${report.inputHash}${report.routesHash ? `，routesHash ${report.routesHash}` : ''}，耗时 ${(report.elapsed_ms / 1000).toFixed(1)} s`);
   for (const n of report.notes) lines.push(`  ${n}`);
   lines.push(`网络 ${s.nets_total} 个：新布通 ${s.nets_routed}，原本已连通 ${s.nets_already}，布不通 ${s.nets_failed}`);
   lines.push(`工具走线 ${s.tracks} 条、总长 ${s.length_mil} mil；过孔 ${s.vias} 个（换层 ${s.route_vias}，GND 扇出 ${s.fanout_vias}${s.stitch_vias ? `，GND 缝合 ${s.stitch_vias}` : ''}）；90° 拐角 ${s.corners_90} 个`);

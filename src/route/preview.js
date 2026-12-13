@@ -1,0 +1,509 @@
+// 给模型看的布线预览（任务 04d1 第 7 节）：
+//   1. 整板图：带编号的 250 mil 粗网格、非地过孔标注、短跳线高亮、最差位置排名徽章、手动/工具走线区分、可选拥挤图叠加；
+//   2. 局部放大图（--zoom @C3:F4）：标出走线 tN、过孔 vN、焊盘 Ref.Pin 编号；
+//   3. 文字清单：与放大图对应，列出区域内的走线、过孔、焊盘、器件外框、禁布区（带编号、网络、层、来源和坐标）；
+//   4. PNG 转换：检测本机 Edge / Chrome 无头模式转换，无浏览器时仅出 SVG 并在报告说明（零第三方依赖）。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import * as G from '../geom/index.js';
+import { buildContext } from '../lint/context.js';
+import { measureRouting } from '../metrics/routing.js';
+import { findHotspots } from './hotspots.js';
+import { resolveProvenance, routesHash } from './provenance.js';
+import {
+  DEFAULT_GRID_CELL, colToLetters, boardGridDims, parseRegion,
+  trackId, segId, viaId, cellOfPoint
+} from './ref.js';
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const n1 = (v) => Math.round(v * 10) / 10;
+const r1 = (v) => G.round(v, 1);
+
+function rectsOverlap(a, b, pad = 0) {
+  return !(a.x2 < b.x1 - pad || a.x1 > b.x2 + pad || a.y2 < b.y1 - pad || a.y1 > b.y2 + pad);
+}
+
+function trackIntersectsRect(t, rect) {
+  const pts = t.points || [];
+  const half = (Number(t.width) || 10) / 2;
+  for (let i = 1; i < pts.length; i += 1) {
+    if (G.segRectDist(pts[i - 1], pts[i], rect) <= half + 1e-6) return true;
+  }
+  return false;
+}
+
+/**
+ * 渲染整板或局部放大 SVG。
+ * @param {{
+ *   design: object,
+ *   geometry: object,
+ *   scale?: number,
+ *   title?: string,
+ *   zoom?: string|number[]|{x1,y1,x2,y2}|null,
+ *   congestion?: boolean,
+ *   hotspots?: object|null,
+ *   metrics?: object|null,
+ *   gridCell?: number
+ * }} opts
+ */
+export function renderRouteSvg(opts) {
+  const { design, geometry } = opts;
+  const ctx = buildContext({ design, geometry });
+  const prov = resolveProvenance(design);
+  const metrics = opts.metrics || measureRouting(design, geometry, { ctx, includeCongestion: !!opts.congestion });
+  const hotRes = opts.hotspots || findHotspots(design, geometry, { ctx, metrics });
+  const cellSize = opts.gridCell || DEFAULT_GRID_CELL;
+  const { W, H, cols, rows } = boardGridDims(ctx.board, cellSize);
+
+  let viewRect = { x1: 0, y1: 0, x2: W, y2: H };
+  let isZoom = false;
+  let zoomLabel = '';
+  if (opts.zoom) {
+    isZoom = true;
+    if (typeof opts.zoom === 'object' && !Array.isArray(opts.zoom) && opts.zoom.x1 !== undefined) {
+      viewRect = {
+        x1: Math.max(0, opts.zoom.x1),
+        y1: Math.max(0, opts.zoom.y1),
+        x2: Math.min(W, opts.zoom.x2),
+        y2: Math.min(H, opts.zoom.y2)
+      };
+      zoomLabel = `[${r1(viewRect.x1)},${r1(viewRect.y1)},${r1(viewRect.x2)},${r1(viewRect.y2)}]`;
+    } else {
+      const reg = parseRegion(opts.zoom, ctx.board, { cellSize });
+      viewRect = reg.rect;
+      zoomLabel = reg.label;
+    }
+  }
+
+  const vw = Math.max(50, viewRect.x2 - viewRect.x1);
+  const vh = Math.max(50, viewRect.y2 - viewRect.y1);
+  const scale = opts.scale || (isZoom ? Math.min(2.2, Math.max(0.9, 900 / Math.max(vw, vh))) : Math.min(0.8, Math.max(0.35, 1100 / Math.max(W, H))));
+  const M = isZoom ? 45 : 70; // 四周留白（mil）
+  const X = (x) => n1((x - viewRect.x1 + M) * scale);
+  const Y = (y) => n1((viewRect.y2 - y + M) * scale);
+  const L = (v) => n1(v * scale);
+
+  const svgW = Math.ceil((vw + 2 * M) * scale);
+  const svgH = Math.ceil((vh + 2 * M) * scale) + 28;
+  const out = [];
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" font-family="sans-serif">`);
+  out.push(`<rect width="${svgW}" height="${svgH}" fill="#ffffff"/>`);
+
+  // 裁剪区（局部放大时裁到视口）
+  const clipId = 'board-clip';
+  out.push(`<defs><clipPath id="${clipId}"><rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}"/></clipPath></defs>`);
+
+  // 板框
+  const cr = ctx.board.cornerRadius || 0;
+  out.push(`<g clip-path="url(#${clipId})">`);
+  out.push(`<rect x="${X(0)}" y="${Y(H)}" width="${L(W)}" height="${L(H)}"${cr > 0 ? ` rx="${L(cr)}" ry="${L(cr)}"` : ''} fill="#eef5ea" stroke="#333" stroke-width="1.5"/>`);
+
+  // 可选拥挤图叠加
+  if (opts.congestion && metrics.congestion) {
+    for (const c of metrics.congestion.cells) {
+      if (c.count <= 0) continue;
+      const r = { x1: c.rect[0], y1: c.rect[1], x2: c.rect[2], y2: c.rect[3] };
+      if (!rectsOverlap(r, viewRect)) continue;
+      const ratio = Math.min(1.5, c.ratio);
+      const fill = ratio >= 0.8 ? '#e53e3e' : ratio >= 0.5 ? '#dd6b20' : '#ecc94b';
+      const opacity = n1(Math.min(0.45, 0.12 + ratio * 0.28));
+      out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="${opacity}"/>`);
+    }
+  }
+
+  // 粗网格线（250 mil）
+  for (let c = 0; c <= cols; c += 1) {
+    const gx = Math.min(W, c * cellSize);
+    if (gx >= viewRect.x1 - 1 && gx <= viewRect.x2 + 1) {
+      out.push(`<line x1="${X(gx)}" y1="${Y(viewRect.y1)}" x2="${X(gx)}" y2="${Y(viewRect.y2)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
+    }
+  }
+  for (let r = 0; r <= rows; r += 1) {
+    const gy = Math.min(H, r * cellSize);
+    if (gy >= viewRect.y1 - 1 && gy <= viewRect.y2 + 1) {
+      out.push(`<line x1="${X(viewRect.x1)}" y1="${Y(gy)}" x2="${X(viewRect.x2)}" y2="${Y(gy)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
+    }
+  }
+
+  // 禁布区
+  for (const k of ctx.layout.keepouts || []) {
+    if (!k.rect || !rectsOverlap(k.rect, viewRect)) continue;
+    if (k.kind === 'mounting' || k.shape === 'circle') continue;
+    if (k.polygon) {
+      out.push(`<polygon points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+    } else {
+      const r = k.rect;
+      out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+    }
+  }
+  const holes = (design.meta && design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || [];
+  for (const hh of holes) out.push(`<circle cx="${X(hh.at[0])}" cy="${Y(hh.at[1])}" r="${L(hh.r)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
+
+  // 器件外框
+  const passiveKinds = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
+  for (const p of ctx.partList) {
+    if (!p.bbox || !rectsOverlap(p.bbox, viewRect)) continue;
+    const b = p.bbox;
+    const isPassive = passiveKinds.has(p.kind) && p.pads.length === 2;
+    const fill = isPassive ? ' fill="#fffbe8" fill-opacity="0.68"' : ' fill="none"';
+    const stroke = isPassive ? '#4a5568' : '#777';
+    out.push(`<rect x="${X(b.x1)}" y="${Y(b.y2)}" width="${L(b.x2 - b.x1)}" height="${L(b.y2 - b.y1)}"${fill} stroke="${stroke}" stroke-width="${isPassive ? '1' : '0.8'}"/>`);
+  }
+
+  // 短跳线高亮集合（底层/顶层过孔对及连线）
+  const shortViaSet = new Set();
+  for (const j of metrics.shortJumpers.list || []) {
+    if (j.v1 && j.v1.index != null) shortViaSet.add(j.v1.index);
+    if (j.v2 && j.v2.index != null) shortViaSet.add(j.v2.index);
+  }
+
+  // 走线：底层在下、顶层在上；区分 tool / model / author
+  const tracks = (design.pcb && design.pcb.tracks) || [];
+  for (const layer of [2, 1]) {
+    const baseColor = layer === 1 ? '#d33' : '#2b6cb0';
+    tracks.forEach((t, ti) => {
+      if ((Number(t.layer) || 1) !== layer) return;
+      if (!trackIntersectsRect(t, viewRect)) return;
+      const src = prov.tracks[ti] || 'author';
+      const pts = t.points || [];
+      if (pts.length < 2) return;
+      const dStr = pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(' ');
+      const sw = Math.max(1.2, L(Number(t.width) || 10));
+      if (src === 'author') {
+        // 作者手画线：深色外描边 + 实芯
+        out.push(`<polyline points="${dStr}" fill="none" stroke="#1a202c" stroke-opacity="0.85" stroke-width="${n1(sw + 2.4)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+        out.push(`<polyline points="${dStr}" fill="none" stroke="${baseColor}" stroke-opacity="0.95" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else if (src === 'model') {
+        // 模型画的线：亮青色外描边 + 实芯 + 虚线中轴
+        out.push(`<polyline points="${dStr}" fill="none" stroke="#00a3c4" stroke-opacity="0.9" stroke-width="${n1(sw + 2.6)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+        out.push(`<polyline points="${dStr}" fill="none" stroke="${baseColor}" stroke-opacity="0.92" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`);
+        out.push(`<polyline points="${dStr}" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="${n1(Math.max(0.8, sw * 0.25))}" stroke-dasharray="4 3" stroke-linecap="round"/>`);
+      } else {
+        // 工具自动走线：半透明实线
+        out.push(`<polyline points="${dStr}" fill="none" stroke="${baseColor}" stroke-opacity="0.72" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      }
+    });
+  }
+
+  // 短跳线连线高亮（醒目亮橙色虚线框出短跳线两个过孔之间的连线）
+  for (const j of metrics.shortJumpers.list || []) {
+    const r = G.rectOfPoints([j.v1.at, j.v2.at]);
+    if (!rectsOverlap(r, viewRect, 20)) continue;
+    out.push(`<line x1="${X(j.v1.at[0])}" y1="${Y(j.v1.at[1])}" x2="${X(j.v2.at[0])}" y2="${Y(j.v2.at[1])}" stroke="#ff5500" stroke-width="3" stroke-dasharray="5 3" stroke-opacity="0.9"/>`);
+  }
+
+  // 焊盘
+  for (const p of ctx.pads) {
+    if (!rectsOverlap(p.rect, viewRect)) continue;
+    const r = p.rect;
+    const fill = p.tht ? '#b8860b' : p.layers[0] === 2 ? '#4f86d6' : '#e8a33d';
+    out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="0.88"/>`);
+    if (p.hole) out.push(`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${L(p.hole / 2)}" fill="#fff"/>`);
+  }
+
+  // 过孔（标出非地过孔，短跳线过孔加亮橙外环）
+  const vias = (design.pcb && design.pcb.vias) || [];
+  vias.forEach((v, vi) => {
+    const rad = (Number(v.diameter) || 24) / 2;
+    const vr = { x1: v.at[0] - rad, y1: v.at[1] - rad, x2: v.at[0] + rad, y2: v.at[1] + rad };
+    if (!rectsOverlap(vr, viewRect, 15)) return;
+    const isGnd = ctx.isGround(v.net);
+    const isShort = shortViaSet.has(vi);
+    if (isShort) {
+      out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${n1(L(rad) + 4)}" fill="none" stroke="#ff5500" stroke-width="2.2"/>`);
+    } else if (!isGnd) {
+      out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${n1(L(rad) + 2.2)}" fill="none" stroke="#805ad5" stroke-width="1.4"/>`);
+    }
+    out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L(rad)}" fill="${isGnd ? '#2f855a' : '#9f7aea'}"/>`);
+    out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L((Number(v.drill) || 12) / 2)}" fill="#fff"/>`);
+  });
+
+  // 器件位号
+  const fsPart = Math.max(8, Math.min(14, L(32)));
+  for (const p of ctx.partList) {
+    if (!p.bbox || !rectsOverlap(p.bbox, viewRect)) continue;
+    const b = p.bbox;
+    out.push(`<text x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fsPart / 3}" font-size="${fsPart}" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(p.id)}</text>`);
+  }
+
+  // 局部放大图专用：标出走线 tN、过孔 vN、焊盘 Ref.Pin 编号（整板图不标，免得看不清）
+  if (isZoom) {
+    const fsLabel = Math.max(8, Math.min(11, L(14)));
+    tracks.forEach((t, ti) => {
+      if (!trackIntersectsRect(t, viewRect)) return;
+      const pts = t.points || [];
+      if (pts.length < 2) return;
+      // 找落在视口内的一段中点来放编号
+      let anchor = null;
+      for (let i = 1; i < pts.length; i += 1) {
+        const mid = [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2];
+        if (G.pointInRect(mid, viewRect, 5)) { anchor = mid; break; }
+      }
+      if (!anchor) anchor = pts[0];
+      out.push(`<text x="${X(anchor[0])}" y="${Y(anchor[1]) - 3}" font-size="${fsLabel}" font-weight="700" text-anchor="middle" fill="${t.layer === 2 ? '#1a365d' : '#9b2c2c'}" stroke="#fff" stroke-width="2.2" paint-order="stroke">${trackId(ti)}</text>`);
+    });
+    vias.forEach((v, vi) => {
+      if (!G.pointInRect(v.at, viewRect, 10)) return;
+      out.push(`<text x="${X(v.at[0]) + 7}" y="${Y(v.at[1]) - 5}" font-size="${fsLabel}" font-weight="700" fill="#553c9a" stroke="#fff" stroke-width="2.2" paint-order="stroke">${viaId(vi)}</text>`);
+    });
+    for (const p of ctx.pads) {
+      if (!G.pointInRect(p.at, viewRect, 5)) continue;
+      out.push(`<text x="${X(p.x)}" y="${Y(p.y) + fsLabel / 3}" font-size="${Math.max(7, fsLabel - 1)}" text-anchor="middle" fill="#4a3000" stroke="#fff" stroke-width="1.8" paint-order="stroke">${esc(`${p.ref}.${p.num}`)}</text>`);
+    }
+  } else {
+    // 整板图：最差位置排名徽章 #1..#10
+    for (const h of hotRes.hotspots || []) {
+      const hx = X(h.at[0]);
+      const hy = Y(h.at[1]);
+      const badgeColor = h.tier === 1 ? '#c53030' : h.tier === 2 ? '#dd6b20' : '#d69e2e';
+      out.push(`<circle cx="${hx}" cy="${hy}" r="9" fill="${badgeColor}" stroke="#fff" stroke-width="1.6"/>`);
+      out.push(`<text x="${hx}" y="${hy + 3.5}" font-size="9.5" font-weight="700" text-anchor="middle" fill="#fff">${h.rank}</text>`);
+    }
+  }
+
+  out.push('</g>');
+
+  // 视口外框与网格行列坐标标签（A, B, C... / 1, 2, 3...）
+  out.push(`<rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}" fill="none" stroke="#444" stroke-width="1"/>`);
+  const fsAxis = 10;
+  for (let c = 0; c < cols; c += 1) {
+    const cx1 = c * cellSize;
+    const cx2 = Math.min(W, (c + 1) * cellSize);
+    if (cx2 < viewRect.x1 || cx1 > viewRect.x2) continue;
+    const midX = (Math.max(cx1, viewRect.x1) + Math.min(cx2, viewRect.x2)) / 2;
+    const lbl = colToLetters(c);
+    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y2) - 6}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
+    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y1) + 14}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
+  }
+  for (let r = 0; r < rows; r += 1) {
+    const ry1 = r * cellSize;
+    const ry2 = Math.min(H, (r + 1) * cellSize);
+    if (ry2 < viewRect.y1 || ry1 > viewRect.y2) continue;
+    const midY = (Math.max(ry1, viewRect.y1) + Math.min(ry2, viewRect.y2)) / 2;
+    const lbl = String(r + 1);
+    out.push(`<text x="${X(viewRect.x1) - 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="end" fill="#334">${lbl}</text>`);
+    out.push(`<text x="${X(viewRect.x2) + 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="start" fill="#334">${lbl}</text>`);
+  }
+
+  // 图例
+  const titleText = opts.title ? `${esc(opts.title)}　` : '';
+  const zoomText = isZoom ? `局部 ${esc(zoomLabel)}　` : `整板 ${n1(W)}×${n1(H)} mil（网格 ${cellSize} mil）　`;
+  const legend = `${titleText}${zoomText}红:顶层 蓝:底层 | 实线:tool 青边白虚芯:model 黑边:author | 紫圈:非地孔 橙虚线:短跳线${!isZoom ? ' 编号圆:最差位置' : ''}${opts.congestion ? ' 热力格:拥挤度' : ''}`;
+  out.push(`<text x="8" y="${svgH - 9}" font-size="10.5" fill="#333">${legend}</text>`);
+  out.push('</svg>');
+  return { svg: `${out.join('\n')}\n`, width: svgW, height: svgH, viewRect };
+}
+
+/**
+ * 与局部放大图对应的文字清单（任务 04d1 第 7.3 节）：
+ * 列出区域内的走线、过孔、焊盘、器件外框、禁布区（带编号、网络、层、来源和坐标）。
+ */
+export function regionInventory(design, geometry, zoomSpec, { gridCell = DEFAULT_GRID_CELL } = {}) {
+  const ctx = buildContext({ design, geometry });
+  const prov = resolveProvenance(design);
+  let rect;
+  let label;
+  if (zoomSpec && typeof zoomSpec === 'object' && !Array.isArray(zoomSpec) && zoomSpec.x1 !== undefined) {
+    rect = zoomSpec;
+    label = `[${r1(rect.x1)},${r1(rect.y1)},${r1(rect.x2)},${r1(rect.y2)}]`;
+  } else {
+    const reg = parseRegion(zoomSpec, ctx.board, { cellSize: gridCell });
+    rect = reg.rect;
+    label = reg.label;
+  }
+
+  const tracks = [];
+  ((design.pcb && design.pcb.tracks) || []).forEach((t, ti) => {
+    if (!trackIntersectsRect(t, rect)) return;
+    const pts = (t.points || []).map((p) => [r1(p[0]), r1(p[1])]);
+    const segments = [];
+    for (let si = 0; si < pts.length - 1; si += 1) {
+      if (G.segRectDist(t.points[si], t.points[si + 1], rect) <= (Number(t.width) || 10) / 2 + 1e-6) {
+        segments.push({ id: segId(ti, si), from: pts[si], to: pts[si + 1], length_mil: r1(G.dist(t.points[si], t.points[si + 1])) });
+      }
+    }
+    tracks.push({
+      id: trackId(ti),
+      net: t.net || null,
+      layer: t.layer,
+      width: t.width,
+      source: prov.tracks[ti] || 'author',
+      points: pts,
+      segments
+    });
+  });
+
+  const vias = [];
+  ((design.pcb && design.pcb.vias) || []).forEach((v, vi) => {
+    const rad = (Number(v.diameter) || 24) / 2;
+    if (!G.pointInRect(v.at, rect, rad)) return;
+    vias.push({
+      id: viaId(vi),
+      net: v.net || null,
+      source: prov.vias[vi] || 'author',
+      at: [r1(v.at[0]), r1(v.at[1])],
+      diameter: v.diameter,
+      drill: v.drill,
+      cell: cellOfPoint(v.at, ctx.board, gridCell)
+    });
+  });
+
+  const pads = ctx.pads
+    .filter((p) => rectsOverlap(p.rect, rect))
+    .map((p) => ({
+      id: `${p.ref}.${p.num}`,
+      ref: p.ref,
+      num: String(p.num),
+      net: p.net || null,
+      layers: p.layers,
+      at: [r1(p.x), r1(p.y)],
+      rect: [r1(p.rect.x1), r1(p.rect.y1), r1(p.rect.x2), r1(p.rect.y2)]
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+
+  const parts = ctx.partList
+    .filter((p) => p.bbox && rectsOverlap(p.bbox, rect))
+    .map((p) => ({
+      ref: p.id,
+      kind: p.kind,
+      bbox: [r1(p.bbox.x1), r1(p.bbox.y1), r1(p.bbox.x2), r1(p.bbox.y2)]
+    }))
+    .sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true }));
+
+  const keepouts = (ctx.layout.keepouts || [])
+    .filter((k) => k.rect && rectsOverlap(k.rect, rect))
+    .map((k, i) => ({
+      id: k.id || `ko${i + 1}`,
+      kind: k.kind || 'keepout',
+      reason: k.reason || null,
+      prohibit: k.prohibit || [],
+      layers: k.layers || [1, 2],
+      rect: [r1(k.rect.x1), r1(k.rect.y1), r1(k.rect.x2), r1(k.rect.y2)]
+    }));
+
+  return {
+    routesHash: routesHash(design),
+    region: label,
+    rect: [r1(rect.x1), r1(rect.y1), r1(rect.x2), r1(rect.y2)],
+    tracks,
+    vias,
+    pads,
+    parts,
+    keepouts
+  };
+}
+
+/** 格式化区域文字清单。 */
+export function formatRegionInventory(inv) {
+  const L = [`区域清单 ${inv.region}（矩形 [${inv.rect.join(', ')}] mil${inv.routesHash ? `，routesHash ${inv.routesHash}` : ''}）：`];
+  L.push(`  走线（${inv.tracks.length} 条）：`);
+  for (const t of inv.tracks) {
+    const segs = t.segments.map((s) => `${s.id}:(${s.from.join(',')})→(${s.to.join(',')})`).join(' ');
+    L.push(`    ${t.id} | ${t.net || '无网'} | 层${t.layer} | 宽${t.width} | ${t.source} | ${segs}`);
+  }
+  L.push(`  过孔（${inv.vias.length} 个）：`);
+  for (const v of inv.vias) {
+    L.push(`    ${v.id} | ${v.net || '无网'} | ${v.source} | (${v.at.join(',')}) | D=${v.diameter}/${v.drill}`);
+  }
+  L.push(`  焊盘（${inv.pads.length} 个）：`);
+  for (const p of inv.pads) {
+    L.push(`    ${p.id} | ${p.net || 'NC'} | 层[${p.layers.join(',')}] | 中心(${p.at.join(',')}) | 框[${p.rect.join(',')}]`);
+  }
+  L.push(`  器件外框（${inv.parts.length} 个）：`);
+  for (const p of inv.parts) {
+    L.push(`    ${p.ref}（${p.kind}）| 框[${p.bbox.join(',')}]`);
+  }
+  if (inv.keepouts.length) {
+    L.push(`  禁布区（${inv.keepouts.length} 处）：`);
+    for (const k of inv.keepouts) {
+      L.push(`    ${k.id}（${k.kind}${k.reason ? `：${k.reason}` : ''}）| 禁[${k.prohibit.join(',')}] | 框[${k.rect.join(',')}]`);
+    }
+  }
+  return L.join('\n');
+}
+
+// ---------------------------------------------------------------- 无头浏览器 SVG → PNG（零第三方依赖）
+
+/** 查找本机可用的 Edge 或 Chrome 可执行文件路径；未找到返回 null。 */
+export function findHeadlessBrowser() {
+  if (process.env.WISH_NO_BROWSER === '1') return null;
+  const candidates = process.platform === 'win32'
+    ? [
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+    ]
+    : process.platform === 'darwin'
+      ? [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+      ]
+      : [
+        '/usr/bin/google-chrome',
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/usr/bin/microsoft-edge'
+      ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * 用本机 Edge/Chrome 无头模式把 SVG 转为 PNG。找不到浏览器时不报错，返回 { ok: false, reason }。
+ * @param {string} svgPath 已写出的 SVG 文件路径
+ * @param {string} pngPath 目标 PNG 文件路径
+ * @param {{ width?: number, height?: number }} [size]
+ */
+export function svgToPng(svgPath, pngPath, { width = 1200, height = 900 } = {}) {
+  const browser = findHeadlessBrowser();
+  if (!browser) return { ok: false, reason: '未检测到本机 Edge 或 Chrome，仅输出 SVG' };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-png-'));
+  try {
+    const svgContent = fs.readFileSync(svgPath, 'utf8');
+    const htmlPath = path.join(tmpDir, 'render.html');
+    const w = Math.max(200, Math.ceil(width));
+    const h = Math.max(200, Math.ceil(height));
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#fff;overflow:hidden;width:${w}px;height:${h}px;}svg{display:block;width:${w}px;height:${h}px;}</style></head><body>${svgContent}</body></html>`;
+    fs.writeFileSync(htmlPath, html, 'utf8');
+    fs.mkdirSync(path.dirname(path.resolve(pngPath)), { recursive: true });
+    const absPng = path.resolve(pngPath);
+    const profileDir = path.join(tmpDir, 'profile');
+    const args = [
+      '--headless=new',
+      '--disable-gpu',
+      `--user-data-dir=${profileDir}`,
+      '--hide-scrollbars',
+      `--window-size=${w},${h}`,
+      `--screenshot=${absPng}`,
+      pathToFileURL(htmlPath).href
+    ];
+    const proc = spawnSync(browser, args, { timeout: 25000, encoding: 'utf8', windowsHide: true });
+    if (proc.status !== 0 || !fs.existsSync(absPng)) {
+      return { ok: false, reason: `无头浏览器转换 PNG 失败（exit=${proc.status}），仅输出 SVG` };
+    }
+    return { ok: true, browser: path.basename(browser), pngPath: absPng };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** 写出一套预览（SVG + 可选 PNG），返回产物路径与状态说明。 */
+export function writePreviewFiles(svgResult, basePathNoExt, { png = true } = {}) {
+  const svgPath = `${basePathNoExt}.svg`;
+  fs.mkdirSync(path.dirname(path.resolve(svgPath)), { recursive: true });
+  fs.writeFileSync(svgPath, svgResult.svg, 'utf8');
+  if (!png) return { svgPath, pngPath: null, pngNote: '未请求 PNG' };
+  const pngPath = `${basePathNoExt}.png`;
+  const r = svgToPng(svgPath, pngPath, { width: svgResult.width, height: svgResult.height });
+  return {
+    svgPath,
+    pngPath: r.ok ? pngPath : null,
+    pngNote: r.ok ? `已用 ${r.browser} 生成 PNG` : r.reason
+  };
+}

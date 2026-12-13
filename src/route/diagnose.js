@@ -48,6 +48,10 @@ function ownerOf(S, o) {
     if (blk) return { kind: 'inst', id: blk.id, ref, text: `实例 ${blk.id} 的 ${ref}` };
     return { kind: 'part', id: ref, ref, text: `器件 ${ref}` };
   }
+  if (o.manualSource && (o.kind === 'track' || o.kind === 'via')) {
+    const elemId = o.kind === 'track' && o.track != null ? `t${o.track + 1}` : o.kind === 'via' && o.via != null ? `v${o.via + 1}` : o.id;
+    return { kind: 'manual', id: elemId, net: o.net, source: o.manualSource, text: `手动${o.kind === 'via' ? '过孔' : '走线'} ${elemId}（${o.net || '不接'}，${o.manualSource}）` };
+  }
   const blk = S.blocks.find((b) => G.pointInRect(shapeCenter(o), b.bbox, 1));
   if (blk) return { kind: 'inst', id: blk.id, text: `实例 ${blk.id} 的${o.kind === 'via' ? '过孔' : '走线'}（${o.net || '不接'}）` };
   return { kind: 'copper', id: o.id, text: `${o.kind === 'via' ? '过孔' : '走线'}（${o.net || '不接'}）` };

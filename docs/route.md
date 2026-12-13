@@ -251,12 +251,14 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 | `necks` | 收窄的位置 |
 | `fanout` | 扇出过孔：打了几个、哪些组打不下 |
 | `stitch` | 单独运行时补的 GND 缝合过孔个数（流水线里由第 7 步展开时补，这里是 0） |
-| `auto` | 工具走线、过孔在 `pcb.tracks`、`pcb.vias` 里的下标范围（清理死头删掉块走线后，`tracks.from` 已按删掉的条数修正） |
+| `auto` | 兼容旧版的下标范围与自动泪滴声明 |
+| `provenance` | 逐条走线与过孔的来源指纹记录（`version: 1`，每条 `{ source: "tool"\|"model"\|"author", fp }`）。重新运行时只替换 `tool`；指纹对不上或旧文件无指纹时按 `author` 保护，不因改一条锁死全部；手动走线（`model`/`author`）仅经 `--release`、`--strip-tracks` 或 `wish route edit` 显式放开 |
 | `trimmed` | 清理死头的记录：每处 `{ net, layer, width, block, pass, end, at, to, removed_mil, whole }`（网络、层、线宽、所属块、第几轮、原端点、剪到哪里、剪掉的长度、是否整条删除）；没有死头时为空数组 |
 
-- **报告**（`--report`、`reports/route.json`）另外有：耗时 `elapsed_ms`、A* 展开的状态数、统计（`stats`，过孔分换层、扇出、缝合三类）、
+- **报告**（`--report`、`reports/route.json`）另外有：耗时 `elapsed_ms`、A* 展开的状态数、统计（`stats`，过孔分换层、扇出、缝合三类）、集中式布线质量指标（`metrics`，来自 `src/metrics/routing.js`，含地平面碎裂、短跳线、敏感区异网铜、绕远、弯数、斜线例外等）、最差位置清单（`hotspots`，前 10 处）、放开的手动走线列表（`releasedManual`）、
   优化轮记录（`optimization`：每轮改进的网络、采用的拓扑、代价前后对比、过孔变化）、绕远（`detours`，比值 > 3 的带 `warn: true`）、斜线正交化例外（`diagExceptions`：通道太窄无法换成横平竖直时保留的原斜线及原因）、缝合过孔（`stitch`：补了几个、复核去掉几个、没补的原因）、
   复核（检查了几段走线、几个过孔、退回了哪些网络）、drc-lite、连通性、失败诊断（`failures`），以及 `--explain` 输出的代价解释与草图对比（`explain`）。
+- **预览与改线子命令**：`wish route` 支持 `--preview <目录> [--zoom @C3:F4] [--congestion]` 输出带编号网格、最差位置序号、手动/工具线区分的 SVG 与 PNG（本机有 Edge/Chrome 时自动转换）；另提供 `wish route compare`、`wish route hotspots`、`wish route edit`（用法见 [route-edit.md](route-edit.md)）。
 - **程序接口的三个可选项**（`routeDesign(design, geometry, opts)`；CLI 不暴露，规模压力测试 `tools/bench-scale.js` 在用）：`opts.allowLargeBoard`（取消 100 × 100 mm 的板子上限，默认关）、`opts.onProgress({ pass, net, done, total, ok, ripRounds, expanded })`（每布完一个网络回调一次，不影响结果）；统计里的 `stats.expansion_limit_hits` 是 A* 因超过 `maxExpansions` 放弃的次数。
 
 ### 6.1 人工反馈变成回归测试
@@ -278,7 +280,7 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 
 ## 7. 不支持的功能和已知限制
 
-- **推挤（push and shove）**：不支持。已布的工具走线只能整网拆掉重布，不能局部挤开；
+- **推挤（push and shove）**：不支持。自动布线阶段已布的工具走线只能整网拆掉重布；需要局部改线时使用 `wish route edit`（[route-edit.md](route-edit.md)），但当前只支持单独的 `design.json`，暂未接入流水线（计划在 04e 接入）；
 - **等长、差分对、阻抗控制**：不支持；
 - **四层及以上**：不支持，遇到直接报输入错误（退出码 2）；
 - **绕远不设硬上限**：长度只进代价。绕远比超过 1.3 的连接写进报告，由 lint 的 WL-RTE-004 判定；超过 3 的，在流水线 `check` 输出里

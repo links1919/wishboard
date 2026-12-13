@@ -22,7 +22,7 @@ function table(columns, timings) {
   }
   for (const k of Object.keys(columns[0].stats)) row(k,columns.map(c => c.stats[k]));
   lines.push(line(['布线耗时 (ms)',...timings.map((t,i) => t.布线毫秒 == null ? '—' : '见耗时.json 第'+(i+1)+'项')]));
-  return lines.join('\n')+'\n\n长度单位 mil。地平面按 10 mil 格心四连通估算，忽略不足 400 mil² 的岛，以客户端为准。按安全 → 电气 → 布通 → 美观逐级比较，不加权；lint 仅供参考。实测耗时另见耗时.json。\n';
+  return lines.join('\n')+'\n\n长度单位 mil。地平面按 10 mil 格心四连通估算，忽略不足 400 mil² 的岛，以客户端为准。按能不能用（DRC 与布通）→ 电气 → 美观和代价逐级比较，不加权；lint 仅供参考。实测耗时另见耗时.json。\n';
 }
 
 // 只在考后加载。先验证所有答卷，再读参照板；报告绝不写回任何考场。

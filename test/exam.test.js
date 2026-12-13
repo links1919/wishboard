@@ -151,15 +151,23 @@ test('本地启动器只转发 place check/try，拒绝额外参数', t => {
   const {dir,rows,file} = setup(t);
   fs.writeFileSync(file,json(rows));
   const win = process.platform === 'win32';
-  const run = (...args) => spawnSync(win ? 'cmd.exe' : 'sh',win ? ['/d','/c','wish.cmd',...args] : ['./wish',...args],{cwd:dir,encoding:'utf8'});
+  const launcher = path.join(dir, win ? 'wish.cmd' : 'wish');
+  const run = (extraEnv, ...args) => spawnSync(win ? 'cmd.exe' : 'sh', win ? ['/d', '/c', launcher, ...args] : [launcher, ...args], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, ...extraEnv }
+  });
   for (const cmd of ['check','try']) {
-    const proc = run('place',cmd);
-    assert.equal(proc.status,0,proc.stderr);
+    const proc = run({}, 'place', cmd);
+    assert.equal(proc.status, 0, proc.stderr);
   }
-  for (const args of [['place','score'],['route'],['place','try','--ref']]) assert.equal(run(...args).status,2);
+  for (const args of [['place','score'],['route'],['place','try','--ref']]) assert.equal(run({}, ...args).status, 2);
+  // 环境变量 NoDefaultCurrentDirectoryInExePath=1 禁用 cmd 在当前目录查找无路径命令，用完整路径调用不受影响
+  const strictEnv = { NoDefaultCurrentDirectoryInExePath: '1' };
+  const strictCheck = run(strictEnv, 'place', 'check');
+  assert.equal(strictCheck.status, 0, strictCheck.stderr);
+  assert.equal(run(strictEnv, 'place', 'score').status, 2);
 });
 
-test('04d：圆焊盘斜角处，过孔表放行的异网过孔应通过复核', {todo:'checkVia 额外检查使用外接矩形，误退整网'}, () => {
+test('04d：圆焊盘斜角处，过孔表放行的异网过孔应通过复核', () => {
   const design = {board:{width:400,height:400,layers:2},parts:[{id:'H1',ic:'HDR',pins:{1:'A'}}],
     pcb:{place:{H1:[200,200,0]},rules:{clearance:6},tracks:[],vias:[]}};
   const geometry = {footprints:[{ref:'H1',bbox:{x1:-35,y1:-35,x2:35,y2:35},

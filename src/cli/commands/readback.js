@@ -13,21 +13,31 @@ import { readJsonFile } from '../../pipeline/files.js';
 import { toDesignCopper } from '../../client/readback.js';
 import { connect, CLIENT_MISSING_TEXT } from '../../client/index.js';
 import { formatJson } from '../../util/json.js';
+import { matchReadbackProvenance, writeProvenance } from '../../route/provenance.js';
 
-/** 读回结果 → 新的 design（不改输入对象）。 */
+/** 读回结果 → 新的 design（不改输入对象）。按线段/过孔更新逐条来源记录（第 4.2.2 节）。 */
 export function applyReadback(design, rb, { source = null } = {}) {
   const copper = toDesignCopper(rb);
+  const prov = matchReadbackProvenance(design, copper.tracks, copper.vias);
   const out = JSON.parse(JSON.stringify(design));
   out.pcb = out.pcb || {};
   const before = { tracks: (out.pcb.tracks || []).length, vias: (out.pcb.vias || []).length };
   out.pcb.tracks = copper.tracks;
   out.pcb.vias = copper.vias;
   const wb = (out.meta = out.meta || {}).wishboard = out.meta.wishboard || {};
+  if (wb.routing && wb.routing.auto) delete wb.routing.auto;
+  writeProvenance(out, prov.trackSources, prov.viaSources);
   const routed = new Set(copper.nets);
   const unrouted = Array.isArray(wb.unrouted) ? wb.unrouted : [];
   wb.unrouted = unrouted.filter((n) => !routed.has(n.net));
+  const countBy = (arr) => ({
+    tool: arr.filter((s) => s === 'tool').length,
+    model: arr.filter((s) => s === 'model').length,
+    author: arr.filter((s) => s === 'author').length
+  });
+  const provenanceSummary = { tracks: countBy(prov.trackSources), vias: countBy(prov.viaSources) };
   wb.readback = { source, segments: copper.segments, arcs: copper.arcs, tracks: copper.tracks.length, vias: copper.vias.length, fills: (rb.fills || []).length, pours: (rb.pours || []).length };
-  return { design: out, copper, before, nowRouted: unrouted.filter((n) => routed.has(n.net)).map((n) => n.net) };
+  return { design: out, copper, before, provenance: provenanceSummary, nowRouted: unrouted.filter((n) => routed.has(n.net)).map((n) => n.net) };
 }
 
 async function readbackCmd(argv, io) {
@@ -57,7 +67,7 @@ async function readbackCmd(argv, io) {
   if (out) { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, formatJson(r.design), 'utf8'); }
   const report = {
     source, segments: r.copper.segments, arcs: r.copper.arcs, tracks: r.copper.tracks.length, vias: r.copper.vias.length,
-    before: r.before, nowRouted: r.nowRouted, stillUnrouted: r.design.meta.wishboard.unrouted.map((n) => n.net),
+    before: r.before, provenance: r.provenance, nowRouted: r.nowRouted, stillUnrouted: r.design.meta.wishboard.unrouted.map((n) => n.net),
     ratlines: rb.ratlines ? { total: rb.ratlines.total ?? null, byNet: rb.ratlines.byNet || {} } : null,
     out: out ? displayPath(out) : null
   };
