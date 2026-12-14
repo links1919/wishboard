@@ -62,14 +62,14 @@ test('04d2-0.6：hotspots 可简化弯带真实坐标/走线编号/建议走法�
     width: 1000, height: 600, powers: { GND: 'down' },
     parts: [
       { id: 'A1', fp: 'TP', at: [100, 150, 0], pins: { 1: 'S1' } },
-      { id: 'A2', fp: 'TP', at: [700, 350, 0], pins: { 1: 'S1' } },
+      { id: 'A2', fp: 'TP', at: [700, 230, 0], pins: { 1: 'S1' } },
       { id: 'B1', fp: 'TP', at: [100, 480, 0], pins: { 1: 'S2' } },
       { id: 'B2', fp: 'TP', at: [850, 480, 0], pins: { 1: 'S2' } },
       { id: 'G1', fp: 'TP', at: [900, 100, 0], pins: { 1: 'GND' } }
     ],
     tracks: [
       // S1 在顶层走出明显的 4 弯可简化折线
-      track('S1', [[100, 150], [220, 150], [250, 180], [250, 310], [290, 350], [700, 350]], 10, 1),
+      track('S1', [[100, 150], [220, 150], [240, 170], [240, 210], [260, 230], [700, 230]], 10, 1),
       // S2 切开顶层地平面 + 一段短跳线（同走线与切地位置可能发生合并）
       track('S2', [[100, 480], [420, 480]], 10, 1),
       track('S2', [[420, 480], [500, 480]], 10, 2),
@@ -83,7 +83,7 @@ test('04d2-0.6：hotspots 可简化弯带真实坐标/走线编号/建议走法�
   const list = hs.all || hs.hotspots || [];
   const host = list.find((p) => p.kind === 'simplifiable_bend' || (p.problems || []).some((m) => m.kind === 'simplifiable_bend'));
   assert.ok(host, `应检出可简化弯，实际 byKind: ${JSON.stringify(hs.byKind)}`);
-  const sb = host.kind === 'simplifiable_bend' ? host : host.problems.find((m) => m.kind === 'simplifiable_bend');
+  const sb = host.problems?.find((m) => m.kind === 'simplifiable_bend') ?? host;
   const coord = sb.at || host.at;
   assert.ok(coord && coord[0] > 50 && coord[1] > 50, `可简化弯坐标不应是 (0,0)：${JSON.stringify(coord)}`);
   const elems = sb.elements || host.elements || [];
@@ -889,7 +889,7 @@ test('04d2-审核2.2：区域内多根线先接回边界且过孔不增加；结
   assert.equal(rw1.report.localReroute.compare.verdict, 'worse');
   const firstLine = formatRoute(rw1.report).split('\n')[0];
   assert.match(firstLine, /^比重布前更差/, `首行应写明比重布前更差，实际：${firstLine}`);
-  assert.match(firstLine, /非地过孔/, `首行应列出差在哪几项，实际：${firstLine}`);
+  assert.match(firstLine, /短跳线/, `首行应列出差在哪几项，实际：${firstLine}`);
 });
 
 // ---------------------------------------------------------------- 审核意见 2.3：三种硬约束拦断的失败诊断

@@ -2342,6 +2342,8 @@ export function routeDesign(design, geometry, opts = {}) {
       verdict_cn: cmp.verdict_cn,
       decidedByTier: cmp.decidedByTier,
       decidedByName: cmp.decidedByName,
+      overBudget: cmp.overBudget,
+      cost: cmp.tiers.find(t => t.tier === 4).items.map(({ label, a, b }) => ({ label, a, b })),
       ...(worseItems.length ? { worseItems } : {})
     };
   }

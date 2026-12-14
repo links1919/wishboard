@@ -132,13 +132,13 @@ test('04d1-2：compare 覆盖更好/更差/需要判断，漏布即使地平面�
   assert.equal(rDrop.verdict, 'worse');
   assert.equal(rDrop.decidedByTier, 1);
 
-  // (b) 地平面占比只差 0.1%（< 1 个百分点容差）但少打 10 个过孔 → 第 2 级持平，第 3 级判更好
+  // (b) 地平面占比只差 0.1%（< 1 个百分点容差）但少打 10 个过孔 → 第 2 级持平，第 4 级判更好
   const tinyPlaneDrop = clone(base);
   tinyPlaneDrop.planes[1].maxShare = 0.949;
   tinyPlaneDrop.vias.nonGnd = 2;
   const rBetter = compareRouting(base, tinyPlaneDrop);
   assert.equal(rBetter.verdict, 'better');
-  assert.equal(rBetter.decidedByTier, 3);
+  assert.equal(rBetter.decidedByTier, 4);
 
   // (c) 线长变化 0.5%（≤ 1% 容差）且其他不变 → 持平
   const tinyLen = clone(base);
@@ -151,7 +151,7 @@ test('04d1-2：compare 覆盖更好/更差/需要判断，漏布即使地平面�
   mixed.bends.total = 35;
   const rMixed = compareRouting(base, mixed);
   assert.equal(rMixed.verdict, 'mixed');
-  assert.equal(rMixed.decidedByTier, 3);
+  assert.equal(rMixed.decidedByTier, 4);
 });
 
 // ---------------------------------------------------------------- 3. 位置与元素写法

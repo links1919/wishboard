@@ -1,6 +1,6 @@
 import { describePin } from '../lint/power-pins.js';
 // 最差位置清单：wish route hotspots（任务 04d1 第 6 节）。
-// 按第 2.1 节优先级（1 能不能用 → 2 电气 → 3 美观和代价）列出板上最该改的位置，
+// 按四级优先级（1 能不能用 → 2 电气 → 3 整齐 → 4 代价）列出板上最该改的位置，
 // 同一处的多个问题合并成一条；只指出问题与数字，不替模型决定怎么改。
 import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
@@ -17,7 +17,7 @@ const TOP_PLANE_CUT_MIN_DELTA_LIVE_SHARE = 0.005; // 顶层死铜热点门槛：
 
 const r1 = (v) => G.round(v, 1);
 const r3 = (v) => G.round(v, 3);
-const TIER_NAME = { 1: '能不能用', 2: '电气', 3: '美观和代价' };
+const TIER_NAME = { 1: '能不能用', 2: '电气', 3: '整齐', 4: '代价' };
 
 export const HOTSPOT_KINDS = {
   drc: { tier: 1, label: 'DRC 错误' },
@@ -26,10 +26,10 @@ export const HOTSPOT_KINDS = {
   plane_cut: { tier: 2, label: '切断地平面' },
   power_pin: { tier: 2, label: '电源干线穿脚' },
   short_jumper: { tier: 3, label: '短跳线换层' },
-  detour: { tier: 3, label: '走线绕远' },
+  detour: { tier: 4, label: '走线绕远' },
   diagonal_exception: { tier: 3, label: '超限斜线段' },
-  dead_end: { tier: 3, label: '死头' },
-  simplifiable_bend: { tier: 3, label: '可简化的弯' }
+  dead_end: { tier: 2, label: '死头' },
+  simplifiable_bend: { tier: 4, label: '可简化的弯' }
 };
 const KIND_ORDER = Object.keys(HOTSPOT_KINDS);
 
@@ -560,7 +560,7 @@ export function findHotspots(design, geometry, opts = {}) {
     const problem = { kind, title, metric, value, detail, ...(extra || {}) };
     raw.push({
       mergeKey,
-      tier,
+      tier: tier ?? HOTSPOT_KINDS[kind].tier,
       score,
       problem,
       elements: cleanElems,
@@ -578,7 +578,6 @@ export function findHotspots(design, geometry, opts = {}) {
     const deficit = e.required != null && e.distance != null ? Math.max(0, e.required - e.distance) : 10;
     pushItem({
       mergeKey: elems.length ? `elem:${elems[0].id}` : `drc:${e.code}:${r1(at[0])},${r1(at[1])}`,
-      tier: 1,
       score: 10000 + deficit * 100,
       kind: 'drc',
       title: `DRC 错误（${e.code}）`,
@@ -601,7 +600,6 @@ export function findHotspots(design, geometry, opts = {}) {
     const groups = info ? info.groups : 2;
     pushItem({
       mergeKey: `open:${netName}`,
-      tier: 1,
       score: 9000 + groups * 100,
       kind: 'unconnected',
       title: '未布通网络',
@@ -617,7 +615,7 @@ export function findHotspots(design, geometry, opts = {}) {
   }
 
   for (const x of metrics.powerPins?.list || []) pushItem({
-    mergeKey: `power:${x.net}:${x.pad}`, tier: 2, score: 9000, kind: 'power_pin', title: '电源干线穿脚',
+    mergeKey: `power:${x.net}:${x.pad}`, score: 9000, kind: 'power_pin', title: '电源干线穿脚',
     metric: x.pad, value: 1, detail: describePin(x), at: x.at, net: x.net
   });
   // ---------------- Tier 2: 晶振/电感下方异网铜、切断地平面的线 ----------------
@@ -627,7 +625,6 @@ export function findHotspots(design, geometry, opts = {}) {
       const t = design.pcb.tracks[tr.ti];
       pushItem({
         mergeKey: `elem:${el.id}`,
-        tier: 2,
         score: 5000 + G.polylineLength(t.points),
         kind: 'sensitive_zone',
         title: `${z.kind === 'crystal' ? '晶振' : '电感'} ${z.part} 下方异网走线`,
@@ -645,7 +642,6 @@ export function findHotspots(design, geometry, opts = {}) {
       const el = viaElem(vi.vi);
       pushItem({
         mergeKey: `elem:${el.id}`,
-        tier: 2,
         score: 5000,
         kind: 'sensitive_zone',
         title: `${z.kind === 'crystal' ? '晶振' : '电感'} ${z.part} 下方异网过孔`,
@@ -690,7 +686,6 @@ export function findHotspots(design, geometry, opts = {}) {
       } else {
         pushItem({
           mergeKey: `elem:${el.id}`,
-          tier: 2,
           score: 1000 + c.deltaShare * 100000 + c.deltaDead * 200 + c.deltaIslands * 20,
           kind: 'plane_cut',
           title: '切断底层地平面',
@@ -709,7 +704,7 @@ export function findHotspots(design, geometry, opts = {}) {
     }
   }
 
-  // ---------------- Tier 3: 短跳线、绕远、斜线例外、可简化弯、死头 ----------------
+  // ---------------- 整齐：短跳线、超限斜线段；代价：绕远、可简化弯；电气：死头 ----------------
   for (const j of metrics.shortJumpers.list || []) {
     const e1 = viaElem(j.v1.index);
     const e2 = viaElem(j.v2.index);
@@ -730,7 +725,6 @@ export function findHotspots(design, geometry, opts = {}) {
     // 越短的跳线（或按长度）排在 Tier 3 前列：用 500 + (jumpMax - len) 让短跳线整体靠前，越短越突出
     pushItem({
       mergeKey: e1 ? `jumper:${e1.id}:${e2 ? e2.id : ''}` : `jumper:${j.net}:${r1(mid[0])},${r1(mid[1])}`,
-      tier: 3,
       score: 500 + Math.max(0, (metrics.shortJumpers.jumpMax || 200) - len),
       kind: 'short_jumper',
       title: '短跳线换层',
@@ -750,7 +744,6 @@ export function findHotspots(design, geometry, opts = {}) {
     const t = design.pcb.tracks[d.ti];
     pushItem({
       mergeKey: `elem:${el.id}`,
-      tier: 3,
       score: 300 + (d.ratio - 1.3) * 100,
       kind: 'detour',
       title: '走线绕远',
@@ -773,7 +766,6 @@ export function findHotspots(design, geometry, opts = {}) {
     const len = r1(diag.len ?? diag.length ?? 0);
     pushItem({
       mergeKey: el ? `elem:${el.id}` : `diag:${r1(at[0])},${r1(at[1])}`,
-      tier: 3,
       score: 200 + len,
       kind: 'diagonal_exception',
       title: '超限斜线段',
@@ -875,7 +867,6 @@ export function findHotspots(design, geometry, opts = {}) {
 
       pushItem({
         mergeKey: el ? `elem:${el.id}` : `bend:${b.net}:${r1(at[0])},${r1(at[1])}`,
-        tier: 3,
         score: 100 + (saved || b.turns || 1) * 20,
         kind: 'simplifiable_bend',
         title: `可简化的弯（${b.bKind}）`,
@@ -896,7 +887,6 @@ export function findHotspots(design, geometry, opts = {}) {
     const el = trackElem(de.ti);
     pushItem({
       mergeKey: el ? `elem:${el.id}` : `deadend:${de.net}:${r1(de.at[0])},${r1(de.at[1])}`,
-      tier: 3,
       score: 150,
       kind: 'dead_end',
       title: '死头（悬空端点）',
@@ -1008,7 +998,7 @@ export function findHotspots(design, geometry, opts = {}) {
     const lim = top !== null ? top : 10;
     list = lim > 0 ? all.slice(0, lim) : all;
   } else {
-    // 分类显示：第 1 级（DRC、未布通）全部排最前；第 2 级与第 3 级每类按优先级取最差的 perKind（默认 3）处，
+    // 分类显示：第 1 级（DRC、未布通）全部排最前；第 2～4 级每类按优先级取最差的 perKind（默认 3）处，
     // 其中顶层 plane_cut 归入第 3 级且排在最后；
     // 若某一现存类别全部被合并到更高优先级条目且尚未出现在默认清单里，补拉最差的条目，避免默认显示漏掉整类。
     const grouped = [];
@@ -1019,17 +1009,9 @@ export function findHotspots(design, geometry, opts = {}) {
         seen.add(h.rank);
       }
     }
-    const groupedSlots = [
-      { kind: 'sensitive_zone', tier: 2 },
-      { kind: 'plane_cut', tier: 2 },
-      { kind: 'power_pin', tier: 2 },
-      { kind: 'short_jumper', tier: 3 },
-      { kind: 'detour', tier: 3 },
-      { kind: 'diagonal_exception', tier: 3 },
-      { kind: 'dead_end', tier: 3 },
-      { kind: 'simplifiable_bend', tier: 3 },
-      { kind: 'plane_cut', tier: 3 }
-    ];
+    const groupedSlots = KIND_ORDER.filter(kind => HOTSPOT_KINDS[kind].tier > 1)
+      .map(kind => ({ kind, tier: HOTSPOT_KINDS[kind].tier }));
+    groupedSlots.push({ kind: 'plane_cut', tier: 3 }); // 顶层死铜单列
     for (const slot of groupedSlots) {
       let taken = 0;
       for (const h of all) {

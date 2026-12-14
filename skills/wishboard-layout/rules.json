@@ -843,7 +843,7 @@
         "method": "数据：pcb.tracks、--geometry 焊盘、meta.layout.diagMax（默认 50 mil，WishBoard 默认值，待校准；也兼容 diagMax_mil）。判定：合并折线内连续共线段后，统计每段斜线（与坐标轴夹角在 0.5°～89.5° 之间）的角度和长度；非 45°（夹角偏离 45° 超过 0.5°）的任意角度斜线一律不通过；45° 斜线长度 > diagMax 的判为不通过。豁免：从焊盘引出的第一段（首段或末段，此前/此后段全在同焊盘内），并且整段离该同网络、同层焊盘边缘 ≤ 30 mil。证据列出每条违规斜线的网络、层、起点、终点、长度。与 WL-RTE-010 的分工：WL-RTE-010 只检查拐点夹角（不出 90° 直角和锐角），本条负责线段走向（禁止任意角度）与 45° 斜段长度上限，二者不重复计分。",
         "limits": "没有 --geometry 时无法识别焊盘引出豁免，所有超过 diagMax 的 45° 斜线均计入；diagMax 默认 50 mil 和引出豁免 30 mil 为 WishBoard 默认值，待校准"
       },
-      "source": "WishBoard 作者经验（E9）；diagMax 默认 50 mil 为 WishBoard 默认值，待校准",
+      "source": "WishBoard 作者经验（E9、E15）；diagMax 默认 50 mil 为 WishBoard 默认值，待校准",
       "baselineFinding": "基线 126 段走线全部为水平或竖直（0 段斜线），本条通过（直角拐弯由 WL-RTE-010 单独判不通过，不重复计分）。"
     },
     {

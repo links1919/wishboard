@@ -187,6 +187,7 @@ export function measureRouting(design, geometry, opts = {}) {
     diagonals: {
       count: diaInfo.diagCount,
       max_mil: r2(diaInfo.maxDiag),
+      excess_mil: r2(diaInfo.tooLong.reduce((sum, d) => sum + d.len - diagMax, 0)),
       overDiagMax: diaInfo.tooLong.length,
       non45: diaInfo.non45.length,
       diagMax,
@@ -246,6 +247,7 @@ export function compactRoutingMetrics(m) {
     diagonals: {
       count: m.diagonals.count,
       max_mil: m.diagonals.max_mil,
+      excess_mil: m.diagonals.excess_mil,
       overDiagMax: m.diagonals.overDiagMax,
       non45: m.diagonals.non45,
       diagMax: m.diagonals.diagMax

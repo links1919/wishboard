@@ -82,6 +82,8 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
       : '';
     lines.push(`局部重布（--only ${lr.spec}）：目标 ${lr.targetNets.join('、') || '无'}；拆过 ${lr.rippedNets?.join('、') || '无'}；挤动 ${lr.pushedNets.length ? lr.pushedNets.join('、') : '无'}${lr.expandedToWholeNet.length ? `；边界接不上扩至整网：${lr.expandedToWholeNet.join('、')}` : ''}${cmpSuffix}`);
     if (lr.changedNets) lines.push(`实际改变：${lr.changedNets.join('、') || '无'}`);
+    if (lr.compare?.cost) lines.push(`第 4 级代价：${lr.compare.cost.map(i => `${i.label} ${i.a}→${i.b}`).join('，')}`);
+    if (lr.compare?.overBudget?.length) lines.push(`超预算：${lr.compare.overBudget.join('、')}`);
   }
   if (report.plan) {
     lines.push(formatPlanCompliance(report.plan));

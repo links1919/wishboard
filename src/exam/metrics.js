@@ -99,21 +99,20 @@ export function measure({design,geometry}, parts) {
     非地过孔: ctx.vias.length - gnd.length, 地过孔: gnd.length,
     非地线长: rm.length.nonGnd_mil,
     弯数: rm.bends.total, T形接头: rm.tees.total, 死头: dead.length,
+    电源穿脚: rm.powerPins.count ? `${rm.powerPins.count} 处（${rm.powerPins.list.map(x => x.pad).join('、')}）` : '0 处',
+    斜线超出总长: rm.diagonals.excess_mil,
     斜段: rm.diagonals.count, 最长斜段: rm.diagonals.max_mil, 超限斜段: rm.diagonals.overDiagMax,
     DRC错误: rm.drc.errors, lint: `${rate.pass}/${rate.of}`, 短跳线: rm.shortJumpers.count,
     晶振下异网走线: rm.sensitiveZones.crystalTrackCount,
     地孔最远: !distancesG.length ? null : gnd.length ? r(Math.max(...distancesG)) : '无地孔',
     地孔超过100: distancesG.filter(x => x>100).length, 地平面: planeRows };
-  const electrical = lint.results.filter(x => /^WL-(PWR|SIG)-/.test(x.id) && x.status === 'fail');
-  // 任务 04d1 第 2.1 节：布通与 DRC 同在第一级（能不能用 → 电气 → 美观），防止漏布的板凭更完整的地平面胜出
+  const electrical = lint.results.filter(x => (/^WL-(PWR|SIG)-/.test(x.id) || x.id === 'WL-RTE-019') && x.status === 'fail');
+  const usable = !rm.drc.errors && !stats.未通.length;
   stats.逐级结论 = {
-    能不能用: (rm.drc.errors || stats.未通.length)
-      ? `DRC 错误 ${rm.drc.errors}，非地未通 ${stats.未通.length}`
-      : '离线 DRC 无错误，非地全通',
-    电气: electrical.length || dead.length || rm.sensitiveZones.count
-      ? `电源/信号规则未过 ${electrical.length}，晶振/电感下异网铜 ${rm.sensitiveZones.count}，死头 ${dead.length}`
-      : '未见电源/信号规则失败、敏感区异网铜或死头',
-    美观: (rm.drc.errors || stats.未通.length) ? '未全通或有 DRC 错误，不比较美观' : `非地过孔 ${stats.非地过孔}，短跳线 ${stats.短跳线}，超限斜段 ${stats.超限斜段}`
+    能不能用: usable ? '离线 DRC 无错误，非地全通' : `DRC 错误 ${rm.drc.errors}，非地未通 ${stats.未通.length}`,
+    电气: `电气规则未过 ${electrical.length}，电源穿脚 ${stats.电源穿脚}，晶振/电感下异网铜 ${rm.sensitiveZones.count}，死头 ${dead.length}`,
+    整齐: usable ? `短跳线 ${stats.短跳线}，斜线超出总长 ${stats.斜线超出总长} mil` : '未全通或有 DRC 错误，不比较整齐',
+    代价: `非地过孔 ${stats.非地过孔}，非地线长 ${stats.非地线长} mil，弯 ${stats.弯数}，小台阶+锯齿 ${rm.bends.smallSteps + rm.bends.zigzags}`
   };
   return { stats, dead, drc: rm.drc.list, opens: rm.connectivity.nets.filter(n => !n.connected), failures: lint.results.filter(x => x.status === 'fail') };
 }

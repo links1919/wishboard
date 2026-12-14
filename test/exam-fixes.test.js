@@ -5,10 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeBoard, expectStatus, track, REPO_ROOT } from './helpers.js';
+import { formatRoute } from '../src/route/report.js';
 import { routeDesign } from '../src/route/router.js';
 import { findHotspots } from '../src/route/hotspots.js';
 import { measureRouting } from '../src/metrics/routing.js';
-import { compareRouting } from '../src/metrics/compare.js';
+import { compareRouting, formatCompare } from '../src/metrics/compare.js';
+import { measure } from '../src/exam/metrics.js';
 import { formatReviewTry } from '../src/route/review.js';
 import { routesHash } from '../tools/routes-hash.js';
 
@@ -64,6 +66,7 @@ test('04f-2：两网同区先剪开再接回，区域外走线原样保留', () 
   const r = routeDesign(b.design, b.geometry, { stitch: false });
   const out = routeDesign(r.design, b.geometry, { stitch: false, only: [300, 100, 550, 410] });
   assert.ok(out.ok);
+  assert.match(formatRoute(out.report), /第 4 级代价：.*非地过孔/);
   assert.deepEqual(out.report.localReroute.targetNets, ['A', 'B']);
   assert.deepEqual(out.report.localReroute.expandedToWholeNet, []);
   const tracks = (d, net) => d.pcb.tracks.filter(t => t.net === net);
@@ -92,4 +95,30 @@ test('04f-2：硬避让封路，软条件只重试一次；CLI 失败输出逐�
   assert.deepEqual(report.localReroute.changedNets, []);
   assert.ok(report.localReroute.blockers.length);
   assert.match(formatReviewTry({ rejected: true, review: { maxRounds: 3, roundsUsed: 0 }, routeReport: report }), /^断开网络：A/);
+});
+
+test('04f-审核：考试评分按四级列出穿脚焊盘和斜线超出总长', () => {
+  const b = powerBoard(narrow);
+  const { stats, failures } = measure(b, []);
+  assert.equal(stats.电源穿脚, '1 处（U1.1）');
+  assert.equal(stats.斜线超出总长, 0);
+  assert.deepEqual(Object.keys(stats.逐级结论), ['能不能用', '电气', '整齐', '代价']);
+  const count = failures.filter(x => /^WL-(PWR|SIG)-/.test(x.id)).length + 1;
+  assert.ok(stats.逐级结论.电气.includes(`电气规则未过 ${count}，电源穿脚 1 处（U1.1）`));
+});
+
+test('04f-3：整齐在先，超长容差以及代价预算的边界', () => {
+  const b = signals(), a = measureRouting(b.design, b.geometry);
+  a.vias.nonGnd = 10; a.length.nonGnd_mil = 1000; a.diagonals.excess_mil = 3000;
+  const next = structuredClone(a);
+  next.diagonals.excess_mil -= 150;
+  assert.equal(compareRouting(a, next).verdict, 'same');
+  next.diagonals.excess_mil -= 1;
+  next.vias.nonGnd += 3; next.length.nonGnd_mil = 1200;
+  assert.equal(compareRouting(a, next).verdict, 'better');
+  next.vias.nonGnd++; next.length.nonGnd_mil++;
+  const cmp = compareRouting(a, next);
+  assert.equal(cmp.verdict, 'mixed');
+  assert.equal(cmp.overBudget.length, 2);
+  assert.match(formatCompare(cmp), /超预算.*过孔.*线长/);
 });

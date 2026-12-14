@@ -94,7 +94,7 @@ test('04e-2.2/2.3：顶层无死铜且底层完整时不报 plane_cut；可简�
     powers: { GND: 'down' },
     parts: [
       { id: 'A1', fp: 'TP', at: [100, 150, 0], pins: { 1: 'S1' } },
-      { id: 'A2', fp: 'TP', at: [700, 350, 0], pins: { 1: 'S1' } },
+      { id: 'A2', fp: 'TP', at: [700, 230, 0], pins: { 1: 'S1' } },
       { id: 'B1', fp: 'TP', at: [220, 500, 0], pins: { 1: 'S2' } },
       { id: 'B2', fp: 'TP', at: [580, 500, 0], pins: { 1: 'S2' } },
       // 晶振 Y1 位于 (400, 500) 顶层，其下方双层外扩 20 mil 为异网禁走线区（WL-SIG-006）
@@ -103,7 +103,7 @@ test('04e-2.2/2.3：顶层无死铜且底层完整时不报 plane_cut；可简�
     ],
     tracks: [
       // S1 可安全简化的弯（与 04d2-0.6 同形，简化后合法、连通、不变差）
-      track('S1', [[100, 150], [220, 150], [250, 180], [250, 310], [290, 350], [700, 350]], 10, 1),
+      track('S1', [[100, 150], [220, 150], [240, 170], [240, 210], [260, 230], [700, 230]], 10, 1),
       // S2 在底层绕过顶层晶振 Y1 下方禁区（底层无 Y1 焊盘铜，WL-RTE-016 会建议直线穿过 Y1 下方，但 edit 的 WL-SIG-006 检查会挡住）
       track('S2', [[220, 500], [310, 500], [340, 530], [340, 570], [370, 600], [430, 600], [460, 570], [460, 530], [490, 500], [580, 500]], 10, 2)
     ],
@@ -297,10 +297,10 @@ test('04e-3：selectBestVariant “需要判断”不替换、备选按“非地
     elapsed_ms: 10
   });
   // v0: 4 vias, 0 jmp, 1000 len, 10 bends
-  // m1: 3 vias, 1 jmp (和=4), 1200 len → mixed
-  // m2: 2 vias, 1 jmp (和=3), 1200 len → mixed
+  // m1: 3 vias, 1 jmp (和=4), 1200 len → worse（短跳线增加）
+  // m2: 2 vias, 1 jmp (和=3), 1200 len → worse（短跳线增加）
   // m3: 1 via,  0 jmp (和=1), 1300 len → mixed（最少！）
-  // m4: 3 vias, 0 jmp (和=3), 1200 len → mixed（与 m2 同为 3，清单中排在 m2 后）
+  // m4: 3 vias, 0 jmp (和=3), 1200 len → mixed（m2 已因短跳线被淘汰）
   const picked = selectBestVariant([
     mkItem('default', 'h0', mkMetrics(4, 0, 1000, 10)),
     mkItem('m1', 'h1', mkMetrics(3, 1, 1200, 10)),
@@ -310,7 +310,7 @@ test('04e-3：selectBestVariant “需要判断”不替换、备选按“非地
   ], { concurrency: 2, wall_ms: 20 });
   assert.equal(picked.report.variants.winnerIndex, 0, 'mixed 不得替换当前最优');
   assert.equal(picked.alternatives.length, 2, '备选版最多保留 2 个');
-  assert.deepEqual(picked.alternatives.map((a) => a.id), ['m3', 'm2']);
+  assert.deepEqual(picked.alternatives.map((a) => a.id), ['m3', 'm4']);
 });
 
 test('04e-3/8：多方案并行度 1 vs 最大结果逐字节相同，且两次运行完全确定', async () => {

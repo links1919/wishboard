@@ -4,7 +4,7 @@
 //   2. 电气：晶振和电感下方的其他网络（无容差）、地平面质量：
 //      - 底层（默认主地平面）：最大占比（±1 个百分点）、岛数（±1）、死铜数（±1）、死铜面积（±可铺面积 1%）；
 //      - 顶层：只看接到地的铜占可铺面积的比例（±1 个百分点）；最大占比、岛数、死铜数、死铜面积照常输出，标“参考，不参与判定”；
-//   3. 美观和代价：非地过孔、短跳线、线长（容差 1%）、弯数、小台阶+锯齿、斜线例外。
+//   3. 整齐（作者经验 E15）；4. 代价，整齐改善时另查增量预算。
 import * as G from '../geom/index.js';
 
 export const COMPARE_DEFAULTS = {
@@ -13,6 +13,8 @@ export const COMPARE_DEFAULTS = {
   planeIslandsTol: 1,          // 底层岛数 ±1 个（WishBoard 默认值，待校准）
   planeDeadCountTol: 1,        // 死铜数 ±1 个（WishBoard 默认值，待校准）
   planeDeadAreaShareTol: 0.01, // 死铜面积 ±该层可铺面积的 1%（WishBoard 默认值，待校准）
+  excessAbsTol: 100, excessRelTol: 0.05,
+  viaBudgetAbs: 3, viaBudgetRel: 0.2, lengthBudgetRel: 0.2,
   lengthRelTol: 0.01,          // 线长 ±1%（WishBoard 默认值，待校准）
   bendsRelTol: 0.02,           // 弯数 ±2%（WishBoard 默认值，待校准）
   bendsAbsTol: 2,              // 弯数至少 ±2 个（WishBoard 默认值，待校准）
@@ -190,12 +192,17 @@ export function compareRouting(a, b, opts = {}) {
   }
   const t2 = summarizeTier(2, '电气', t2Items);
 
-  // 第 3 级：美观和代价
+  const { excessAbsTol, excessRelTol, viaBudgetAbs, viaBudgetRel, lengthBudgetRel } = { ...COMPARE_DEFAULTS, ...opts };
+  const t3 = summarizeTier(3, '整齐', [
+    item('shortJumpers', '短跳线', a.shortJumpers.count, b.shortJumpers.count, {}),
+    item('diagExcess', '斜线超出总长(mil)', a.diagonals.excess_mil, b.diagonals.excess_mil, {
+      absTol: excessAbsTol, relTol: excessRelTol, tolLabel: `±max(${excessAbsTol} mil, ${excessRelTol * 100}%)`
+    })
+  ]);
   const aStepZig = (a.bends.smallSteps || 0) + (a.bends.zigzags || 0);
   const bStepZig = (b.bends.smallSteps || 0) + (b.bends.zigzags || 0);
-  const t3 = summarizeTier(3, '美观和代价', [
+  const t4 = summarizeTier(4, '代价', [
     item('nonGndVias', '非地过孔', a.vias.nonGnd, b.vias.nonGnd, { lowerIsBetter: true, absTol: 0 }),
-    item('shortJumpers', '短跳线', a.shortJumpers.count, b.shortJumpers.count, { lowerIsBetter: true, absTol: 0 }),
     item('nonGndLength_mil', '非地线长(mil)', a.length.nonGnd_mil, b.length.nonGnd_mil, {
       lowerIsBetter: true,
       relTol: lengthRelTol,
@@ -207,20 +214,27 @@ export function compareRouting(a, b, opts = {}) {
       relTol: bendsRelTol,
       tolLabel: `±${r3(bendsRelTol * 100)}% 且至少 ±${bendsAbsTol}（${COMPARE_DEFAULTS.tolNote}）`
     }),
-    item('smallStepsAndZigzags', '小台阶+锯齿', aStepZig, bStepZig, { lowerIsBetter: true, absTol: 0 }),
-    item('diagExceptions', '斜线例外', a.diagonals.overDiagMax, b.diagonals.overDiagMax, { lowerIsBetter: true, absTol: 0 })
+    item('smallStepsAndZigzags', '小台阶+锯齿', aStepZig, bStepZig, { lowerIsBetter: true, absTol: 0 })
   ]);
 
-  const tiers = [t1, t2, t3];
+  const tiers = [t1, t2, t3, t4];
   const deciding = tiers.find((t) => t.verdict !== 'same') || null;
-  const verdict = deciding ? deciding.verdict : 'same';
+  const overBudget = [];
+  if (deciding === t3 && t3.verdict === 'better') {
+    const viaLimit = Math.max(viaBudgetAbs, viaBudgetRel * a.vias.nonGnd);
+    if (b.vias.nonGnd - a.vias.nonGnd > viaLimit) overBudget.push(`非地过孔增加超过 ${r3(viaLimit)} 个`);
+    if (b.length.nonGnd_mil > a.length.nonGnd_mil * (1 + lengthBudgetRel) + 1e-9) overBudget.push(`非地线长增加超过 ${lengthBudgetRel * 100}%`);
+  }
+  const verdict = overBudget.length ? 'mixed' : deciding?.verdict ?? 'same';
 
   return {
     verdict,
     verdict_cn: VERDICT_CN[verdict],
     decidedByTier: deciding ? deciding.tier : null,
     decidedByName: deciding ? deciding.name : null,
+    overBudget,
     tolerances: {
+      excessAbsTol, excessRelTol, viaBudgetAbs, viaBudgetRel, lengthBudgetRel,
       planeMaxShare: planeMaxShareTol,
       planeLiveShare: planeLiveShareTol,
       planeIslands: planeIslandsTol,
@@ -244,15 +258,16 @@ function fmtVal(key, v) {
 /** 格式化为给模型和人看的分级对比文本。 */
 export function formatCompare(cmp, { labelA = 'A', labelB = 'B' } = {}) {
   const lines = [];
-  lines.push(`结论（${labelB} 相对 ${labelA}）：${cmp.verdict_cn}${cmp.decidedByTier ? `（由第 ${cmp.decidedByTier} 级「${cmp.decidedByName}」决定）` : '（三级指标均在容差内持平）'}`);
+  lines.push(`结论（${labelB} 相对 ${labelA}）：${cmp.verdict_cn}${cmp.decidedByTier ? `（由第 ${cmp.decidedByTier} 级「${cmp.decidedByName}」决定）` : '（四级指标均在容差内持平）'}`);
   lines.push(`容差说明：底层最大占比 ±${(cmp.tolerances.planeMaxShare * 100).toFixed(1)} 个百分点、顶层接地铜占比 ±${(cmp.tolerances.planeLiveShare * 100).toFixed(1)} 个百分点（顶层死铜数/死铜面积/最大占比/岛数仅供参考，不参与判定）、底层岛数/底层死铜数 ±${cmp.tolerances.planeIslands}、底层死铜面积 ±${(cmp.tolerances.planeDeadAreaShare * 100).toFixed(1)}% 可铺面积、线长 ±${(cmp.tolerances.lengthRel * 100).toFixed(1)}%、弯数 ±${(cmp.tolerances.bendsRel * 100).toFixed(0)}%（至少 ±${cmp.tolerances.bendsAbs}）（${cmp.tolerances.note}）；DRC、布通、晶振/电感下方异网铜、小台阶+锯齿无容差。`);
+  if (cmp.overBudget?.length) lines.push(`整齐改善但代价超预算：${cmp.overBudget.join('、')}`);
   for (const t of cmp.tiers) {
     lines.push('');
     lines.push(`第 ${t.tier} 级 · ${t.name}：${t.verdict_cn}`);
     for (const it of t.items) {
       const mark = it.referenceOnly ? '参考' : it.status === 'better' ? '↑更好' : it.status === 'worse' ? '↓更差' : '·持平';
       const note = it.referenceOnly ? `（${it.note || '参考，不参与判定'}）` : '';
-      lines.push(`  [${mark}] ${it.label}：${fmtVal(it.key, it.a)} → ${fmtVal(it.key, it.b)}${note}`);
+      lines.push(`  [${mark}] ${it.label}：${fmtVal(it.key, it.a)} → ${fmtVal(it.key, it.b)}${note}${it.key === 'diagExcess' ? `（${it.tolerance}）` : ''}`);
     }
   }
   return lines.join('\n');

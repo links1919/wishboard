@@ -103,7 +103,12 @@ function loadVersionDesign(reviewDir, verId) {
 function loadVersionMetrics(reviewDir, verId) {
   const f = path.join(versionDir(reviewDir, verId), 'metrics.json');
   if (!fs.existsSync(f)) throw new InputError(`找不到版本 ${verId} 的指标文件（${displayPath(f)}）`);
-  return readJson(f);
+  const m = readJson(f);
+  // 旧复查包没有穿脚与斜线超长；只读重测，避免新旧口径混用。
+  if (!m.powerPins || m.diagonals?.excess_mil == null) {
+    return measureRouting(loadVersionDesign(reviewDir, verId), readJson(path.join(reviewDir, 'geometry.json')), { includeCongestion: false });
+  }
+  return m;
 }
 
 function fmtMetricVal(key, v) {
@@ -131,7 +136,7 @@ function summarizeMetricsShort(m) {
   const sz = (m.bends.smallSteps || 0) + (m.bends.zigzags || 0);
   const l1Live = p1.liveShare != null ? `${(p1.liveShare * 100).toFixed(1)}%` : '—';
   const l2Max = p2.maxShare != null ? `${(p2.maxShare * 100).toFixed(1)}%` : '—';
-  return `布通 ${m.connectivity.ratio}、DRC ${m.drc.errors}、非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}(台阶+锯齿${sz})、斜线例外 ${m.diagonals.overDiagMax}、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})`;
+  return `布通 ${m.connectivity.ratio}、DRC ${m.drc.errors}、非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}(台阶+锯齿${sz})、电源穿脚 ${m.powerPins?.count ?? "未知"}、斜线超长 ${m.diagonals.excess_mil ?? "未知"} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})`;
 }
 
 function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, editsDoc = null, planDoc = null }) {
@@ -568,10 +573,10 @@ export function reviewShow(opts = {}) {
   const geometry = readJson(path.join(reviewDir, 'geometry.json'));
   const design = loadVersionDesign(reviewDir, verId);
   const rawMetrics = loadVersionMetrics(reviewDir, verId);
-  const hasFull = rawMetrics
+  const hasFull = rawMetrics?.powerPins
     && Array.isArray(rawMetrics.shortJumpers && rawMetrics.shortJumpers.list)
     && Array.isArray(rawMetrics.bends && rawMetrics.bends.list)
-    && Array.isArray(rawMetrics.diagonals && rawMetrics.diagonals.list);
+    && Array.isArray(rawMetrics.diagonals && rawMetrics.diagonals.tooLong);
   const metrics = hasFull ? rawMetrics : measureRouting(design, geometry, { includeCongestion: false });
   const baseMetrics = verId === (review.baseVersion || 'v0') ? metrics : loadVersionMetrics(reviewDir, review.baseVersion || 'v0');
   const cmpBase = verId === (review.baseVersion || 'v0') ? null : compareRouting(baseMetrics, metrics);
@@ -662,8 +667,9 @@ export function formatReviewShow(res) {
 
   L.push(`指标对照（vs v0：${cmpBase ? cmpBase.verdict_cn : '本版即 v0'}）：`);
   L.push(`  第1级：布通 ${pair(baseMetrics.connectivity.ratio, metrics.connectivity.ratio)} | DRC ${pair(baseMetrics.drc.errors, metrics.drc.errors)}`);
-  L.push(`  第2级：敏感区异网 ${pair(baseMetrics.sensitiveZones.count, metrics.sensitiveZones.count)} | 顶层接地 ${pair(b1.liveShare, p1.liveShare, pct)}(参考死铜 ${pair(b1.deadCount ?? 0, p1.deadCount ?? 0)}块/${pair(b1.deadArea_mil2 ?? 0, p1.deadArea_mil2 ?? 0)}mil²) | 底层最大 ${pair(b2.maxShare, p2.maxShare, pct)}(岛 ${pair(b2.islands ?? 0, p2.islands ?? 0)},死铜 ${pair(b2.deadCount ?? 0, p2.deadCount ?? 0)})`);
-  L.push(`  第3级：非地过孔 ${pair(baseMetrics.vias.nonGnd, metrics.vias.nonGnd)} | 短跳线 ${pair(baseMetrics.shortJumpers.count, metrics.shortJumpers.count)} | 非地线长 ${pair(Math.round(baseMetrics.length.nonGnd_mil), Math.round(metrics.length.nonGnd_mil))} mil | 弯 ${pair(baseMetrics.bends.total, metrics.bends.total)}(台阶+锯齿 ${pair(szA, szB)}) | 斜线例外 ${pair(baseMetrics.diagonals.overDiagMax, metrics.diagonals.overDiagMax)}`);
+  L.push(`  第2级：电源穿脚 ${pair(baseMetrics.powerPins?.count ?? '—', metrics.powerPins.count)} | 敏感区异网 ${pair(baseMetrics.sensitiveZones.count, metrics.sensitiveZones.count)} | 顶层接地 ${pair(b1.liveShare, p1.liveShare, pct)}(参考死铜 ${pair(b1.deadCount ?? 0, p1.deadCount ?? 0)}块/${pair(b1.deadArea_mil2 ?? 0, p1.deadArea_mil2 ?? 0)}mil²) | 底层最大 ${pair(b2.maxShare, p2.maxShare, pct)}(岛 ${pair(b2.islands ?? 0, p2.islands ?? 0)},死铜 ${pair(b2.deadCount ?? 0, p2.deadCount ?? 0)})`);
+  L.push(`  第3级：短跳线 ${pair(baseMetrics.shortJumpers.count, metrics.shortJumpers.count)} | 斜线超出 ${pair(baseMetrics.diagonals.excess_mil, metrics.diagonals.excess_mil)} mil`);
+  L.push(`  第4级：非地过孔 ${pair(baseMetrics.vias.nonGnd, metrics.vias.nonGnd)} | 非地线长 ${pair(Math.round(baseMetrics.length.nonGnd_mil), Math.round(metrics.length.nonGnd_mil))} mil | 弯 ${pair(baseMetrics.bends.total, metrics.bends.total)}(台阶+锯齿 ${pair(szA, szB)})`);
 
   // 备选版一行概要
   if (review.alternatives && review.alternatives.length) {
@@ -1025,6 +1031,9 @@ export function formatReviewTry(res) {
 
   const { version, from, previousCurrent, goal, autoAdopted, cmpFrom, cmpCurrent, cmpBase, groundVias, tooBroadWarning, unmetPlan, considerStopHint, beforePreview, afterPreview } = res;
   L.push(`第 ${review.roundsUsed}/${review.maxRounds} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
+  const cost = cmpCurrent.tiers.find(t => t.tier === 4);
+  if (cost) L.push(`第 4 级代价（相对当前）：${cost.items.map(i => `${i.label} ${i.a}→${i.b}`).join('，')}`);
+  if (cmpCurrent.overBudget?.length) L.push(`超预算：${cmpCurrent.overBudget.join('、')}`);
   if (autoAdopted) {
     L.push(`结论：已自动采用 ${version}（相对当前版「更好」，相对 v0「${cmpBase.verdict_cn}」）`);
   } else if (cmpCurrent.verdict === 'same' || cmpCurrent.verdict === 'mixed') {
