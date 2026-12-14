@@ -44,7 +44,7 @@ function footprintGeometry(ref, fp, bottom, netOfPad) {
   });
   const b = fp.bbox || { x1: 0, y1: 0, x2: 0, y2: 0 };
   const bbox = bottom ? { x1: r3(-b.x2), y1: r3(b.y1), x2: r3(-b.x1), y2: r3(b.y2) } : { x1: r3(b.x1), y1: r3(b.y1), x2: r3(b.x2), y2: r3(b.y2) };
-  return { ref, bbox, pads };
+  return { ref, bbox, pads, ...(fp.title ? { title: fp.title } : {}) };
 }
 
 function rectOf(points) {

@@ -1,3 +1,4 @@
+import { suggestEdit } from './edit-suggestion.js';
 // 按线段修改：wish route edit（任务 04d1 第 5 节 + 审核意见第 1.1～1.3、1.7 节）。
 // 原子事务：按顺序执行 edits.json 里的 rip / draw / route 操作；
 // 任何一条不合法就整组不执行、不写输出文件，并详细报告撞到了什么（编号和网络）和差多少 mil。
@@ -1090,6 +1091,10 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
             for (let i = 1; i < resolvedPts.length; i += 1) {
               const a = resolvedPts[i - 1]; const b = resolvedPts[i];
               if (G.dist(a, b) < 1e-6) continue;
+              if (opts.checkAngles && Math.abs(a[0]-b[0]) > EPS && Math.abs(a[1]-b[1]) > EPS &&
+                  Math.abs(Math.abs(a[0]-b[0]) - Math.abs(a[1]-b[1])) > EPS) {
+                hardErrs.push({ kind: 'angle', segment: i, text: '相邻段不是 0/45/90°' });
+              }
               for (const v of sp.check(op.net, layer, a, b, w)) {
                 const ob = v.obstacle || {};
                 if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(m.viaSlotMap[ob.via])) {
@@ -1229,6 +1234,9 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
 
   // 要么全做，要么不做
   if (failures.length) {
+    const suggestion = suggestEdit(opts.editsPath, editsDoc, failures, next => editRoutes(design, geometry, next, {
+      ...opts, editsPath: null, skipHotspots: true, metricsBefore, checkAngles: true
+    }));
     return {
       ok: false,
       design: null,
@@ -1240,6 +1248,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
         routesHashAfter: null,
         ops: opLogs,
         failures,
+        ...(suggestion ? { suggestion } : {}),
         touchedManual,
         note: '存在不合法操作，整组未执行，未写输出文件'
       }
@@ -1407,6 +1416,7 @@ export function formatEditReport(report, { wrote = null } = {}) {
   const lines = [];
   if (!report.ok) {
     lines.push(`wish route edit：失败（整组未执行，未写输出文件），原指纹 routesHash=${report.routesHashBefore}`);
+    if (report.suggestion) lines.push(report.suggestion.text);
     for (const f of report.failures) {
       lines.push(`  ✗ 第 ${f.opIndex + 1} 条 [${f.op}]${f.net ? ` 网络 ${f.net}` : ''}（原因：${f.reason}）：`);
       for (const e of f.errors) {

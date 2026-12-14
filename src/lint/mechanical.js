@@ -185,7 +185,13 @@ function mech003(ctx) {
       const msg = `${h.id} 孔心 ${pt(center)}，到相邻板边 ${near} mil`;
       const bad = [];
       if (hasForeignCopper(x)) { items.push([FAIL, `${msg}；禁布圆内有非 GND 铜：${copperText(x)}（must）`, 'must']); bad.push(1); }
-      if (minD < c - 0.01) { items.push([FAIL, `${msg}，小于 ${f1(c)} mil，螺钉头伸出板外（should）`, 'should']); bad.push(1); }
+      if (minD < c - 0.01) {
+        const wb = ctx.design.meta?.wishboard;
+        const fixed = wb?.fixedHoles || wb?.import || ctx.layout.mounting?.fixed;
+        const detail = `${msg}，小于 ${f1(c)} mil，螺钉头伸出板外`;
+        if (fixed) items.push([PASS, `${detail}（说明：作者指定孔位，不计失败）`]);
+        else { items.push([FAIL, `${detail}（should）`, 'should']); bad.push(1); }
+      }
       if (x.parts.length) { items.push([FAIL, `${msg}；禁布圆内有器件 ${x.parts.join('、')}（按 bbox 判断，should）`, 'should']); bad.push(1); }
       if (isolated && hasGroundCopper(x)) { items.push([FAIL, `${msg}；绝缘孔的禁布圆内有 ${groundCopperText(x)}（should）`, 'should']); bad.push(1); }
       if (!bad.length) {
@@ -193,7 +199,7 @@ function mech003(ctx) {
         items.push([PASS, `${msg}，禁布圆内没有非 GND 铜和器件${gnd}`]);
       }
     }
-    return mech003Result(items, '移开禁布圆内的非 GND 铜（焊盘、走线、过孔）；螺钉头伸出板外或圆内有器件时调整孔位或移开器件');
+    return mech003Result(items, '移开禁布圆内的非 GND 铜（焊盘、走线、过孔）；移开圆内器件，孔位可调时避免螺钉头伸出板外');
   }
   // 还没有孔：在四角放假想的禁布圆
   const W = ctx.board.width; const H = ctx.board.height;
@@ -329,7 +335,11 @@ function mech006(ctx) {
   const items = [];
   for (const p of list) {
     if (!p.bbox) { items.push([UNKNOWN, `${p.id}：没有坐标或封装数据`]); continue; }
-    const f = ctx.facingOf(p);
+    const model = `${p.ic} ${p.value} ${p.fp?.title || ''}`;
+    const side = /侧按|侧贴|侧向|拨动|滑动|right[-_ ]?angle|side|slide|toggle|\bSS[-_]?\d/i.test(model);
+    const top = !side && /顶按|正按|顶面|立式轻触|轻触(?:按键|开关)\s*\d+\s*[×*x]\s*\d+|top[-_ ]?(?:push|actuat|press)|vertical|tact[-_ ]?6[x*]6/i.test(model);
+    const f = !p.decl?.facing && top ? { facing: '+Z' } : ctx.facingOf(p);
+    if (!side && !f.facing) { items.push([UNKNOWN, `${p.id}：按压方式未知，不判断贴边`]); continue; }
     const ne = nearestEdge(ctx, p.bbox);
     if (f.facing === '+Z') { items.push([UNKNOWN, `${p.id}：顶面操作，需要对照外壳开孔人工确认周围没有更高的器件`]); continue; }
     if (f.facing) {
@@ -343,7 +353,7 @@ function mech006(ctx) {
     }
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '把开关、按键贴到操作一侧的板边，拨杆或按键朝外，并在 meta.layout.connectors 中写明 facing' };
+  return { status, evidence: items.map((i) => i[1]), fix: status !== FAIL ? null : '把侧拨开关、侧按键贴到操作一侧的板边，拨杆或按键朝外，并在 meta.layout.connectors 中写明 facing' };
 }
 
 /** WL-MECH-007 接地安装孔的过孔环 */

@@ -70,11 +70,11 @@
       "severity": "must",
       "appliesWhen": "板上有安装孔，或按 WL-MECH-002 应该有安装孔",
       "rationale": "螺丝头、垫圈和铜柱会压住孔的周围。禁布圆里的器件会被压坏；其他网络的铜会与金属件短路。安装孔分两类：接地孔让螺丝、铜柱和外壳与板上的地连通，便于静电泄放和屏蔽；绝缘孔用于外壳不能接地或要求隔离的场合。",
-      "howToApply": "默认不带垫圈（作者经验 E14：M3 螺钉 + 铜柱，不用垫圈；作者确认，2026-12-12）。禁布半径 = 螺钉头或铜柱半径：M2 2.0 mm、M2.5 2.5 mm、M3 3.0 mm（WishBoard 默认值，待校准）；只有在 meta.layout.mounting.washer 中声明 true 才按 ISO 7089 平垫圈外径（M2 5 mm、M2.5 6 mm、M3 7 mm）/ 2 + 0.3 mm 计算，对应半径 2.8、3.3、3.8 mm。孔心到板边 ≥ 禁布半径（螺钉头整个落在板内）。分级：禁布圆内有非 GND 铜（焊盘、走线、过孔）= must（GND 允许）；螺钉头伸出板外、圆内有器件本体、绝缘孔里有 GND 铜 = should。安装孔分两类，在 meta.layout.mounting.type 中声明，默认 grounded。接地孔（grounded，WishBoard 默认）：金属化孔，焊盘接 GND，焊盘外径 ≥ 垫圈外径，焊盘环上按 WL-MECH-007 打一圈 GND 过孔；禁布圆内只允许 GND 铜和 GND 过孔。绝缘孔（isolated）：沿用禁布圆，圈内什么都不放——不放器件、不走线、不打过孔、不铺铜。两类孔的禁布圆内都不允许其他网络的焊盘、走线和过孔（must），也都不放器件（should）。构建后可以用 add-region.js 画禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
+      "howToApply": "默认不带垫圈（作者经验 E14：M3 螺钉 + 铜柱，不用垫圈；作者确认，2026-12-12）。禁布半径 = 螺钉头或铜柱半径：M2 2.0 mm、M2.5 2.5 mm、M3 3.0 mm（WishBoard 默认值，待校准）；只有在 meta.layout.mounting.washer 中声明 true 才按 ISO 7089 平垫圈外径（M2 5 mm、M2.5 6 mm、M3 7 mm）/ 2 + 0.3 mm 计算，对应半径 2.8、3.3、3.8 mm。孔心到板边 ≥ 禁布半径（螺钉头整个落在板内）。考场、导入工程或声明固定孔位时，螺钉头伸出板外仅作说明。分级：禁布圆内有非 GND 铜（焊盘、走线、过孔）= must（GND 允许）；螺钉头伸出板外、圆内有器件本体、绝缘孔里有 GND 铜 = should。安装孔分两类，在 meta.layout.mounting.type 中声明，默认 grounded。接地孔（grounded，WishBoard 默认）：金属化孔，焊盘接 GND，焊盘外径 ≥ 垫圈外径，焊盘环上按 WL-MECH-007 打一圈 GND 过孔；禁布圆内只允许 GND 铜和 GND 过孔。绝缘孔（isolated）：沿用禁布圆，圈内什么都不放——不放器件、不走线、不打过孔、不铺铜。两类孔的禁布圆内都不允许其他网络的焊盘、走线和过孔（must），也都不放器件（should）。构建后可以用 add-region.js 画禁布区，但重建会丢失，所以布局时就要按禁布圆留空。先留出四角，再摆其他器件。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘、meta.layout.mounting（screw、washer、type）。判定：禁布圆内没有其他网络的焊盘、走线（按铜边计）和过孔（GND 允许；有 = must）；孔心到板边 ≥ 禁布半径、圆内没有其他器件的 bbox（should）；type = isolated 时 GND 铜也不允许（should）。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用（接地孔允许的 GND 走线单独列出，提醒补孔时要改走）。",
+        "method": "数据：安装孔器件的坐标、board、pcb.tracks、pcb.vias、--geometry 的 bbox 与焊盘、meta.layout.mounting（screw、washer、type）。判定：禁布圆内没有其他网络的焊盘、走线（按铜边计）和过孔（GND 允许；有 = must）；可调孔心到板边 ≥ 禁布半径（作者固定孔位仅提示）、圆内没有其他器件的 bbox（should）；type = isolated 时 GND 铜也不允许（should）。板上还没有孔时，按默认规格在四角放假想的禁布圆，检查这些位置是否已被占用（接地孔允许的 GND 走线单独列出，提醒补孔时要改走）。",
         "limits": "器件只按 bbox 判断，bbox 可能包含丝印框，比本体略大"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.3 改写（禁布半径按紧固件参数化）；垫圈和螺钉头尺寸取自 ISO 7089、ISO 7045；WishBoard 作者经验（E3：接地孔与绝缘孔；E14：不带垫圈）；禁布半径 3.0 mm 为 WishBoard 默认值，待校准；分级：实物验证（作者确认，2026-12-12）",
@@ -127,7 +127,7 @@
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：开关 bbox、board、meta.layout.connectors[].facing（没有声明时按 WL-MECH-001 的方法推断）。判定：bbox 到 facing 一侧板边的距离 ≤ 20 mil；朝向无法确定时只判断是否贴边。"
+        "method": "数据：开关 bbox、board、meta.layout.connectors[].facing（没有声明时按 WL-MECH-001 的方法推断）。判定：侧按和拨动开关 bbox 距操作侧板边 ≤ 20 mil，方向未知时检查最近边。顶按按 +Z 人工确认，优先声明，其次按型号、封装识别；按压方式未知不要求贴边。"
       },
       "source": "easyeda-agent pcb-layout-conventions.md §2.1 改写（需要对准外壳的面板器件按机械位置先放）；WishBoard 作者经验印证（E8，按键包括在内）",
       "baselineFinding": null

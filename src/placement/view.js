@@ -49,7 +49,7 @@ export function placementView(ex, { parts = [], missing = [], invalid = new Set(
   return { stats, placedRefs, image: render(view), summary: opts => describe(view, opts) };
 }
 
-function describe({ ctx, stats, placedRefs, longest, gaps, edge, dense, errors, missing, owners }, { previous, number, note } = {}) {
+function describe({ ctx, stats, placedRefs, lines, longest, gaps, edge, dense, errors, missing, owners }, { previous, number, note } = {}) {
   const last = previous?.已摆器件;
   const changed = Array.isArray(last) && (last.length !== placedRefs.length || last.some((ref, i) => ref !== placedRefs[i]));
   const value = key => {
@@ -65,14 +65,22 @@ function describe({ ctx, stats, placedRefs, longest, gaps, edge, dense, errors, 
     `最长非地飞线${longest.length ? '：' : '：无'}`,
     ...longest.map(({a,b,d},i) => `#${i+1} ${a.net}  ${pin(a)} ↔ ${pin(b)}  ${round(d)} mil`)
   ];
+  for (const net of new Set([...ctx.powerUp, ...ctx.layout.powerPaths.map(p => p.net)])) {
+    const wires = lines.filter(w => w.a.net === net);
+    const max = wires[0]; // lines 已按长度降序
+    text.push(`电源 ${net} ${owners ? '块间' : ''}飞线总长 ${round(wires.reduce((sum, w) => sum + w.d, 0))} mil，最长 ${max ? `${pin(max.a)} ↔ ${pin(max.b)} ${round(max.d)} mil` : '无'}`);
+  }
   for (const xtal of [false, true]) {
     const far = gaps.filter(g => g.xtal === xtal).sort((a,b) => (b.gap ?? -1)-(a.gap ?? -1)).slice(0,4);
     const items = far.map(g => `${g.key} → ${g.pin ? `${g.pin} ${g.gap}` : '未知'}`);
     text.push(`${xtal ? '晶振及负载 → 时钟脚' : '去耦 → 电源脚'}（最远）：${items.join('；') || '未知'}`);
   }
-  const edges = ctx.partList.filter(p => Object.hasOwn(edge, p.id)).map(({ id }) => {
+  const edges = ctx.partList.filter(p => Object.hasOwn(edge, p.id)).map(({ id, kind }) => {
     const facing = edge[`${id}朝外`];
-    return `${id} ${edge[id]}${facing === false ? '（未朝最近板边）' : facing === true ? '（朝外）' : '（朝向未知）'}`;
+    const front = edge[`${id}操作侧本体间距`];
+    const note = kind === 'header' && edge[id] > 100 ? '（不在板边）'
+      : kind === 'connector' && front > 0 ? `（前沿缩在板内 ${front} mil）` : '';
+    return `${id} ${edge[id]}${note}${facing === false ? '（未朝最近板边）' : facing === true ? '（朝外）' : '（朝向未知）'}`;
   });
   text.push(`接口、开关、排针距最近板边：${edges.join('；') || '未知'}`);
   text.push(`交叉最密格子：${dense.map(([key,n]) => `${key} ${n} 次`).join('，') || '无'}`);

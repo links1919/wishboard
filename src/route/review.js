@@ -538,12 +538,19 @@ export function initReviewFromRouted({
   };
 }
 
+export function placementHint(m, remaining) {
+  if (!m || !((m.connectivity.total && m.vias.nonGnd / m.connectivity.total > 0.5) || m.shortJumpers.count >= 5)) return '';
+  return `过孔或跳线偏多，通常与摆放有关；改摆放后还可以重新 start ${remaining == null ? '（不限次数）' : `${remaining} 次`}`;
+}
+
 export function formatReviewStart(res) {
   const { review, reviewDir } = res;
   const v0 = review.versions.v0;
   const L = [];
   L.push(`已初始化复查目录：${displayPath(reviewDir)}（当前版 v0，routesHash ${v0.routesHash}，轮数上限 ${review.maxRounds} 轮·${review.maxRoundsNote}）`);
   L.push(`  v0：${v0.summary}`);
+  const hint = placementHint(res.v0Metrics, review.exam ? Math.max(0, 3 - review.exam.startCount) : null);
+  if (hint) L.push(hint);
   if (review.variantsSummary && review.variantsSummary.count > 1) {
     const vs = review.variantsSummary;
     L.push(`  多方案：共 ${vs.count} 个方案（耗时 ${(vs.wall_ms / 1000).toFixed(1)} s），选中 #${vs.winnerIndex + 1} ${vs.winnerId}（${vs.winnerName}）`);
@@ -780,6 +787,7 @@ export async function reviewTry(opts = {}) {
     }
     const er = editRoutes(fromDesign, geometry, editsDoc, {
       release,
+      editsPath: opts.edits,
       allowPipeline: true,
       skipHotspots: true,
       metricsBefore: fromMetrics
@@ -794,6 +802,7 @@ export async function reviewTry(opts = {}) {
         goal,
         editsFile: typeof opts.edits === 'string' ? displayPath(path.resolve(opts.edits)) : 'inline',
         consumedRound: false,
+        suggestion: er.report.suggestion,
         failures: er.report.failures
       });
       saveReviewState(reviewDir, review);
@@ -805,6 +814,7 @@ export async function reviewTry(opts = {}) {
         review,
         from: fromId,
         goal,
+        suggestion: er.report.suggestion,
         failures: er.report.failures,
         groundVias: er.report.groundVias || null
       };
@@ -1017,6 +1027,7 @@ export function formatReviewTry(res) {
   if (disconnected?.length) L.push(`断开网络：${disconnected.join('、')}`);
   if (res.rejected) {
     L.push(`试改被拒（未执行、未计入轮数，仍剩 ${rem}/${review.maxRounds} 轮）| 出发 ${res.from} | 目标：${res.goal}`);
+    if (res.suggestion) L.push(res.suggestion.text);
     for (const f of res.failures || []) {
       for (const e of f.errors || []) {
         const loc = e.segment ? ` 第${e.segment}段(${e.from.join(',')}→${e.to.join(',')},L${e.layer})` : '';

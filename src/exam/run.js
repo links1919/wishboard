@@ -104,6 +104,7 @@ function acquireExamLock(lockPath, logPath, cmd) {
         时间: new Date().toISOString(),
         命令: '中断记录',
         说明: '上一条命令被中断',
+        开始时间: info?.startedAt,
         被中断命令: info?.cmd || null,
         被中断PID: info?.pid || null
       })}\n`);
@@ -261,7 +262,29 @@ function placementCheck(dir, data, raw, entry, log, zoom) {
   return text;
 }
 
-export function attempt(dir, cmd, zoom = null) {
+// 与次数共用原追加日志和排他锁；旧日志没有开始时间时从本条算起，不追溯扣时。
+function finishCommand(log, entry, status) {
+  const history = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+  const start = history.find(e => Number.isFinite(Date.parse(e.开始时间)))?.开始时间;
+  entry.开始时间 = start || entry.时间;
+  const elapsed = Math.max(0, (Date.now() - Date.parse(entry.开始时间)) / 60000);
+  const mode = read(path.join(path.dirname(log), '板子.json')).方式;
+  const limit = mode === 'C' ? 90 : 60;
+  entry.已用分钟 = Number(elapsed.toFixed(2));
+  entry.超时 = elapsed > limit;
+  history.push(entry);
+  const left = (cmd, max) => Math.max(0, max - history.filter(e => e.命令 === cmd).length);
+  const tries = left('try', 8);
+  const starts = left('route review start', mode === 'C' ? 3 : 0);
+  const messages = [];
+  if (!start && entry.命令 !== 'start') messages.push('未运行 start，从这条命令算起');
+  if (entry.命令 === 'route review start' && tries === 8) messages.push(`还没有用过 place try，还剩 ${tries} 次`);
+  messages.push(`已用 ${elapsed.toFixed(1)} 分钟，还剩 ${Math.max(0, limit - elapsed).toFixed(1)} 分钟${entry.超时 ? '（已超时，仍可继续）' : ''}；place try 还剩 ${tries} 次；route review start 还剩 ${starts} 次`);
+  fs.appendFileSync(log, JSON.stringify(entry) + '\n');
+  status?.(messages.join('\n'));
+}
+
+export function attempt(dir, cmd, zoom = null, status) {
   const file = path.join(dir,'placement.json'), log = path.join(dir,'记录.jsonl');
   const entry = { 时间: new Date().toISOString(), 命令: cmd, SHA256: null };
   // 不通过考生创建的链接向考场外写文件。
@@ -269,6 +292,7 @@ export function attempt(dir, cmd, zoom = null) {
   const lock = log+'.lock';
   acquireExamLock(lock, log, `place ${cmd}`);
   try {
+    if (cmd === 'start') return '考场计时已开启，重复运行不重置。';
     const raw = fs.existsSync(file) ? fs.readFileSync(file) : null;
     if (raw) entry.SHA256 = createHash('sha256').update(raw).digest('hex');
     if (cmd === 'try' && fs.existsSync(log)) {
@@ -290,12 +314,12 @@ export function attempt(dir, cmd, zoom = null) {
     entry.错误 = e.message;
     throw e;
   } finally {
-    try { fs.appendFileSync(log,JSON.stringify(entry)+'\n'); } finally { releaseExamLock(lock); }
+    try { finishCommand(log, entry, status); } finally { releaseExamLock(lock); }
   }
 }
 
 /** 方式 C 的 route review / route plan-check 考场受控入口（记录到 记录.jsonl，严格校验参数与文件）。 */
-export async function examRoute(dir, argv) {
+export async function examRoute(dir, argv, status) {
   const file = path.join(dir, 'placement.json');
   const log = path.join(dir, '记录.jsonl');
   const reviewDir = path.join(dir, 'review');
@@ -405,6 +429,7 @@ export async function examRoute(dir, argv) {
       entry.指标 = {
         ok: res.ok,
         rejected: res.rejected,
+        suggestion: res.suggestion,
         consumedRound: res.consumedRound,
         version: res.version || null,
         autoAdopted: !!res.autoAdopted,
@@ -439,6 +464,6 @@ export async function examRoute(dir, argv) {
     entry.错误 = e.message;
     throw e;
   } finally {
-    try { fs.appendFileSync(log, `${JSON.stringify(entry)}\n`); } finally { releaseExamLock(lock); }
+    try { finishCommand(log, entry, status); } finally { releaseExamLock(lock); }
   }
 }

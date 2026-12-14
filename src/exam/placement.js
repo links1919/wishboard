@@ -65,7 +65,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
     const pads = p.焊盘.map(q => back ? { ...q, at: [-q.at[0], q.at[1]], layer: q.layer === 2 ? 1 : 2 } : q);
     const part = { id, ic: p.名称, value: p.值, pins: Object.fromEntries(pads.map(q => [q.num, q.net || 'NC'])) };
     design.parts.push(part);
-    geometry.footprints.push({ ref: id, bbox, pads });
+    geometry.footprints.push({ ref: id, bbox, pads, title: p.封装 });
     refMap[`${id}.${id}`] = id;
     floorplan.blocks[id] = row;
     ordered.push({ id, mapRef: x => x, inst: { parts: [part], pcb: { bbox: [bbox.x1,bbox.y1,bbox.x2,bbox.y2], place: { [id]: [0,0,0] } } } });
@@ -75,6 +75,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   if (!ex.ok) throw Error(JSON.stringify(ex.issues));
   mount(ex, board?.孔参数 ?? mounting ?? {});
   // 单器件不是路由功能块，不能把外框当成额外的跨块代价。
+  ex.design.meta.wishboard.fixedHoles = true;
   ex.design.meta.wishboard.floorplan.blocks = {};
   for (const { part, rect: r } of sensitiveZones(buildContext(ex))) {
     ex.design.meta.layout.keepouts.push({ id: `禁铺-${part.id}`, ref: part.id, layers: 'all', prohibit: ['POUR'], rect: [r.x1,r.y1,r.x2,r.y2] });

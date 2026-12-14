@@ -121,7 +121,7 @@ async function runEdit(argv, io) {
   }
   const release = a.release ? a.release.split(',').map((s) => s.trim()).filter(Boolean) : [];
   const { editRoutes, formatEditReport, renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } = await import('../../route/index.js');
-  const r = editRoutes(design, geometry, editsDoc, { release, designPath: a.design });
+  const r = editRoutes(design, geometry, editsDoc, { release, designPath: a.design, editsPath: a.edits });
 
   if (r.ok && a.out) writeOut(a.out, formatJson(r.design));
   if (r.ok && a.preview) {

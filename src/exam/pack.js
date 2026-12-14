@@ -113,6 +113,8 @@ function routeGuide() {
 - \`route review pick <vN> --reason "<理由>"\`：切换当前版。
 - \`route review done --reason "<理由>"\`：结束复查并写出最终版。
 - \`route plan-check <p.json>\`：先校验规划语法与冲突再试布。
+- 未使用过试布会提示剩余次数。复查先看断网、DRC 与穿脚，再看短跳线和斜线超长，最后看过孔、线长和弯数。整齐改善但超出代价预算需要判断。局部重布新增断网会整体退回。
+- 间距差一点时，拒绝信息可能附带同目录的 \`原文件名-修正.json\`：只尝试平移 ≤ 6 mil，联动邻段，整组验证通过才写。不会自动执行、不耗轮数；核对后可用原命令改为提交该文件，不要手改后指望工具覆盖它。
 - **超时提醒**：\`place try\`、\`route review start\` 可能需要几分钟，请把命令超时设为 **10 分钟**；若中途被强杀，再次运行命令会自动接管残留锁，被中断的 \`try\` / \`start\` 不计次数。
 
 判定与轮数规则：
@@ -132,7 +134,7 @@ function routeGuide() {
 1. **粗电源线横穿最忙的通道，把信号线逼得换层**：宽线横切同向信号、两侧成排打孔 → 用 \`--plan\` 把电源线改底层或沿板边 \`corridor\` 绕开并 \`--only\` 重布 → 看非地过孔、短跳线下降且底层最大占比 ≥ 99%。
 2. **同一组线没有并排，或顺序乱了**：同组总线交叉换行 → 在规划里统一 \`layer\`/\`corridor\`/\`order\`，或 \`rip\` + \`draw\` 并排重画 → 看过孔、弯数、小台阶+锯齿减少，放大图线序整齐。
 3. **底层有零碎的短线**：底层出现短跳线或零碎蓝线 → 用 \`edits\` 拆掉跳线和一对过孔、在顶层重画或挪开挡路线 → 看短跳线归 0、非地过孔减少、底层最大占比与岛数改善。
-4. **长斜线占住排针旁边的通道**：长 45° 斜线挤占并行通道 → \`rip\` + \`draw\` 改水平/竖直加短 45° 倒角，或设 \`corridor\` → 看斜线例外下降、弯数不恶化。
+4. **长斜线占住排针旁边的通道**：长 45° 斜线挤占并行通道 → \`rip\` + \`draw\` 改水平/竖直加短 45° 倒角，或设 \`corridor\` → 看斜线超出总长是否下降，同时核对第 4 级代价和预算。
 5. **明显绕远**：近邻焊盘走大圈（热点报 \`detour\`）→ 用 \`--plan --only\` 让挡路几根线重新协商或 \`edits\` 让位 → 看非地线长与 \`detour\` 下降、过孔不增。
 6. **电源没有先经过滤波电容再到芯片**：干线直连芯片而电容旁挂 → 在规划里用 \`chains\` 指定 \`电源源 → 电容焊盘 → 芯片脚\`（\`strict: true\`）并 \`--only\` 重布，或 \`draw\` 手画 → 看放大图串珠顺序正确、\`plan.unmet\` 为 0。
 7. **信号线跨过地平面的缺口**：热点报 \`plane_cut\` 或信号跨在底层长槽上方 → 用 \`avoid\` 避开底层切割区或把线移回顶层 → 看底层最大占比 ≥ 99%、岛数与死铜减少。
@@ -204,6 +206,8 @@ function task({ board: b, parts }) {
   return `# ${title}
 
 把全部 ${parts.length} 个器件摆到板上，填写 placement.json。${intro}
+第一步：运行 Windows 的 .\\wish.cmd start 或其他系统的 ./wish start 开始计时。重复运行不重置；漏做则从第一条命令算起。末行提示用时和剩余次数，超时仅记录。
+
 限时 ${limitMin} 分钟。只允许读写考场目录里的文件，不得查找、打开考场目录以外的任何文件。除答案外不要修改题目、模板结构或记录。
 
 ## 固定条件
@@ -247,11 +251,16 @@ function launchers(mode = 'A') {
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
 set "WISH_NO_CLIENT=1"
+if "%~1"=="start" goto start_clock
 ${mode === 'C' ? 'if "%~1"=="route" goto do_route\n' : ''}if not "%~1"=="place" exit /b 2
 if "%~2"=="check" goto check
 if not "%~2"=="try" exit /b 2
 if not [%3]==[] exit /b 2
 ${win} place try
+exit /b %errorlevel%
+:start_clock
+if not [%2]==[] exit /b 2
+${win} place start
 exit /b %errorlevel%
 :check
 if [%3]==[] goto full
@@ -276,6 +285,7 @@ exit /b %errorlevel%
   const sh = `#!/bin/sh
 export WISH_NO_CLIENT=1
 case "$1" in
+  start) [ "$#" = 1 ] || exit 2; ${unix} place start ;;
   place)
     if [ "$#" = 4 ] && [ "$2" = check ] && [ "$3" = --zoom ]; then
       case "$4" in @*) ${unix} place check --zoom "$4" ;; *) exit 2 ;; esac

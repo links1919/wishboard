@@ -22,7 +22,7 @@ import { Space } from '../../route/space.js';
 import { checkRoutePlan } from '../../route/plan.js';
 import { REASON_CN } from '../../route/report.js';
 import { resolveProvenance, routesHash, trackFingerprint, viaFingerprint } from '../../route/provenance.js';
-import { computeRouteInputHash, initReviewFromRouted, REVIEW_DEFAULTS } from '../../route/review.js';
+import { placementHint, computeRouteInputHash, initReviewFromRouted, REVIEW_DEFAULTS } from '../../route/review.js';
 import { formatJson } from '../../util/json.js';
 import { expandWork } from './expand.js';
 
@@ -635,6 +635,8 @@ function routeWithTool(ctx) {
     return { ok: false, issues: baseIssues, notes: [...notes, ...c.notes] };
   }
 
+  const hint = placementHint(r.metrics || r.report.metrics);
+  if (ctx.level !== 'L1' && hint) notes.push(hint);
   // 8. 档位收尾：L1 不复查；L2 提示可选复查并通过；L3 自动准备 review 目录并要求看图 + review done 才通过
   if (ctx.level === 'L2') {
     notes.push(`可选复查：运行 wish route review start --work ${ctx.work} 可看图微调走线（L2 默认上限 ${REVIEW_DEFAULTS.l2MaxRounds} 轮，${REVIEW_DEFAULTS.maxRoundsNote}）`);
