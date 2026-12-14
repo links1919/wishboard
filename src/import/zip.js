@@ -9,10 +9,11 @@ const utf8 = new TextDecoder('utf-8');
 
 /**
  * @param {Buffer} buf
- * @returns {Array<{name: string, rawName: Buffer, method: number, size: number, data: () => Buffer}>}
- *   按中央目录顺序；目录项不返回。data() 在需要时才解压。
+ * @param {{directories?: boolean}} [options] 默认跳过目录项；另存工程时保留。
+ * @returns {Array<{name: string, rawName: Buffer, utf8: boolean, method: number, size: number, data: () => Buffer}>}
+ *   按中央目录顺序。data() 在需要时才解压。
  */
-export function readZipEntries(buf) {
+export function readZipEntries(buf, { directories = false } = {}) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i -= 1) {
@@ -35,13 +36,13 @@ export function readZipEntries(buf) {
     const rawName = buf.subarray(p + 46, p + 46 + nameLen);
     const name = (flags & 0x800 ? utf8 : gbk).decode(rawName);
     p += 46 + nameLen + extraLen + commentLen;
-    if (name.endsWith('/')) continue;
+    if (!directories && name.endsWith('/')) continue;
     if (flags & 1) throw new Error(`zip 里 ${name} 是加密的，不支持`);
     if (method !== 0 && method !== 8) throw new Error(`zip 里 ${name} 用了不支持的压缩方式 ${method}（只支持 stored 和 deflate）`);
     if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) throw new Error(`zip 里 ${name} 的本地头格式不对`);
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     out.push({
-      name, rawName: Buffer.from(rawName), method, size: usize,
+      name, utf8: !!(flags & 0x800), rawName: Buffer.from(rawName), method, size: usize,
       data: () => {
         const raw = buf.subarray(start, start + csize);
         return method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw);

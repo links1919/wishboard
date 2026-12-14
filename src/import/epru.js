@@ -8,7 +8,7 @@
 // 不做任何写入，输出确定。
 
 /** 在字符串里找头部 JSON 的结尾（第一个处于 JSON 字符串之外、紧跟在 `}` 之后的 `||`）。 */
-function splitHead(line) {
+export function splitHead(line) {
   let depth = 0;
   let inStr = false;
   for (let i = 0; i < line.length; i += 1) {
@@ -34,8 +34,8 @@ function splitHead(line) {
 /**
  * 解析整个记录流。
  * @param {string} text
- * @returns {{docs: Array<{index: number, docType: string, uuid: string, head: object, records: Map<string, object>, order: string[], stats: object}>, errors: string[]}}
- *   records：key = `${type}\u0001${id}`，值 = { type, id, ticket, body }（body 为 null 表示墓碑）；order 是首次出现的顺序（保证输出确定）。
+ * @returns {{docs: Array<{lineIndex: number, index: number, docType: string, uuid: string, head: object, records: Map<string, object>, order: string[], stats: object}>, errors: string[]}}
+ *   records：key = `${type}\u0001${id}`，值 = { lineIndex, type, id, ticket, body }（body 为 null 表示墓碑）；order 是首次出现的顺序（保证输出确定）。
  *   stats：{ lines, tombstones（最终是墓碑的记录数）, superseded（被同 id 后来者覆盖的次数）, byType（有效记录数）, tombByType }
  */
 export function parseEpru(text) {
@@ -56,7 +56,7 @@ export function parseEpru(text) {
     if (head.type === 'DOCHEAD') {
       let hb = {};
       try { hb = JSON.parse(bodyText); } catch { errors.push(`第 ${lineNo} 行 DOCHEAD 内容不是合法 JSON`); }
-      cur = { index: docs.length, docType: String(hb.docType || ''), uuid: String(hb.uuid || ''), head: hb, records: new Map(), order: [], stats: { lines: 0, tombstones: 0, superseded: 0, byType: {}, tombByType: {} } };
+      cur = { lineIndex: lineNo - 1, index: docs.length, docType: String(hb.docType || ''), uuid: String(hb.uuid || ''), head: hb, records: new Map(), order: [], stats: { lines: 0, tombstones: 0, superseded: 0, byType: {}, tombByType: {} } };
       docs.push(cur);
       continue;
     }
@@ -69,7 +69,7 @@ export function parseEpru(text) {
       try { body = JSON.parse(bodyText); } catch { errors.push(`第 ${lineNo} 行 ${head.type} 内容不是合法 JSON`); continue; }
     }
     if (cur.records.has(key)) cur.stats.superseded += 1; else cur.order.push(key);
-    cur.records.set(key, { type: head.type, id, ticket: head.ticket ?? null, body });
+    cur.records.set(key, { lineIndex: lineNo - 1, type: head.type, id, ticket: head.ticket ?? null, body });
   }
   for (const d of docs) {
     for (const key of d.order) {

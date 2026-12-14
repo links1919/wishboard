@@ -106,3 +106,23 @@ node bin/wish.js import <工程.epro2> --out <目录> [--netlist sch|pcb] [--lab
 ## 9. 测试
 
 `test/import.test.js` 只用手写的合成工程（`test/fixtures/import/make-fixture.js` 生成 `.epro2`；`mini.epro2` 是它的输出，命令行帮助的例子用它）：GBK 文件名与 stored/deflate、墓碑与同 id 覆盖、原理图网表 = PAD_NET 与故意做坏时的差别报告、背面焊盘位置（手算）、圆角板框（drc-lite、lint、布线器栅格）、线段串联、导入结果可布线且 drc-lite 为 0。
+
+## 10. `wish export-epro2`：在原工程基础上另存
+
+```sh
+node bin/wish.js export-epro2 --design work/design.json --geometry work/geometry.json --base 原工程.epro2 --out 新工程.epro2 --title 新工程
+```
+
+只读底稿，在已有目录里排他创建新文件。`--title` 可省，指定时只改 `project2.json` 的 `title`。输出或对应的 `.invalid` 已存在就拒绝，包括硬链接和符号链接。ZIP 使用固定顺序、无时间戳的存储方式，保留原始文件名字节与编码标志；相同输入得到相同字节，文件可能比压缩的底稿大。不要把用户工程或生成的副本放进仓库。
+
+**适用范围**：一个 PCB、两面布线、器件和网表不变的布局布线修改，不是从零建板。传入与新摆放匹配的几何文件（翻面也要按第 3 节调整局部焊盘和层）。原理图位号通过底稿 `Unique ID` 关联 PCB 器件；网络按完整引脚集合一一映射回 PCB 名，不按字符串近似匹配。缺件、无法唯一对应、未知铜网络、板尺寸或原点不符时不写文件。无网络且孔径 ≥ 1 mm 的 VIA 按导入约定视为固定安装孔，允许改位号，不允许移动。
+
+- 坐标加回 `meta.wishboard.import.origin`，字段缺失时使用底稿导入原点。`meta.wishboard.bottomParts` 中的器件按背面写入，工程角度为 `-place[2]` 归一到 `[0,360)`；顶面直接用摆放角度。随器件平移、旋转属性锚点，翻面时镜像局部 x 并交换对应层。
+- 非 PCB 文档保留原字节；板框、安装孔、封装、网络、设计规则、板层和 `POUR` 边界沿用底稿。替换两层走线、普通过孔和 `PROHIBIT` 区域。支持直边多边形或矩形，`POUR` 对应编辑器 `COPPER`，安装孔的辅助避让区不另画。不能识别的底稿区域拒绝替换。
+- 删除 `POURED`、`TEARDROP`、丝印层独立 `STRING` 和 `IMAGE`，不生成新泪滴。不会自动挪动手绘 `POLY` 或刷新附件缩略图。JSON 报告的 `removed`、`added`、`skippedTeardrops` 是删除、新增、未写入的数量；`unknown` 列出未解释、原样保留的记录类型和数量。例如 `ELE_PLACEHOLDER` 只观察到类型和数值，没有足够依据重编它。
+
+**退出码**：0 表示文件落盘后用 `wish import` 同一入口读回，摆放（位置误差 ≤ 0.01 mil）、角度、面、网络成员、各网络/层/宽度的总长和无向线段端点多重集、逐孔尺寸位置、非 PCB 文档字节均通过比对；`drc-lite` 错误数相同且 `wish route compare` 持平。1 表示读回验证失败，文件隔离为 `<输出>.invalid`（通过硬链接后去掉原名实现不覆盖，需文件系统支持硬链接）。2 表示输入或文件操作错误。
+
+**离线通过不代表编辑器能打开，也不是正式 DRC**。现有 `src/client/` 命令面向已有的客户端工程会话，没有接入无界面打开 `.epro2` 的接口。请在嘉立创 EDA 专业版单独打开新文件，重建全部铺铜，运行 PCB DRC，检查飞线、晶振禁铺区、位号和板边，保存检查结果。合成回归测试见 `test/export-epro2.test.js`。
+
+实测：2026-12-14，一块 40 个器件的两层板导出两份不同的摆放和布线，作者在嘉立创EDA 专业版 4.1.126 中都能正常打开，重建铺铜后显示正常。

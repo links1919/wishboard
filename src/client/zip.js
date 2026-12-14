@@ -38,7 +38,7 @@ export function readZip(buf) {
   return files;
 }
 
-/** 写一个只用“存储”方式的 zip（测试夹具用）。 */
+/** 写一个只用“存储”方式的 zip，条目为 [文件名或原始字节, 内容, UTF8 标志]。 */
 export function writeZip(entries) {
   const crcTable = (() => {
     const t = new Uint32Array(256);
@@ -49,7 +49,7 @@ export function writeZip(entries) {
   const locals = [];
   const centrals = [];
   let offset = 0;
-  for (const [name, data0] of entries) {
+  for (const [name, data0, utf8] of entries) {
     const data = Buffer.isBuffer(data0) ? data0 : Buffer.from(String(data0), 'utf8');
     const nb = Buffer.from(name, 'utf8');
     const crc = crc32(data);
@@ -57,6 +57,7 @@ export function writeZip(entries) {
     lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(nb.length, 26);
     const ch = Buffer.alloc(46);
     ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(offset, 42);
+    if (utf8) { lh.writeUInt16LE(0x800, 6); ch.writeUInt16LE(0x800, 8); }
     locals.push(lh, nb, data);
     centrals.push(ch, nb);
     offset += 30 + nb.length + data.length;
