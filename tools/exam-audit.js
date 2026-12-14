@@ -16,10 +16,13 @@ const read = name => {
   if (!fs.lstatSync(file).isFile()) throw Error('只允许普通文件');
   return fs.readFileSync(file,'utf8');
 };
-if (JSON.parse(read('板子.json')).方式 === 'B') {
+const mode = JSON.parse(read('板子.json')).方式;
+if (mode === 'B') {
   expected.push('routes.json');
   const r = JSON.parse(read('routes.json'));
   if (r.tracks.length || r.vias.length) throw Error('走线模板非空');
+} else if (mode === 'C') {
+  expected.push('改线说明.md');
 }
 if (names.length !== expected.length || expected.some(n => !names.includes(n))) throw Error('材料清单不符');
 if (JSON.parse(read('placement.json')).some(p => [p.x,p.y,p.rot,p.side].some(v => v !== null))) throw Error('摆放模板非空');

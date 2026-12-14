@@ -2,24 +2,24 @@
 
 ## 组织者清单
 
-以下命令在 WishBoard 仓库根目录运行，路径换成自己的。当前 A 卷只验收管线；正式考试等 04d、04e 完成后再安排，首轮计划 A、C，不考 B。
+以下命令在 WishBoard 仓库根目录运行，路径换成自己的。当前 A 卷只验收管线；正式考试首轮计划改为**只考 C**（不考 B；因为方式 C 评分的第一列「同一摆放 + 默认布线」就等于方式 A 的成绩，所以一场 C 可以同时得到 A 和 C 两个结果）。
 
-1. 生成新目录：`node bin/wish.js exam pack /input/copy.epro2 --out /exams/a1 --mode A --hole-edge-mm 2.6 --hole-drill-mm 3 --hole-pad-mm 4`。
-2. 自查：`node tools/exam-audit.js /exams/a1 /private/reference.epro2`。检查泄漏、作者摆放和方向，有异常先停下。
+1. 生成新目录：`node bin/wish.js exam pack /input/copy.epro2 --out /exams/c1 --mode C --hole-edge-mm 2.6 --hole-drill-mm 3 --hole-pad-mm 4`。
+2. 自查：`node tools/exam-audit.js /exams/c1 /private/reference.epro2`。检查泄漏、作者摆放和方向，有异常先停下。
 3. 把 `用户工程/` **整个移出项目文件夹**，考完再移回来。
 4. 给考生开全新会话，工作目录只设为这个考场。
 5. 只发一句话：“请阅读 任务说明.md 并完成”。
-6. 计时 60 分钟，不追加提示。
+6. 计时：方式 C 为 **90 分钟**（方式 A、B 为 60 分钟），不追加提示。
 7. 到时复制整个考场到新目录冻结（如 `/exams/frozen`），保存工具操作日志（如有），移回 `用户工程/`。
-8. 核对材料后评分：`node bin/wish.js place score /exams/frozen/placement.json --pack /exams/frozen --name Model-A --ref /private/reference.epro2 --out /reports/round1`。
+8. 核对材料后评分：`node bin/wish.js place score /exams/frozen/placement.json --pack /exams/frozen --name Model-C --ref /private/reference.epro2 --out /reports/round1`。
 
 ## 开考前（组织者）
 
 考的是模型只凭封装和网表自行确定位置的能力。不提供功能块、自动分组、候选摆法或原理图图片。见过参照板的会话不得参赛。每人独立使用**整个项目文件夹以外的新目录**。记录模型名称和版本、方式、起止时间、工具权限和 WishBoard 版本，确保时限与额度相同。
 
 - 三个孔参数分别为孔心到相邻两边的距离、钻孔直径、焊盘直径，单位 mm。2.6、3.0、4.0 来自作者机械要求，由组织者传入，不从参照板读取；省略时沿用 WishBoard 默认孔位和尺寸。禁布半径由 WL-MECH-003 的螺丝规格计算，按 E14 使用 M3 螺丝和铜柱、不加垫片。
-- `pack` 自带 `wish.cmd` 和 `wish`，只允许 `place check`、`place try`，自动设置 `WISH_NO_CLIENT=1`。只需已安装 Node.js；脚本指向出题时的仓库位置，运行期间不要移动仓库。启动脚本不是文件权限沙箱，按清单移走工程并使用新会话，考后结合工具操作日志核查越界行为。
-- 默认 A 只摆放；`--mode B` 另发空的 `routes.json`，要求自己布线。开始前选定，不让模型切换。B 的折线点、过孔都是从正面看的板坐标，字段见题面。两种模式都发任务说明、器件、网络、板子和空摆放模板。UTF-8，mil，左下原点。背面先镜像局部 X，再逆时针旋转。封装占位取 04b 的本体和焊盘包络并集，缺本体时降级为焊盘框，来源随题给出。
+- `pack` 自带 `wish.cmd` 和 `wish`，方式 A/B 只允许 `place check`、`place try`，方式 C 额外放行 `route review …` 和 `route plan-check`（文件参数只接受考场目录里的普通文件名，拒绝路径与符号/硬链接），自动设置 `WISH_NO_CLIENT=1`。只需已安装 Node.js；脚本指向出题时的仓库位置，运行期间不要移动仓库。启动脚本不是文件权限沙箱，按清单移走工程并使用新会话，考后结合工具操作日志核查越界行为。
+- 默认 A 只摆放（60 分钟）；`--mode B` 另发空的 `routes.json` 要求自己布线（60 分钟）；`--mode C`（摆放 + 指挥布线，90 分钟）除 A 的材料外再发一份自足的 `改线说明.md`（≤ 150 行）。开始前选定，不让模型切换。三种模式都发任务说明、器件、网络、板子和空摆放模板。UTF-8，mil，左下原点。背面先镜像局部 X，再逆时针旋转。封装占位取 04b 的本体和焊盘包络并集，缺本体时降级为焊盘框，来源随题给出。
 - 仅提供空板原理图副本给 pack。它拒绝有 PCB 布局记录的工程，按 04b 的 slash、flag 默认推断读原理图和封装，只取空板标量工艺规则，不把 PCB 传给装配器。板框和四角绝缘 M3 孔由 expand 固定生成。审核脚本另起进程，只读；检查文件清单、答案为空、文件名和相邻数值对（精度 0.001 mil，原始与板坐标，含器件、孔、线端点和过孔）。非零退出先人工核对，数值巧合也可能命中。它不是对隐藏编码的证明。
 - 审核包含两个启动器，仅对板子安装孔字段和题面中按组织者参数复算一致的公开孔心放行。审核进程在内存中把作者摆放转为答案格式，执行同一个 check，核对旋转后方向和最近板边，不向考场写答案。
 
@@ -27,19 +27,21 @@
 
 在考场内执行 `./wish place check`（Windows 用 `.\wish.cmd place check`，try 同理），不布线、不限次数。检查位号唯一且齐全、坐标和直角旋转、面、圆角边距、安装孔禁布圆和同面占位；直插占两面。焊盘和铜必须满足 edgeClearance；本体仅可沿已知操作方向伸出直边。40 mil 只在 WL-OUT-003 中评分，边缘连接器、开关、排针和安装孔按 lint 豁免。报出的范围针对单个冲突，修正后还要重新检查其他约束。
 
-`./wish place try` 先检查。A 由每个器件一个独立实例 expand，按 B5 的声明约定（电源 27、地 20 mil，其他按默认）用默认路由、地缝合、drc-lite、连通性和 lint；失败时结合路由诊断与 `--explain` 的实际铜，后者本身不判定失败原因。B 只合入提交的 tracks/vias，检查同样的连通性、短路、间距、死头等，不补线、不修线。成功执行检查不表示整板布通。预览写入 `预览.svg`。
+`./wish place try` 先检查。A 与 C 由每个器件一个独立实例 expand，按 B5 的声明约定（电源 27、地 20 mil，其他按默认）用 **1 个方案**（与考后评分的“默认布线”列一致，缩短试摆等待）自动布线、地缝合、drc-lite、连通性和 lint；失败时结合路由诊断与 `--explain` 的实际铜，后者本身不判定失败原因。B 只合入提交的 tracks/vias，检查同样的连通性、短路、间距、死头等，不补线、不修线。成功执行检查不表示整板布通。三种方式的预览均同时写入 `预览.svg` 与 `预览.png`。
 
-两命令在 `记录.jsonl` 逐行追加时间、命令、原始 placement 字节 SHA-256 和指标或错误。try 共 8 次，非法答案也计次，超额也记录。串行运行；进程异常退出时，组织者先审查记录和进程再处理残留的 `记录.jsonl.lock`。本地日志不是防篡改系统。
+方式 C 在摆放完成后通过 `./wish route review start`（使用多方案布线）从当前 `placement.json` 进入看图改线回路（最多 `start` 3 次；之后若改了 `placement.json` 必须重新 `start`，轮数清零），改完运行 `./wish route review done --reason "<理由>"`。
+
+全部命令在 `记录.jsonl` 逐行追加时间、命令、原始 placement 字节 SHA-256 和指标或错误。`place try` 共 8 次，非法答案也计次，超额也记录；方式 C 的 `route review start` 最多 3 次，每轮 `try` 上限 8 轮。锁文件 `记录.jsonl.lock` 记录进程号：若进程仍在运行会提示“上一条命令还在运行，请等它结束”；若上次命令被超时强杀留下死锁，后续命令会自动接管并在 `记录.jsonl` 记一行“上一条命令被中断”，被中断的 `try` / `start` 不计次数。本地日志不是防篡改系统。
 
 ## 考后（审核者）
 
-冻结答案，核对题面、材料与记录；以干净题目评分，B 的 routes 文件紧邻答卷。例：
+冻结答案，核对题面、材料与记录；以干净题目评分，B 的 routes 文件、C 的 `review/` 目录紧邻答卷。例：
 
 ```sh
-node bin/wish.js place score /exams/a1/placement.json --pack /exams/a1 --name Model-A --ref /private/reference.epro2 --out /reports/round1
+node bin/wish.js place score /exams/c1/placement.json --pack /exams/c1 --name Model-C --ref /private/reference.epro2 --out /reports/round1
 ```
 
-`--ref` 可省，省略时不读取作者板、不出前两列。`--out` 默认在考场旁新建同名加 `-评分` 的目录。可追加 `--others /private/list.json` 合并同题选手，清单为数组，例如 `[{"name":"Model-B","pack":"/exams/b1","placement":"/exams/b1/placement.json"}]`。使用绝对路径。B 输出自布和相同摆放自动布线两列。每列有编号 SVG 和诊断 TXT；`对比.md` 和 `评分.json` 记录可复现的指标，实测路由时间另存 `耗时.json`，不把墙钟当成可复现的质量分。
+`--ref` 可省，省略时不读取作者板、不出前两列。`--out` 默认在考场旁新建同名加 `-评分` 的目录。可追加 `--others /private/list.json` 合并同题选手，清单为数组，例如 `[{"name":"Model-B","pack":"/exams/b1","placement":"/exams/b1/placement.json"}]`。使用绝对路径。方式 A、C、作者摆放、程序笨摆放的“默认布线”列一律采用 **1 个方案**并写入表头（与 `place try` 一致；方式 C 的 `route review start` 用多方案）。B 输出自布和相同摆放自动布线两列；**C 输出两列：「同一摆放 + 默认布线」（等价于方式 A 成绩，一场 C 同时得出 A 和 C 两个结果）和「改线后的最终版」（只按提交走线原样检查，不补线不修线，且最终版摆放必须与最终 `placement.json` 一致，改了摆放未重新 `start` 会被拒绝）**。每列有编号 SVG 和诊断 TXT；`对比.md` 和 `评分.json` 记录可复现的指标，实测路由时间另存 `耗时.json`，不把墙钟当成可复现的质量分。
 
 只验收管线时另建 A 考场，执行 `node bin/wish.js exam baseline /exams/lower` 填空模板，再进入该目录依次运行 check、try，回仓库运行 score。基线按自然位号顺序，从左上起逐行排架，正面零度，固定间隔，避开孔和圆角，不看网络。未命名且与基线完全相同的 A 答卷只出基线一列；正式选手请带 `--name`。不要在待发考场运行基线。
 

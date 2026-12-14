@@ -1,8 +1,10 @@
+import './setup.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+if (process.env.WISH_NO_BROWSER === undefined) process.env.WISH_NO_BROWSER = '1';
 import { buildFixture } from './fixtures/import/make-fixture.js';
 import { main } from '../src/cli/main.js';
 import { pack, load, json, read } from '../src/exam/pack.js';
@@ -116,6 +118,7 @@ test('地铜估算：顶层被异网铜分开，地过孔只接左岛，底层�
 
 import { Space } from '../src/route/space.js';
 import { resolveParams } from '../src/route/params.js';
+import { validateWith } from '../src/schema/index.js';
 import { spawnSync } from 'node:child_process';
 
 test('定制孔参数同步到安装孔焊盘、E14 禁布圆及路由几何', t => {
@@ -176,4 +179,155 @@ test('04d：圆焊盘斜角处，过孔表放行的异网过孔应通过复核',
   assert.equal(s.via.fixed[s.grid.cellAt(at)],0);
   assert.ok(Math.hypot(40,40)-35-12 > 6);
   assert.deepEqual(s.checkVia('B',at),[]);
+});
+
+test('04e-6：方式 C 打包、自查、启动器鉴权、复查与两列评分全流程；改摆放未重 start 时评分拒绝', t => {
+  const { root, dir, files, rows, file } = setup(t, 'C');
+  assert.deepEqual(files, ['任务说明.md', '改线说明.md', '器件.json', '网络.json', '板子.json', 'placement.json', 'wish.cmd', 'wish']);
+  const guideText = fs.readFileSync(path.join(dir, '改线说明.md'), 'utf8');
+  const taskText = fs.readFileSync(path.join(dir, '任务说明.md'), 'utf8');
+  const guideLines = guideText.trimEnd().split('\n').length;
+  assert.ok(guideLines <= 150, `改线说明.md 应 ≤ 150 行，实际 ${guideLines} 行`);
+  assert.match(taskText, /90 分钟/);
+  assert.match(taskText, /10 分钟/);
+  assert.match(guideText, /10 分钟/);
+
+  // 审核脚本 tools/exam-audit.js 同步支持 C（以空考场 + 含 PCB 器件的参照合成板校验）
+  const auditRef = path.join(root, 'synth-reference-board.epro2');
+  fs.writeFileSync(auditRef, buildFixture());
+  const auditProc = spawnSync(process.execPath, [path.resolve('tools/exam-audit.js'), dir, auditRef], {
+    encoding: 'utf8', env: { ...process.env, WISH_NO_CLIENT: '1' }
+  });
+  assert.equal(auditProc.status, 0, `exam-audit 应支持方式 C：${auditProc.stdout}\n${auditProc.stderr}`);
+
+  fs.writeFileSync(file, json(rows));
+  const win = process.platform === 'win32';
+  const launcher = path.join(dir, win ? 'wish.cmd' : 'wish');
+  const run = (...args) => spawnSync(win ? 'cmd.exe' : 'sh', win ? ['/d', '/c', launcher, ...args] : [launcher, ...args], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, WISH_NO_CLIENT: '1', WISH_NO_BROWSER: '1', WISH_ROUTE_VARIANTS: '1' }
+  });
+
+  // 1) place check & place try
+  assert.equal(run('place', 'check').status, 0);
+  assert.equal(run('place', 'try').status, 0);
+
+  // 2) 启动器拒绝其他命令与路径参数、禁止选项
+  assert.equal(run('route', 'edit', '--edits', 'x.json').status, 2);
+  assert.equal(run('place', 'score').status, 2);
+  assert.equal(run('lint-pcb').status, 2);
+  fs.writeFileSync(path.join(dir, 'p.json'), json({ version: 1, layers: { 2: { role: 'gnd-priority', direction: 'h', reason: '底层保地' } } }));
+  assert.equal(run('route', 'plan-check', 'p.json').status, 0);
+  assert.notEqual(run('route', 'plan-check', '../p.json').status, 0, '必须拒绝路径参数');
+  assert.notEqual(run('route', 'plan-check', './p.json').status, 0, '必须拒绝相对路径');
+  assert.notEqual(run('route', 'review', 'start', '--dir', 'other').status, 0, '必须拒绝 --dir');
+
+  // 3) 复查全流程：start → show → try(--plan) → done
+  const pStart = run('route', 'review', 'start');
+  assert.equal(pStart.status, 0, pStart.stderr);
+  assert.match(pStart.stdout, /wish\.cmd route review show/, '考场内 start 应提示可执行命令');
+  assert.doesNotMatch(pStart.stdout, /--dir/, '考场内提示不得包含禁用的 --dir 参数');
+  const pShow = run('route', 'review', 'show', '--no-png');
+  assert.equal(pShow.status, 0, pShow.stderr);
+  const pTry = run('route', 'review', 'try', '--goal', '测试局部规划试改', '--plan', 'p.json', '--no-png');
+  assert.equal(pTry.status, 0, pTry.stderr);
+  assert.notEqual(run('route', 'review', 'try', '--goal', '路径越界', '--plan', '../p.json').status, 0, 'try 必须拒绝路径参数');
+  const pDone = run('route', 'review', 'done', '--reason', '合成小题复查完成');
+  assert.equal(pDone.status, 0, pDone.stderr);
+
+  // 记录.jsonl 记入了所有命令
+  const logs = fs.readFileSync(path.join(dir, '记录.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(logs.some((e) => e.命令 === 'route review start'));
+  assert.ok(logs.some((e) => e.命令 === 'route review done'));
+
+  // 4) 评分：输出程序笨摆放 + 同一摆放默认布线（1方案）+ 改线后最终版（共 3 列，选手占 2 列）
+  const outOk = path.join(root, 'score-c-ok');
+  score(file, { pack: dir, out: outOk, name: 'Model-C' });
+  const cols = read(path.join(outOk, '评分.json'));
+  assert.equal(cols.length, 3);
+  assert.match(cols[0].name, /1方案/);
+  assert.match(cols[1].name, /同一摆放 \+ 默认布线（1方案）/);
+  assert.match(cols[2].name, /改线后的最终版/);
+  assert.deepEqual(cols[0].stats, cols[1].stats);
+
+  // 5) 改了 placement.json 却没有重新 start → 评分必须拒绝！
+  const moved = rows.map((r, i) => (i === 0 ? { ...r, x: r.x + 15 } : r));
+  fs.writeFileSync(file, json(moved));
+  assert.throws(() => score(file, { pack: dir, out: path.join(root, 'score-c-bad'), name: 'Model-C' }), /不一致|重新运行 route review start/);
+
+  // 6) start 最多 3 次：之前记录中已有 2 次 start（1 次因 --dir 被拒 + 1 次成功），再 start 1 次为第 3 次成功，第 4 次被拒
+  assert.equal(run('route', 'review', 'start').status, 0);
+  const p4 = run('route', 'review', 'start');
+  assert.notEqual(p4.status, 0, '第 4 次 start 必须被拒');
+  assert.match(p4.stderr, /最多 3 次/);
+});
+
+test('04e-审核第2节：改线说明.md 的全部 JSON 示例与正文写法均通过 schema 校验；残留死锁自动接管并记中断、运行中锁拒绝且不报 EEXIST', async t => {
+  const { dir, rows, file } = setup(t, 'C');
+  const guide = fs.readFileSync(path.join(dir, '改线说明.md'), 'utf8');
+
+  // (a) 提取改线说明.md 中所有 ```json 代码块以及行内 JSON 片段并逐一跑真实 schema 校验
+  const blocks = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)];
+  assert.equal(blocks.length, 2, '改线说明.md 应包含 edits 与 route-plan 两段完整 JSON 示例');
+  const editsExample = JSON.parse(blocks[0][1]);
+  assert.deepEqual(validateWith('route-edits', editsExample), [], 'edits 示例必须通过 route-edits 校验');
+  const planExample = JSON.parse(blocks[1][1]);
+  assert.deepEqual(validateWith('route-plan', planExample), [], 'plan 示例必须通过 route-plan 校验');
+
+  // 正文行内提到的每一种写法（rip: target/targets/between/region，draw: points/vias/引用，route: layer/layers/via/corridor/maxVias，plan: 三种区域）
+  const inlineOps = [...guide.matchAll(/`(\{"op":[^`]+\})`/g)].map((m) => JSON.parse(m[1]));
+  assert.ok(inlineOps.length >= 2, '正文应含 rip between/region 行内写法示例');
+  for (const op of inlineOps) {
+    assert.deepEqual(validateWith('route-edits', { version: 1, routesHash: '1122334455667788', edits: [op] }), []);
+  }
+  const allProseEdits = {
+    version: 1,
+    routesHash: '1122334455667788',
+    edits: [
+      { op: 'rip', target: 't5.1', reason: '单段删除' },
+      { op: 'rip', targets: ['t5', 'v1', 'v2'], reason: '多目标删除' },
+      { op: 'rip', net: 'SIG1', between: ['U1.1', 'J1.2'], reason: '按两焊盘间删除' },
+      { op: 'rip', net: 'SIG1', region: '@B2:D3', reason: '按区域删除' },
+      { op: 'draw', net: 'SIG1', layer: 1, width: 10, points: ['U1.1', [210, 310], 'v1', 't2'], vias: [{ at: [300, 310] }], reason: '手画含引用与过孔' },
+      { op: 'route', net: 'SIG2', from: 'U1.2', to: 'R1.1', layer: 1, reason: 'route 单层 layer 写法' },
+      { op: 'route', net: 'SIG2', from: 'U1.2', to: 'R1.1', layers: [1], via: [[320, 260]], corridor: '@B2:D3', maxVias: 0, reason: 'route 全可选项写法' }
+    ]
+  };
+  assert.deepEqual(validateWith('route-edits', allProseEdits), []);
+  const allProsePlan = {
+    version: 1,
+    layers: { 1: { role: 'signal', direction: 'h', reason: '顶层' }, 2: { role: 'gnd-priority', direction: 'h', reason: '底层' } },
+    nets: [
+      { net: 'PWR5', layer: 2, strict: false, corridor: 'edge:top/150', order: 1, reason: '板边通道' },
+      { net: 'SIG1', layer: 1, strict: true, maxVias: 0, corridor: '@B2:E3', waypoints: [[350, 310]], reason: '网格通道' }
+    ],
+    chains: [{ net: 'PWR5', pads: ['J1.1', 'C1.1', 'U1.8'], strict: true, reason: '串珠' }],
+    avoid: [{ region: [260, 180, 440, 260], layer: 2, mode: 'soft', reason: '矩形避让' }],
+    locks: [{ net: 'CLK', reason: '锁定' }]
+  };
+  assert.deepEqual(validateWith('route-plan', allProsePlan), []);
+
+  // (b) 锁文件恢复测试：写一个已退出子进程的 PID 作为残留死锁 → 自动接管并记“上一条命令被中断”，且不计入 try/start 次数
+  fs.writeFileSync(file, json(rows));
+  const lockFile = path.join(dir, '记录.jsonl.lock');
+  const logFile = path.join(dir, '记录.jsonl');
+  const deadProc = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });
+  const deadPid = deadProc.pid;
+  assert.ok(Number.isInteger(deadPid) && deadPid > 0);
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: deadPid, cmd: 'place try', startedAt: new Date(Date.now() - 5000).toISOString() }) + '\n');
+  assert.match(attempt(dir, 'check'), /^合法/);
+  assert.equal(fs.existsSync(lockFile), false, '执行完后应释放锁');
+  const entries = fs.readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(entries.some((e) => e.说明 === '上一条命令被中断' && e.被中断PID === deadPid), '应记录上一条命令被中断');
+  assert.equal(entries.filter((e) => e.命令 === 'try').length, 0, '被中断的 try 不得计入次数');
+
+  // (c) 正在运行的进程（当前进程 process.pid）持锁 → 拒绝且提示友好信息，不暴露 EEXIST
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, cmd: 'place try', startedAt: new Date().toISOString() }) + '\n');
+  try {
+    assert.throws(
+      () => attempt(dir, 'check'),
+      (err) => /上一条命令还在运行，请等它结束/.test(err.message) && !/EEXIST/.test(err.message)
+    );
+  } finally {
+    if (fs.existsSync(lockFile)) fs.unlinkSync(lockFile);
+  }
 });
