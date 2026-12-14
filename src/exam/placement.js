@@ -82,12 +82,13 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   return { design: ex.design, geometry: ex.geometry, holes: ex.holes };
 }
 
-export function check({ parts, board: b }, rows) {
+export function check({ parts, board: b }, rows, invalid = new Set()) {
   if (!Array.isArray(rows)) return ['placement.json 必须是器件数组'];
   const errors = [], seen = new Set(), placed = [];
   const m = b.规则.edgeClearance;
   for (const row of rows) {
     const { ref, x, y, rot, side } = row || {};
+    const before = errors.length;
     const p = parts.find(v => v.位号 === ref);
     if (!p) { errors.push(`${ref} 未知位号，请删除`); continue; }
     if (seen.has(ref)) errors.push(`${ref} 重复，只保留一项`);
@@ -113,9 +114,11 @@ export function check({ parts, board: b }, rows) {
     }
     for (const h of b.安装孔) if (G.pointRectDist(h.at,box) < h.r) errors.push(`${ref} 进入 ${h.ref} 禁布区，框到孔心 (${h.at}) 至少 ${h.r} mil`);
     for (const q of placed) if ((through(p) || q.tht || side === q.side) && G.rectsOverlap(box,q.box)) {
+      invalid.add(q.ref);
       const t = q.box;
       errors.push(`${ref} 与 ${q.ref} 重叠：x ≤ ${rnd(t.x1-local.x2)} 或 ≥ ${rnd(t.x2-local.x1)}，或 y ≤ ${rnd(t.y1-local.y2)} 或 ≥ ${rnd(t.y2-local.y1)}`);
     }
+    if (errors.length > before) invalid.add(ref);
     placed.push({ ref, side, box, tht: through(p) });
   }
   for (const p of parts) if (!seen.has(p.位号)) {

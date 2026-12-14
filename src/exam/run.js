@@ -13,11 +13,11 @@ import {
   reviewShow, reviewTry, reviewPick, reviewDone,
   formatReviewStart, formatReviewShow, formatReviewTry, formatReviewPick, formatReviewDone
 } from '../route/review.js';
-import { buildContext } from '../lint/context.js';
+import { placementView, writePlacement } from '../placement/view.js';
 import { parseArgs } from '../cli/args.js';
 import { load, read } from './pack.js';
 import { check, frame } from './placement.js';
-import { measure, wires } from './metrics.js';
+import { measure } from './metrics.js';
 
 export function resolveExamVariants(override = undefined) {
   if (override !== undefined && override !== null) return Number(override);
@@ -183,11 +183,13 @@ function writeExamPreview(dir, result) {
 }
 
 function checkCoreFiles(dir, extraNames = []) {
-  for (const name of ['placement.json','记录.jsonl','记录.jsonl.lock','器件.json','板子.json','网络.json','routes.json','改线说明.md','预览.svg','预览.png',...extraNames]) {
+  for (const name of ['placement.json','记录.jsonl','记录.jsonl.lock','器件.json','板子.json','网络.json','routes.json','改线说明.md','预览.svg','预览.png','摆放.svg','摆放.png',...extraNames]) {
     const f = path.join(dir, name);
     const stat = fs.lstatSync(f,{ throwIfNoEntry:false });
     if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error('考场只接受独立普通文件');
   }
+  const history = fs.lstatSync(path.join(dir, '摆放历史'), { throwIfNoEntry: false });
+  if (history && !history.isDirectory()) throw Error('摆放历史 必须是考场内的普通目录');
   const revStat = fs.lstatSync(path.join(dir, 'review'), { throwIfNoEntry: false });
   if (revStat && !revStat.isDirectory()) throw Error('review 必须是考场内的普通目录');
 }
@@ -206,7 +208,60 @@ export function assertPlainExamFile(dir, name) {
   return full;
 }
 
-export function attempt(dir, cmd) {
+// 只比较有效摆放字段（同装配精度），快照仍保留原始字节，便于方式 C 恢复指纹。
+function placementKey(rows) {
+  return JSON.stringify(rows.map(({ ref, x, y, rot, side }) =>
+    [ref, Math.round(x*1000), Math.round(y*1000), rot, side]).sort(([a],[b]) => a.localeCompare(b, 'en')));
+}
+
+function snapshot(dir, rows, raw) {
+  const history = path.join(dir, '摆放历史');
+  if (!fs.existsSync(history)) fs.mkdirSync(history);
+  if (!fs.lstatSync(history).isDirectory()) throw Error('摆放历史 必须是考场内的普通目录');
+  const key = placementKey(rows);
+  let last = 0, match;
+  for (const name of fs.readdirSync(history)) {
+    if (!/^\d{3,}\.json$/.test(name)) continue;
+    const file = assertPlainExamFile(history, name);
+    const number = name.slice(0,-5);
+    last = Math.max(last, Number(number));
+    if (placementKey(read(file)) === key) match = number;
+  }
+  if (match) return match;
+  const number = String(last+1).padStart(3,'0');
+  fs.writeFileSync(path.join(history, `${number}.json`), raw, { flag: 'wx' });
+  return number;
+}
+
+function placementCheck(dir, data, raw, entry, log, zoom) {
+  let rows, errors;
+  const invalid = new Set();
+  if (!raw) errors = ['缺少 placement.json'];
+  else try { rows = JSON.parse(raw.toString().replace(/^\uFEFF/,'')); }
+  catch (e) { errors = [`placement.json 不是合法的 JSON：${e.message}`]; }
+  errors ??= check(data, rows, invalid);
+  // 有错误也展开所有能定位的器件，绝不把空坐标当作原点。
+  const positioned = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (Number.isFinite(row?.x) && Number.isFinite(row.y) && [0,90,180,270].includes(row.rot) && ['top','bottom'].includes(row.side) && !positioned.has(row.ref)) positioned.set(row.ref, row);
+  }
+  const parts = data.parts.filter(p => positioned.has(p.位号));
+  const missing = data.parts.filter(p => !positioned.has(p.位号)).map(p => p.位号);
+  const ex = frame({ ...data, parts }, [...positioned.values()]);
+  const view = placementView(ex, { parts, missing, invalid, errors: errors.length, zoom });
+  const last = fs.existsSync(log) && fs.readFileSync(log, 'utf8').split('\n').filter(Boolean)
+    .map(l => JSON.parse(l)).findLast(r => r.命令 === 'check' && r.指标);
+  const previous = last && { ...last.指标, 已摆器件: last.已摆器件 };
+  const note = writePlacement(view.image, path.join(dir, '摆放'));
+  entry.指标 = view.stats;
+  entry.已摆器件 = view.placedRefs;
+  if (!errors.length) entry.摆放编号 = snapshot(dir, rows, raw);
+  const text = view.summary({ previous, number: entry.摆放编号, note });
+  if (errors.length) throw Error([text, ...errors].join('\n'));
+  return text;
+}
+
+export function attempt(dir, cmd, zoom = null) {
   const file = path.join(dir,'placement.json'), log = path.join(dir,'记录.jsonl');
   const entry = { 时间: new Date().toISOString(), 命令: cmd, SHA256: null };
   // 不通过考生创建的链接向考场外写文件。
@@ -220,12 +275,13 @@ export function attempt(dir, cmd) {
       const used = fs.readFileSync(log,'utf8').split('\n').filter(l => l && JSON.parse(l).命令 === 'try').length;
       if (used >= 8) throw Error('try 最多 8 次，已用完');
     }
-    if (!raw) throw Error('缺少 placement.json');
-    const data = load(dir), ex = assemble(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')));
+    if (!raw && cmd !== 'check') throw Error('缺少 placement.json');
+    const data = load(dir);
     if (cmd === 'check') {
-      const s = entry.指标 = wires(buildContext(ex));
-      return `合法，飞线总长 ${(s.非地飞线+s.地飞线).toFixed(2)} mil（非地 ${s.非地飞线}，地 ${s.地飞线}），背面器件 ${s.背面器件}`;
+      if (zoom) entry.区域 = zoom;
+      return placementCheck(dir, data, raw, entry, log, zoom);
     }
+    const ex = assemble(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')));
     const result = evaluate(ex, data, data.board.方式 === 'B' ? read(path.join(dir,'routes.json')) : undefined, { variants: 1 });
     entry.指标 = result.stats;
     writeExamPreview(dir, result);

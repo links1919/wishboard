@@ -1,10 +1,13 @@
-import './setup.js';
+import { browserSetting } from './setup.js';
+import { buildContext } from '../src/lint/context.js';
+import { parseRegion } from '../src/route/ref.js';
+import { findHeadlessBrowser, previewViewport, renderRouteSvg } from '../src/route/preview.js';
+import { placementView } from '../src/placement/view.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-if (process.env.WISH_NO_BROWSER === undefined) process.env.WISH_NO_BROWSER = '1';
 import { buildFixture } from './fixtures/import/make-fixture.js';
 import { main } from '../src/cli/main.js';
 import { pack, load, json, read } from '../src/exam/pack.js';
@@ -162,7 +165,11 @@ test('本地启动器只转发 place check/try，拒绝额外参数', t => {
     const proc = run({}, 'place', cmd);
     assert.equal(proc.status, 0, proc.stderr);
   }
-  for (const args of [['place','score'],['route'],['place','try','--ref']]) assert.equal(run({}, ...args).status, 2);
+  assert.equal(run({}, 'place','check','--zoom','@C3:F4').status, 0);
+  assert.match(fs.readFileSync(path.join(dir,'摆放.svg'),'utf8'), /@C3:F4/);
+  for (const args of [['place','score'],['route'],['place','try','--ref'],['place','try','--zoom','@A1'],
+    ['place','check','--zoom'],['place','check','--zoom','x'],['place','check','--zoom','@C3:F4','--ref'],
+    ['place','check','--ref','@C3:F4']]) assert.equal(run({}, ...args).status, 2, args.join(' '));
   // 环境变量 NoDefaultCurrentDirectoryInExePath=1 禁用 cmd 在当前目录查找无路径命令，用完整路径调用不受影响
   const strictEnv = { NoDefaultCurrentDirectoryInExePath: '1' };
   const strictCheck = run(strictEnv, 'place', 'check');
@@ -209,6 +216,8 @@ test('04e-6：方式 C 打包、自查、启动器鉴权、复查与两列评分
 
   // 1) place check & place try
   assert.equal(run('place', 'check').status, 0);
+  assert.equal(run('place','check','--zoom','@C3:F4').status, 0);
+  assert.equal(run('place','check','--zoom','@C3:F4','--dir','other').status, 2);
   assert.equal(run('place', 'try').status, 0);
 
   // 2) 启动器拒绝其他命令与路径参数、禁止选项
@@ -265,6 +274,12 @@ test('04e-审核第2节：改线说明.md 的全部 JSON 示例与正文写法�
   const { dir, rows, file } = setup(t, 'C');
   const guide = fs.readFileSync(path.join(dir, '改线说明.md'), 'utf8');
 
+  const task = fs.readFileSync(path.join(dir, '任务说明.md'), 'utf8');
+  const examples = [...task.matchAll(/place check --zoom "([^"]+)"/g)];
+  assert.equal(examples.length, 2);
+  for (const [, zoom] of examples) assert.equal(parseRegion(zoom, load(dir).board).kind, 'grid');
+  assert.match(task, /图和清单只说明现状，不代表评分结论，飞线短不等于一定好布/);
+
   // (a) 提取改线说明.md 中所有 ```json 代码块以及行内 JSON 片段并逐一跑真实 schema 校验
   const blocks = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)];
   assert.equal(blocks.length, 2, '改线说明.md 应包含 edits 与 route-plan 两段完整 JSON 示例');
@@ -315,6 +330,8 @@ test('04e-审核第2节：改线说明.md 的全部 JSON 示例与正文写法�
   assert.ok(Number.isInteger(deadPid) && deadPid > 0);
   fs.writeFileSync(lockFile, JSON.stringify({ pid: deadPid, cmd: 'place try', startedAt: new Date(Date.now() - 5000).toISOString() }) + '\n');
   assert.match(attempt(dir, 'check'), /^合法/);
+  const snapshot = task.match(/`(摆放历史\/\d+\.json)`/)[1];
+  assert.deepEqual(read(path.join(dir, snapshot)), rows);
   assert.equal(fs.existsSync(lockFile), false, '执行完后应释放锁');
   const entries = fs.readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse);
   assert.ok(entries.some((e) => e.说明 === '上一条命令被中断' && e.被中断PID === deadPid), '应记录上一条命令被中断');
@@ -330,4 +347,124 @@ test('04e-审核第2节：改线说明.md 的全部 JSON 示例与正文写法�
   } finally {
     if (fs.existsSync(lockFile)) fs.unlinkSync(lockFile);
   }
+});
+
+test('04e2：合法摆放的 PNG、SVG、编号与评分 MST 一致；B 不读走线、不试布', t => {
+  const { dir, file, rows, data } = setup(t,'B');
+  fs.writeFileSync(file,json(rows));
+  fs.writeFileSync(path.join(dir,'routes.json'), 'invalid');
+  const env = process.env.WISH_NO_BROWSER;
+  t.after(() => { process.env.WISH_NO_BROWSER = env; });
+  if (browserSetting === undefined) delete process.env.WISH_NO_BROWSER;
+  // 模拟把临时目录指到报告目录，浏览器的 profile、扩展和 scoped_dir 不得漏到外面。
+  const tmp = path.join(dir, 'reports');
+  fs.mkdirSync(tmp);
+  let text;
+  const saved = process.env;
+  try {
+    process.env = { ...saved, TEMP: tmp, TMP: tmp, TMPDIR: tmp };
+    text = attempt(dir,'check');
+  } finally {
+    process.env = saved;
+  }
+  assert.deepEqual(fs.readdirSync(tmp), []);
+  const svg = fs.readFileSync(path.join(dir,'摆放.svg'),'utf8');
+  const stats = wires(buildContext(frame(data,rows)));
+  assert.deepEqual(read(path.join(dir,'记录.jsonl')).指标,stats);
+  assert.ok(text.includes(`非地 ${stats.非地飞线}（上次未知），地 ${stats.地飞线}`));
+  assert.ok(text.split('\n').length <= 25);
+  assert.doesNotMatch(svg, /<title>GND /);
+  const numbered = [...svg.matchAll(/data-wire="([1-5])".*?<title>(.*?)<\/title>/g)];
+  assert.equal(numbered.length, 3);
+  for (const [,num,desc] of numbered) assert.ok(text.replaceAll('  ',' ').includes(`#${num} ${desc}`));
+  const png = path.join(dir,'摆放.png');
+  if (findHeadlessBrowser()) assert.equal(fs.readFileSync(png).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  else assert.match(text,/仅输出 SVG/);
+  assert.ok(!fs.existsSync(path.join(dir,'预览.svg')));
+});
+
+test('04e2：复查、换序、放大、退回不重复存；非法摆放标红、漏摆不画，按上一轮算差值', t => {
+  const {dir,file,rows,data} = setup(t);
+  const env = process.env.WISH_NO_BROWSER;
+  process.env.WISH_NO_BROWSER = '1';
+  t.after(() => { process.env.WISH_NO_BROWSER = env; });
+  const history = path.join(dir,'摆放历史'), png = path.join(dir,'摆放.png');
+  const svg = () => fs.readFileSync(path.join(dir,'摆放.svg'),'utf8');
+  const run = (a,zoom) => { fs.writeFileSync(file,json(a)); return attempt(dir,'check',zoom); };
+  assert.match(run(rows), /001.json/);
+  const first = svg();
+  assert.match(run([...rows].reverse()), /001.json/);
+  assert.equal(svg(),first);
+  assert.match(run(rows,'@C3:F4'),/001.json/);
+  assert.notEqual(svg(),first);
+  const [c,j,r] = rows;
+  assert.match(run([{...c,side:'bottom'},...rows.slice(1)]), /002.json[\s\S]*背面器件 1（\+1）/);
+  const [x,y] = data.board.安装孔[0].at;
+  fs.writeFileSync(png,'stale');
+  assert.throws(() => run([{...c,x,y},{...j,x,y},{...r,x:-50}]), /错误 \d+ 项[\s\S]*仅输出 SVG[\s\S]*禁布区[\s\S]*重叠[\s\S]*出板[\s\S]*R2 缺失/);
+  assert.ok(!fs.existsSync(png));
+  for (const {ref} of [c,j,r]) assert.match(svg(), new RegExp(`data-ref="${ref}"[^>]+stroke="#dc172e"`));
+  assert.match(svg(),/未摆：R2/);
+  assert.doesNotMatch(svg(),/data-ref="R2"/);
+  fs.writeFileSync(file,'{');
+  assert.throws(() => attempt(dir,'check'),/未摆 4 个[\s\S]*不是合法的 JSON/);
+  assert.doesNotMatch(svg(),/data-ref=/);
+  fs.copyFileSync(path.join(history,'001.json'),file);
+  assert.match(attempt(dir,'check'),/001.json/);
+  assert.equal(svg(),first);
+  assert.deepEqual(fs.readdirSync(history).sort(),['001.json','002.json']);
+  assert.equal(fs.readFileSync(file,'utf8'),json(rows));
+});
+
+test('04e2：已摆器件集合改变时不报差值，数量相同但位号不同也不比较', t => {
+  const { dir, file, rows } = setup(t);
+  const checkRows = a => {
+    fs.writeFileSync(file, json(a));
+    try { return attempt(dir, 'check'); } catch (e) { return e.message; }
+  };
+  assert.match(checkRows([]), /上次未知/);
+  for (const a of [rows, rows.slice(1), rows.slice(0, -1), rows]) {
+    const line = checkRows(a).split('\n')[1];
+    assert.match(line, /已摆器件不同，不比较/);
+    assert.doesNotMatch(line, /（[+-]?\d|上次未知/);
+  }
+  assert.match(checkRows([...rows].reverse()), /非地 [\d.]+（0）/);
+});
+
+test('04e2：拒绝历史目录跳转、快照与图的硬链接', t => {
+  const {dir,file,rows,root} = setup(t);
+  fs.writeFileSync(file,json(rows));
+  const history = path.join(dir,'摆放历史'), outside = path.join(root,'outside');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside,history,'junction');
+  assert.throws(() => attempt(dir,'check'),/普通目录/);
+  assert.deepEqual(fs.readdirSync(outside),[]);
+  fs.unlinkSync(history);
+  fs.mkdirSync(history);
+  const target = path.join(outside,'other');
+  fs.writeFileSync(target,json(rows));
+  for (const f of [path.join(history,'001.json'),path.join(dir,'摆放.png'),path.join(dir,'摆放.svg')]) {
+    fs.rmSync(f,{force:true});
+    fs.linkSync(target,f);
+    assert.throws(() => attempt(dir,'check'),/独立普通文件/);
+    assert.equal(fs.readFileSync(target,'utf8'),json(rows));
+    fs.unlinkSync(f);
+  }
+});
+
+test('04e2：背面非对称封装先镜像再旋转，缩放后的框、焊盘与 1 脚和布线图重合', t => {
+  const {data,rows} = setup(t);
+  data.parts[0].占位框.x1 = -95;
+  data.parts[0].焊盘[0].at = [-32,7];
+  Object.assign(rows[0],{x:700,y:700,rot:90,side:'bottom'});
+  const ex = frame(data,rows), zoom = '@C3:F4';
+  const { X,Y } = previewViewport(ex.design.board,{zoom});
+  const {svg} = placementView(ex,{parts:data.parts,zoom}).image;
+  const route = renderRouteSvg({...ex,zoom}).svg;
+  for (const id of ['ref="C1"','pad="C1.1"','pad="C1.2"']) {
+    const rect = svg.match(new RegExp(`data-${id} (x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+")`))[1];
+    assert.ok(route.includes(`<rect ${rect}`),rect);
+  }
+  assert.ok(svg.includes(`data-pin1="C1" cx="${X(693)}" cy="${Y(732)}"`));
+  assert.match(route,/>C1\.1<\/text>/);
 });

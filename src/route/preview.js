@@ -36,6 +36,99 @@ function trackIntersectsRect(t, rect) {
   return false;
 }
 
+/** 布线图和摆放图共用同一个板坐标变换、格子与轴标。 */
+export function previewViewport(board, opts = {}) {
+  const cellSize = opts.gridCell || DEFAULT_GRID_CELL;
+  const { W, H, cols, rows } = boardGridDims(board, cellSize);
+
+  let viewRect = { x1: 0, y1: 0, x2: W, y2: H };
+  let isZoom = false;
+  let zoomLabel = '';
+  if (opts.zoom) {
+    isZoom = true;
+    if (typeof opts.zoom === 'object' && !Array.isArray(opts.zoom) && opts.zoom.x1 !== undefined) {
+      viewRect = {
+        x1: Math.max(0, opts.zoom.x1),
+        y1: Math.max(0, opts.zoom.y1),
+        x2: Math.min(W, opts.zoom.x2),
+        y2: Math.min(H, opts.zoom.y2)
+      };
+      zoomLabel = `[${r1(viewRect.x1)},${r1(viewRect.y1)},${r1(viewRect.x2)},${r1(viewRect.y2)}]`;
+    } else {
+      const reg = parseRegion(opts.zoom, board, { cellSize });
+      viewRect = reg.rect;
+      zoomLabel = reg.label;
+    }
+  }
+
+  // 整板摆放图也要容纳板框以外的错误器件；局部图始终按原板坐标裁剪。
+  if (!isZoom && opts.bounds) viewRect = opts.bounds;
+  const vw = Math.max(50, viewRect.x2 - viewRect.x1);
+  const vh = Math.max(50, viewRect.y2 - viewRect.y1);
+  const scale = opts.scale || (isZoom ? Math.min(2.2, Math.max(0.9, 900 / Math.max(vw, vh))) : Math.min(0.8, Math.max(0.35, 1100 / Math.max(W, H))));
+  const M = opts.margin ?? (isZoom ? 45 : 70); // 四周留白（mil）
+  const X = (x) => n1((x - viewRect.x1 + M) * scale);
+  const Y = (y) => n1((viewRect.y2 - y + M) * scale);
+  const L = (v) => n1(v * scale);
+
+  const svgW = Math.ceil((vw + 2 * M) * scale);
+  const svgH = Math.ceil((vh + 2 * M) * scale) + 28;
+  return { cellSize, W, H, cols, rows, viewRect, isZoom, zoomLabel, vw, vh, X, Y, L, svgW, svgH };
+}
+
+export function drawGrid(out, { W, H, cols, rows, cellSize, viewRect, X, Y }) {
+  // 粗网格线（250 mil）
+  for (let c = 0; c <= cols; c += 1) {
+    const gx = Math.min(W, c * cellSize);
+    if (gx >= viewRect.x1 - 1 && gx <= viewRect.x2 + 1) {
+      out.push(`<line x1="${X(gx)}" y1="${Y(viewRect.y1)}" x2="${X(gx)}" y2="${Y(viewRect.y2)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
+    }
+  }
+  for (let r = 0; r <= rows; r += 1) {
+    const gy = Math.min(H, r * cellSize);
+    if (gy >= viewRect.y1 - 1 && gy <= viewRect.y2 + 1) {
+      out.push(`<line x1="${X(viewRect.x1)}" y1="${Y(gy)}" x2="${X(viewRect.x2)}" y2="${Y(gy)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
+    }
+  }
+}
+
+export function drawKeepouts(out, { viewRect, X, Y, L }, ctx) {
+  // 禁布区
+  for (const k of ctx.layout.keepouts || []) {
+    if (!k.rect || !rectsOverlap(k.rect, viewRect)) continue;
+    if (k.kind === 'mounting' || k.shape === 'circle') continue;
+    if (k.polygon) {
+      out.push(`<polygon points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+    } else {
+      const r = k.rect;
+      out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+    }
+  }
+  const holes = ctx.design.meta?.wishboard?.floorplan?.holes || [];
+  for (const hh of holes) out.push(`<circle cx="${X(hh.at[0])}" cy="${Y(hh.at[1])}" r="${L(hh.r)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
+}
+
+export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fsAxis = 10) {
+  for (let c = 0; c < cols; c += 1) {
+    const cx1 = c * cellSize;
+    const cx2 = Math.min(W, (c + 1) * cellSize);
+    if (cx2 <= viewRect.x1 || cx1 >= viewRect.x2) continue;
+    const midX = (Math.max(cx1, viewRect.x1) + Math.min(cx2, viewRect.x2)) / 2;
+    const lbl = colToLetters(c);
+    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y2) - 6}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
+    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y1) + 14}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
+  }
+  for (let r = 0; r < rows; r += 1) {
+    const ry1 = r * cellSize;
+    const ry2 = Math.min(H, (r + 1) * cellSize);
+    if (ry2 <= viewRect.y1 || ry1 >= viewRect.y2) continue;
+    const midY = (Math.max(ry1, viewRect.y1) + Math.min(ry2, viewRect.y2)) / 2;
+    const lbl = String(r + 1);
+    out.push(`<text x="${X(viewRect.x1) - 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="end" fill="#334">${lbl}</text>`);
+    out.push(`<text x="${X(viewRect.x2) + 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="start" fill="#334">${lbl}</text>`);
+  }
+}
+
 /**
  * 渲染整板或局部放大 SVG。
  * @param {{
@@ -56,39 +149,8 @@ export function renderRouteSvg(opts) {
   const prov = resolveProvenance(design);
   const metrics = opts.metrics || measureRouting(design, geometry, { ctx, includeCongestion: !!opts.congestion });
   const hotRes = opts.hotspots || findHotspots(design, geometry, { ctx, metrics });
-  const cellSize = opts.gridCell || DEFAULT_GRID_CELL;
-  const { W, H, cols, rows } = boardGridDims(ctx.board, cellSize);
-
-  let viewRect = { x1: 0, y1: 0, x2: W, y2: H };
-  let isZoom = false;
-  let zoomLabel = '';
-  if (opts.zoom) {
-    isZoom = true;
-    if (typeof opts.zoom === 'object' && !Array.isArray(opts.zoom) && opts.zoom.x1 !== undefined) {
-      viewRect = {
-        x1: Math.max(0, opts.zoom.x1),
-        y1: Math.max(0, opts.zoom.y1),
-        x2: Math.min(W, opts.zoom.x2),
-        y2: Math.min(H, opts.zoom.y2)
-      };
-      zoomLabel = `[${r1(viewRect.x1)},${r1(viewRect.y1)},${r1(viewRect.x2)},${r1(viewRect.y2)}]`;
-    } else {
-      const reg = parseRegion(opts.zoom, ctx.board, { cellSize });
-      viewRect = reg.rect;
-      zoomLabel = reg.label;
-    }
-  }
-
-  const vw = Math.max(50, viewRect.x2 - viewRect.x1);
-  const vh = Math.max(50, viewRect.y2 - viewRect.y1);
-  const scale = opts.scale || (isZoom ? Math.min(2.2, Math.max(0.9, 900 / Math.max(vw, vh))) : Math.min(0.8, Math.max(0.35, 1100 / Math.max(W, H))));
-  const M = isZoom ? 45 : 70; // 四周留白（mil）
-  const X = (x) => n1((x - viewRect.x1 + M) * scale);
-  const Y = (y) => n1((viewRect.y2 - y + M) * scale);
-  const L = (v) => n1(v * scale);
-
-  const svgW = Math.ceil((vw + 2 * M) * scale);
-  const svgH = Math.ceil((vh + 2 * M) * scale) + 28;
+  const view = previewViewport(ctx.board, opts);
+  const { cellSize, W, H, viewRect, isZoom, zoomLabel, vw, vh, X, Y, L, svgW, svgH } = view;
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" font-family="sans-serif">`);
   out.push(`<rect width="${svgW}" height="${svgH}" fill="#ffffff"/>`);
@@ -126,33 +188,9 @@ export function renderRouteSvg(opts) {
     }
   }
 
-  // 粗网格线（250 mil）
-  for (let c = 0; c <= cols; c += 1) {
-    const gx = Math.min(W, c * cellSize);
-    if (gx >= viewRect.x1 - 1 && gx <= viewRect.x2 + 1) {
-      out.push(`<line x1="${X(gx)}" y1="${Y(viewRect.y1)}" x2="${X(gx)}" y2="${Y(viewRect.y2)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
-    }
-  }
-  for (let r = 0; r <= rows; r += 1) {
-    const gy = Math.min(H, r * cellSize);
-    if (gy >= viewRect.y1 - 1 && gy <= viewRect.y2 + 1) {
-      out.push(`<line x1="${X(viewRect.x1)}" y1="${Y(gy)}" x2="${X(viewRect.x2)}" y2="${Y(gy)}" stroke="#9aa" stroke-width="0.6" stroke-dasharray="3 3"/>`);
-    }
-  }
+  drawGrid(out, view);
 
-  // 禁布区
-  for (const k of ctx.layout.keepouts || []) {
-    if (!k.rect || !rectsOverlap(k.rect, viewRect)) continue;
-    if (k.kind === 'mounting' || k.shape === 'circle') continue;
-    if (k.polygon) {
-      out.push(`<polygon points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
-    } else {
-      const r = k.rect;
-      out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
-    }
-  }
-  const holes = (design.meta && design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || [];
-  for (const hh of holes) out.push(`<circle cx="${X(hh.at[0])}" cy="${Y(hh.at[1])}" r="${L(hh.r)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
+  drawKeepouts(out, view, ctx);
 
   // 器件外框
   const passiveKinds = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
@@ -343,25 +381,7 @@ export function renderRouteSvg(opts) {
 
   // 视口外框与网格行列坐标标签（A, B, C... / 1, 2, 3...）
   out.push(`<rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}" fill="none" stroke="#444" stroke-width="1"/>`);
-  const fsAxis = 10;
-  for (let c = 0; c < cols; c += 1) {
-    const cx1 = c * cellSize;
-    const cx2 = Math.min(W, (c + 1) * cellSize);
-    if (cx2 < viewRect.x1 || cx1 > viewRect.x2) continue;
-    const midX = (Math.max(cx1, viewRect.x1) + Math.min(cx2, viewRect.x2)) / 2;
-    const lbl = colToLetters(c);
-    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y2) - 6}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
-    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y1) + 14}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
-  }
-  for (let r = 0; r < rows; r += 1) {
-    const ry1 = r * cellSize;
-    const ry2 = Math.min(H, (r + 1) * cellSize);
-    if (ry2 < viewRect.y1 || ry1 > viewRect.y2) continue;
-    const midY = (Math.max(ry1, viewRect.y1) + Math.min(ry2, viewRect.y2)) / 2;
-    const lbl = String(r + 1);
-    out.push(`<text x="${X(viewRect.x1) - 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="end" fill="#334">${lbl}</text>`);
-    out.push(`<text x="${X(viewRect.x2) + 10}" y="${Y(midY) + 3.5}" font-size="${fsAxis}" font-weight="600" text-anchor="start" fill="#334">${lbl}</text>`);
-  }
+  drawAxes(out, view);
 
   // 图例
   const titleText = opts.title ? `${esc(opts.title)}　` : '';
@@ -552,19 +572,29 @@ export function svgToPng(svgPath, pngPath, { width = 1200, height = 900 } = {}) 
     const args = [
       '--headless=new',
       '--disable-gpu',
+      '--disable-extensions',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-component-update',
+      '--disable-background-networking',
       `--user-data-dir=${profileDir}`,
       '--hide-scrollbars',
       `--window-size=${w},${h}`,
       `--screenshot=${absPng}`,
       pathToFileURL(htmlPath).href
     ];
-    const proc = spawnSync(browser, args, { timeout: 25000, encoding: 'utf8', windowsHide: true });
+    const proc = spawnSync(browser, args, {
+      timeout: 25000, encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, TEMP: tmpDir, TMP: tmpDir, TMPDIR: tmpDir }
+    });
     if (proc.status !== 0 || !fs.existsSync(absPng)) {
       return { ok: false, reason: `无头浏览器转换 PNG 失败（exit=${proc.status}），仅输出 SVG` };
     }
     return { ok: true, browser: path.basename(browser), pngPath: absPng };
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch { /* 浏览器退出后可能仍短暂占用文件，清理失败不覆盖截图结果。 */ }
   }
 }
 

@@ -27,9 +27,12 @@ async function exam([cmd,...args],io) {
 }
 
 async function place([cmd,...args],io) {
-  if (['check','try'].includes(cmd) && !args.length) {
+  if (['check','try'].includes(cmd)) {
+    if (args.length && !(cmd === 'check' && args.length === 2 && args[0] === '--zoom' && /^@[A-Z]+\d+(?::[A-Z]+\d+)?$/i.test(args[1]))) {
+      throw new InputError('只允许 place check [--zoom @C3:F4] 或 place try');
+    }
     const { attempt } = await import('../../exam/run.js');
-    try { io.stdout(attempt(process.cwd(),cmd)); return 0; }
+    try { io.stdout(attempt(process.cwd(),cmd,args[1])); return 0; }
     catch (e) { io.stderr(e.message); return 1; }
   }
   if (cmd === '_route') {
@@ -53,5 +56,5 @@ async function place([cmd,...args],io) {
 
 export const commands = [
   { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B|C] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], examples: ['node bin/wish.js exam pack --help'], run: exam },
-  { name: 'place', summary: '检查、试布或考后评分', usage: ['node bin/wish.js place check', 'node bin/wish.js place try', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
+  { name: 'place', summary: '检查、试布或考后评分', usage: ['node bin/wish.js place check [--zoom @C3:F4]', 'node bin/wish.js place try', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
 ];

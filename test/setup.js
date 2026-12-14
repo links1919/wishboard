@@ -4,3 +4,7 @@
 if (process.env.WISH_ROUTE_VARIANTS === undefined || process.env.WISH_ROUTE_VARIANTS === '') {
   process.env.WISH_ROUTE_VARIANTS = '1';
 }
+
+// 回放和重复检查不必反复启动浏览器；PNG 集成测试单独使用调用者的环境。
+export const browserSetting = process.env.WISH_NO_BROWSER;
+process.env.WISH_NO_BROWSER ??= '1';

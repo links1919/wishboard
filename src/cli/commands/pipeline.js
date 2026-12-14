@@ -124,6 +124,7 @@ async function check(argv, io) {
     throw new InputError(`流水线停在第 ${r.step.n} 步 ${r.step.id}：${r.stopped}`);
   }
   lines.push(`第 ${r.step.n} 步 ${r.step.id} 的检查结果`);
+  if (r.result.placement) lines.push(r.result.placement);
   lines.push(...formatIssues(r.result.issues));
   for (const n of r.result.notes || []) lines.push(`说明：${n}`);
   lines.push(summaryLine(r.result.issues));

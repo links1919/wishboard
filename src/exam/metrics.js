@@ -8,6 +8,11 @@ import { mirror, facing } from './placement.js';
 const r = n => G.round(n, 2);
 // Prim；等权时保留位号、焊盘号顺序中先到的边。
 export function wires(ctx) {
+  return wireDetails(ctx).stats;
+}
+
+// 先建同一棵树，再按视图筛边；不改变评分的取边、顺序或交叉判定。
+export function wireDetails(ctx, { include, onCross } = {}) {
   const groups = new Map(), lines = [];
   let signal = 0, ground = 0, crossings = 0;
   for (const p of ctx.pads) if (p.net) {
@@ -25,21 +30,27 @@ export function wires(ctx) {
         if (d < edge.d) Object.assign(edge, { a, b, d });
         if (!best || edge.d < best.d) best = edge;
       }
-      if (ctx.isGround(net)) ground += best.d;
-      else { signal += best.d; lines.push(best); }
+      if (!include || include(best)) {
+        if (ctx.isGround(net)) ground += best.d;
+        else { signal += best.d; lines.push(best); }
+      }
       a = best.b; todo.delete(a);
     }
   }
   lines.forEach(({ a,b },i) => {
     for (let j=0; j<i; j++) {
       const t = lines[j];
-      if (G.segmentsCrossProper(a.at,b.at,t.a.at,t.b.at)) crossings++;
+      if (G.segmentsCrossProper(a.at,b.at,t.a.at,t.b.at)) {
+        crossings++;
+        onCross?.(a.at, b.at, t.a.at, t.b.at);
+      }
     }
   });
-  return { 非地飞线: r(signal), 地飞线: r(ground), 飞线交叉: crossings, 背面器件: Object.keys(ctx.design.meta?.wishboard?.bottomParts || {}).length };
+  const stats = { 非地飞线: r(signal), 地飞线: r(ground), 飞线交叉: crossings, 背面器件: Object.keys(ctx.design.meta?.wishboard?.bottomParts || {}).length };
+  return { stats, lines };
 }
 
-export function distances(ctx, parts) {
+export function distances(ctx, parts, { gaps, directions } = {}) {
   const caps = {}, crystal = {}, edge = {}, values = [];
   const chips = ctx.pads.filter(q => q.part.kind === 'ic');
   const { width, height, cornerRadius } = ctx.board;
@@ -51,17 +62,18 @@ export function distances(ctx, parts) {
       const key = xtal ? `${p.id}.${q.num}` : p.id;
       const targets = chips.filter(t => t.net === q.net).map(t => ({ pin: `${t.ref}.${t.num}`, gap: G.rectGap(q.rect,t.rect) })).sort((a,b) => a.gap-b.gap);
       const t = targets[0];
+      gaps?.push({ xtal, key, pin: t?.pin, gap: t && r(t.gap) });
       (xtal ? crystal : caps)[key] = t ? `${t.pin}: ${r(t.gap)}` : '无同网芯片脚';
       if (t && !xtal) values.push(t.gap);
     }
-    if (!['connector','switch','header'].includes(p.kind)) continue;
+    if (!['connector','switch','header'].includes(p.kind) || !p.place) continue;
     const part = parts.find(x => x.位号 === p.id), body = part?.本体框;
     const box = body ? G.placeRect(p.place,ctx.design.meta?.wishboard?.bottomParts?.[p.id] ? mirror(body) : body) : p.bbox;
     const ds = G.edgeDistances(box,width,height,cornerRadius);
     const min = Math.min(...Object.values(ds));
     edge[p.id] = r(min);
-    if (part?.板边方向) {
-      const dir = facing(part,p.place[2],ctx.design.meta?.wishboard?.bottomParts?.[p.id]);
+    if (part?.板边方向 || directions?.has(p.id)) {
+      const dir = directions?.get(p.id) ?? facing(part,p.place[2],ctx.design.meta?.wishboard?.bottomParts?.[p.id]);
       const gap = ds[G.NORMAL_EDGE[dir]];
       edge[`${p.id}朝外`] = dir ? gap === Math.min(ds.left,ds.right,ds.top,ds.bottom) : '未知';
       edge[`${p.id}操作侧本体间距`] = dir ? r(gap) : '未知';

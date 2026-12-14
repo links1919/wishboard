@@ -53,7 +53,7 @@ export function templateTooBig(boardId, floorplan, spec) {
  * @param {((floorplan: object) => object)|null} [o.trial] 试布函数（src/pipeline/impl/trial.js 的 makeTrial）：在内存里展开并布线，返回实测指标。
  *   FP-A01 必须先试布验证；没有提供试布函数时不给 FP-A01 提示，也不会为了提示去布线
  */
-export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null, routeBeauty = null, hints = true, trial = null }) {
+export function checkFloorplan({ floorplan, composed, library, spec = null, boardId = null, routeBeauty = null, hints = true, trial = null, invalid = null }) {
   const issues = [];
   const notes = [];
   const schemaErrors = validateWith('floorplan', floorplan);
@@ -112,6 +112,8 @@ export function checkFloorplan({ floorplan, composed, library, spec = null, boar
       const a = placed[i]; const b = placed[j];
       const gap = G.rectGap(a.bbox, b.bbox);
       if (gap >= BLOCK_GAP - 1e-6) continue;
+      // FP-G01 的 where 只指向后一个块，预览需同时标出另一个。
+      invalid?.add(a.x.id);
       // 沿重叠较小的方向分开：把后一个块移开
       const dx1 = a.bbox.x2 + BLOCK_GAP - b.bbox.x1; const dx2 = b.bbox.x2 + BLOCK_GAP - a.bbox.x1;
       const dy1 = a.bbox.y2 + BLOCK_GAP - b.bbox.y1; const dy2 = b.bbox.y2 + BLOCK_GAP - a.bbox.y1;

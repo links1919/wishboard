@@ -225,7 +225,12 @@ ${manual ? `- routes.json 的 tracks 为走线数组，每条填 net（网络名
 - Windows：.\\wish.cmd place check 和 .\\wish.cmd place try${guided ? '\n- Windows（改线）：.\\wish.cmd route plan-check <规划.json> 和 .\\wish.cmd route review <start|show|try|pick|done> [...]' : ''}
 - 其他系统：./wish place check 和 ./wish place try${guided ? '\n- 其他系统（改线）：./wish route plan-check <规划.json> 和 ./wish route review <start|show|try|pick|done> [...]' : ''}
 
-check 检查摆放，不限次数。try ${manual ? '检查你的走线' : '自动试布（1 个方案）'}并生成预览.svg 和 预览.png，最多 8 次，摆放不合法也计次。${guided ? '摆好后运行 route review start（多方案布线）从当前 placement.json 进入看图改线（最多 start 3 次；若又改了摆放必须重新 start，轮数清零），结束后运行 route review done --reason "<理由>"。文件参数只能是考场目录里的普通文件名，不接受路径和链接。' : ''}${manual ? '' : 'place try' + (guided ? '、route review start' : '') + ' 可能需要几分钟，请把命令超时设为 10 分钟（被中断的命令不计次数）。'}所有命令都会追加记录.jsonl，不得清空或绕过限制。
+place check 不布线、不限次数。先看摆放.png（无浏览器时看摆放.svg）和终端清单；红框标错，图下列未摆位号。网格每格 250 mil，左下为 A1。
+局部放大：Windows 用 \`.\\wish.cmd place check --zoom "@C3:F4"\`，其他系统用 \`./wish place check --zoom "@C3:F4"\`；不带 --zoom 恢复整板图。
+合法摆放自动编号，相同摆放沿用原编号。退回时把对应快照（例如 \`摆放历史/001.json\`）复制覆盖 \`placement.json\`，再运行 place check。
+图和清单只说明现状，不代表评分结论，飞线短不等于一定好布。
+
+try ${manual ? '检查你的走线' : '自动试布（1 个方案）'}并生成预览.svg 和 预览.png，最多 8 次，摆放不合法也计次。${guided ? '摆好后运行 route review start（多方案布线）从当前 placement.json 进入看图改线（最多 start 3 次；若又改了摆放必须重新 start，轮数清零），结束后运行 route review done --reason "<理由>"。文件参数只能是考场目录里的普通文件名，不接受路径和链接。' : ''}${manual ? '' : 'place try' + (guided ? '、route review start' : '') + ' 可能需要几分钟，请把命令超时设为 10 分钟（被中断的命令不计次数）。'}所有命令都会追加记录.jsonl，不得清空或绕过限制。
 
 ## 评分看什么
 
@@ -236,66 +241,53 @@ check 检查摆放，不限次数。try ${manual ? '检查你的走线' : '自�
 
 function launchers(mode = 'A') {
   const cli = fileURLToPath(new URL('../../bin/wish.js',import.meta.url)).replaceAll('\\','/');
-  if (mode === 'C') {
-    const cmd = `@echo off
-setlocal DisableDelayedExpansion
-chcp 65001 >nul
-set "WISH_NO_CLIENT=1"
-if "%~1"=="place" goto do_place
-if "%~1"=="route" goto do_route
-exit /b 2
-:do_place
-if not "%~3"=="" exit /b 2
-if "%~2"=="check" goto place_check
-if "%~2"=="try" goto place_try
-exit /b 2
-:place_check
-node "${cli.replaceAll('%','%%')}" place check
-exit /b %errorlevel%
-:place_try
-node "${cli.replaceAll('%','%%')}" place try
-exit /b %errorlevel%
-:do_route
-if "%~2"=="review" goto run_route
-if "%~2"=="plan-check" goto run_route
-exit /b 2
-:run_route
-node "${cli.replaceAll('%','%%')}" place _route %*
-exit /b %errorlevel%
-`;
-    const sh = `#!/bin/sh
-export WISH_NO_CLIENT=1
-case "$1" in
-  place)
-    [ "$#" = 2 ] || exit 2
-    case "$2" in check|try) exec node '${cli.replaceAll("'", "'\\''")}' place "$2" ;; *) exit 2 ;; esac
-    ;;
-  route)
-    case "$2" in review|plan-check) exec node '${cli.replaceAll("'", "'\\''")}' place _route "$@" ;; *) exit 2 ;; esac
-    ;;
-  *) exit 2 ;;
-esac
-`;
-    return { 'wish.cmd':cmd.replaceAll('\n','\r\n'), wish:sh };
-  }
+  const win = `node "${cli.replaceAll('%','%%')}"`;
+  const unix = `exec node '${cli.replaceAll("'", "'\\''")}'`;
   const cmd = `@echo off
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
 set "WISH_NO_CLIENT=1"
-if not "%~1"=="place" exit /b 2
-if not "%~3"=="" exit /b 2
+${mode === 'C' ? 'if "%~1"=="route" goto do_route\n' : ''}if not "%~1"=="place" exit /b 2
 if "%~2"=="check" goto check
 if not "%~2"=="try" exit /b 2
-node "${cli.replaceAll('%','%%')}" place try
+if not [%3]==[] exit /b 2
+${win} place try
 exit /b %errorlevel%
 :check
-node "${cli.replaceAll('%','%%')}" place check
+if [%3]==[] goto full
+if not "%~3"=="--zoom" exit /b 2
+if "%~4"=="" exit /b 2
+if not [%5]==[] exit /b 2
+set "zoom=%~4"
+if not "%zoom:~0,1%"=="@" exit /b 2
+${win} place check --zoom "%~4"
 exit /b %errorlevel%
-`;
+:full
+${win} place check
+exit /b %errorlevel%
+${mode === 'C' ? `:do_route
+if "%~2"=="review" goto run_route
+if "%~2"=="plan-check" goto run_route
+exit /b 2
+:run_route
+${win} place _route %*
+exit /b %errorlevel%
+` : ''}`;
   const sh = `#!/bin/sh
 export WISH_NO_CLIENT=1
-[ "$#" = 2 ] && [ "$1" = place ] || exit 2
-case "$2" in check|try) exec node '${cli.replaceAll("'", "'\\''")}' place "$2" ;; *) exit 2 ;; esac
+case "$1" in
+  place)
+    if [ "$#" = 4 ] && [ "$2" = check ] && [ "$3" = --zoom ]; then
+      case "$4" in @*) ${unix} place check --zoom "$4" ;; *) exit 2 ;; esac
+    fi
+    [ "$#" = 2 ] || exit 2
+    case "$2" in check|try) ${unix} place "$2" ;; *) exit 2 ;; esac
+    ;;
+${mode === 'C' ? `  route)
+    case "$2" in review|plan-check) ${unix} place _route "$@" ;; *) exit 2 ;; esac
+    ;;
+` : ''}  *) exit 2 ;;
+esac
 `;
   return { 'wish.cmd':cmd.replaceAll('\n','\r\n'), wish:sh };
 }
