@@ -11,6 +11,20 @@ import { DX, DY } from './space.js';
 
 export const NONE = 8;
 const SQ2 = Math.SQRT2;
+const DX8 = new Int8Array(DX);
+const DY8 = new Int8Array(DY);
+// 从方向 d（0..7）一步最多转 45° 允许的下一个方向，严格按升序排列以保持与 0..7 扫描完全一致的同分打破顺序
+const NEXT_DIRS = [
+  new Int8Array([0, 1, 7]),
+  new Int8Array([0, 1, 2]),
+  new Int8Array([1, 2, 3]),
+  new Int8Array([2, 3, 4]),
+  new Int8Array([3, 4, 5]),
+  new Int8Array([4, 5, 6]),
+  new Int8Array([5, 6, 7]),
+  new Int8Array([0, 6, 7]),
+  new Int8Array([0, 1, 2, 3, 4, 5, 6, 7])
+];
 
 class Heap {
   constructor() { this.k = new Float64Array(4096); this.v = new Int32Array(4096); this.n = 0; }
@@ -146,7 +160,7 @@ export function costFactor(S, P) {
   };
 }
 
-/** 搜索用的大数组：每个网格只分配一次，用代数（gen）区分每次搜索，免得反复清零。 */
+/** 搜索用的大数组：每个网格只分配一次，用代数（gen 步进 2：open = gen、closed = gen + 1）合并状态标记，减少内存占用和随机访存。 */
 function arrays(S, needRun = false, needVias = false) {
   const n = 2 * S.grid.N * 9;
   const n2 = 2 * S.grid.N;
@@ -155,8 +169,7 @@ function arrays(S, needRun = false, needVias = false) {
       n,
       g: new Float64Array(n),
       par: new Int32Array(n),
-      stamp: new Uint32Array(n),
-      closed: new Uint32Array(n),
+      tag: new Uint32Array(n),
       tStamp: new Uint32Array(n2),
       tIdx: new Int32Array(n2),
       runLen: null,
@@ -167,7 +180,12 @@ function arrays(S, needRun = false, needVias = false) {
   }
   if (needRun && !S._arr.runLen) S._arr.runLen = new Float32Array(n);
   if (needVias && !S._arr.viaCnt) S._arr.viaCnt = new Uint8Array(n);
-  S._arr.gen += 1;
+  if (S._arr.gen >= 0xfffffffc) {
+    S._arr.tag.fill(0);
+    S._arr.tStamp.fill(0);
+    S._arr.gen = 0;
+  }
+  S._arr.gen += 2;
   S._arr.heap.n = 0;
   return S._arr;
 }
@@ -190,8 +208,9 @@ export function search(S, P) {
   const trackRun = !P.ground && (maxRun1 > 0 || maxRun2 > 0);
   const hasMaxVias = !P.ground && P.maxVias !== null && P.maxVias !== undefined;
   const A = arrays(S, trackRun, hasMaxVias);
-  const { g: gs, par, stamp, closed, tStamp, tIdx, runLen, viaCnt, heap } = A;
-  const gen = A.gen;
+  const { g: gs, par, tag, tStamp, tIdx, runLen, viaCnt, heap } = A;
+  const openGen = A.gen;
+  const closedGen = openGen + 1;
   const wEntry = S.width(P.w);
   const live = wEntry.live;
   const fixed = wEntry.fixed;
@@ -207,11 +226,9 @@ export function search(S, P) {
   const layer2Ok = P.layers.includes(2);
   const limit = P.limit || (negMode && S.p.negLimit ? S.p.negLimit : S.p.maxExpansions);
   const hWeight = negMode ? (Number(P.hWeight || S.p.negHWeight) || 1.25) : 1.000001;
-  const pass = (v) => v === FREE || v === code || (ground && v === HARD_GND);
-  const hardFor = (v) => v === HARD || (v === HARD_GND && !ground);
   const cellOk = P.cellOk || null;
-  const avoidTrack = P.avoid && P.avoid.track ? P.avoid.track : null;
-  const avoidVia = P.avoid && P.avoid.via ? P.avoid.via : null;
+  const avoidTrack = !diagMode && P.avoid && P.avoid.track ? P.avoid.track : null;
+  const avoidVia = !diagMode && P.avoid && P.avoid.via ? P.avoid.via : null;
   const hardAvoidTrack = !diagMode && P.hardAvoidTrack ? P.hardAvoidTrack : null;
   const hardAvoidVia = !diagMode && P.hardAvoidVia ? P.hardAvoidVia : null;
   const corridorMask = P.corridorMask || null;
@@ -227,6 +244,8 @@ export function search(S, P) {
   const pFac = neg ? neg.pFac : 0;
   // 按网络自身过孔代价等比例缩放拥挤步长，确保高电流电源网（viaHighCurrent）在持续冲突时也能正常协商换层/让位
   const congScale = negMode ? Math.max(1, (Number(P.viaCost) || 350) / 300) : 1;
+  const histStepScale = step * congScale;
+  const pFacScale = pFac * congScale;
 
   // 把代价参数展开到局部变量，避免内层循环重复查对象、做字符串拼接和取模
   const half = P.w / 2;
@@ -238,12 +257,34 @@ export function search(S, P) {
   const ownConnNotMask = ~(ownConn.mask || 0);
   const fixDist = S.fixDist; const blockZone = S.blockZone;
   const bodyZone = S.bodyZone; const bodyMask = S.bodyMask;
+  const connFlag = S.connFlag || null;
+  const hasConnectors = !!(S.connectors && S.connectors.length > 0);
+  const hasBlocks = !!(S.blocks && S.blocks.length > 0);
+  // 预计算一维板边近边/平行板边标记，避免在热循环中反复做浮点距离比较（数值条件逐位一致）
+  const edgeX = new Uint8Array(nx);
+  for (let ei = 0; ei < nx; ei += 1) {
+    const x = ei * step;
+    const dxE = x < W - x ? x : W - x;
+    let f = 0;
+    if (dxE - half < edgeNear) f |= 1;
+    if (dxE - half < edgePar) f |= 2;
+    edgeX[ei] = f;
+  }
+  const edgeY = new Uint8Array(ny);
+  for (let ej = 0; ej < ny; ej += 1) {
+    const y = ej * step;
+    const dyE = y < H - y ? y : H - y;
+    let f = 0;
+    if (dyE - half < edgeNear) f |= 1;
+    if (dyE - half < edgePar) f |= 2;
+    edgeY[ej] = f;
+  }
   const viaDensity = (!ground && C.viaDensity > 0 && S.viaDensity) ? S.viaDensity : null;
   const penViaDensity = viaDensity ? C.viaDensity : 0;
   const prefLayer = P.prefLayer === 1 || P.prefLayer === 2 ? P.prefLayer : 0;
   const penWrongLayer = prefLayer ? C.wrongLayer : 0;
-  const dir1 = lay1Cfg.direction || 'any';
-  const dir2 = lay2Cfg.direction || 'any';
+  const dirInt1 = lay1Cfg.direction === 'h' ? 1 : lay1Cfg.direction === 'v' ? 2 : 0;
+  const dirInt2 = lay2Cfg.direction === 'h' ? 1 : lay2Cfg.direction === 'v' ? 2 : 0;
   const penWrongDir = C.wrongDir || 0;
   const penCorridorOut = corridorMask ? (C.corridorOut || 0) : 0;
   const penAvoidSoft = softAvoidMask ? (C.avoidSoft || 0) : 0;
@@ -257,7 +298,10 @@ export function search(S, P) {
   const penConnFix = C.connectorFix; const penConnBody = C.connectorBody;
   const penOwnBlk = C.ownBlock; const penOtherBlk = C.otherBlock;
   const turnCost = C.turn; const diagStep = step * SQ2 * C.diagonal;
+  const rawDiagStep = step * SQ2;
   const viaBodyCost = C.connectorBody * 50;
+  const softCrossCost = C.softCross;
+  const diagCrossCost = C.diagCross;
 
   // 目标表按整数 lc = (L - 1) * N + c 建索引，热循环中 O(1) 查数组、零字符串分配；
   // 同时记录哪些层存在目标端点，用于层感知可采纳启发（目标全在另一层时至少还要付 1 个 viaCost）
@@ -271,7 +315,7 @@ export function search(S, P) {
     if (tL === 1) hasTargetL1 = true;
     else if (tL === 2) hasTargetL2 = true;
     const tlc = (tL - 1) * N + tc;
-    tStamp[tlc] = gen;
+    tStamp[tlc] = openGen;
     tIdx[tlc] = tList.length;
     tList.push(t);
   }
@@ -285,35 +329,44 @@ export function search(S, P) {
   const b0 = bLen ? boxes[0] : null;
   const b0i1 = b0 ? b0.i1 : 0; const b0i2 = b0 ? b0.i2 : 0;
   const b0j1 = b0 ? b0.j1 : 0; const b0j2 = b0 ? b0.j2 : 0;
-  const hIJ = bLen === 1
-    ? (i, j) => {
-      const dx = i < b0i1 ? b0i1 - i : i > b0i2 ? i - b0i2 : 0;
-      const dy = j < b0j1 ? b0j1 - j : j > b0j2 ? j - b0j2 : 0;
-      return ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+  let boxArr = null;
+  const boxEnd = bLen * 4;
+  if (bLen > 1) {
+    boxArr = new Int32Array(boxEnd);
+    for (let bi = 0; bi < bLen; bi += 1) {
+      const b = boxes[bi];
+      const o4 = bi * 4;
+      boxArr[o4] = b.i1; boxArr[o4 + 1] = b.i2; boxArr[o4 + 2] = b.j1; boxArr[o4 + 3] = b.j2;
     }
-    : (i, j) => {
-      let best = Infinity;
-      for (let bi = 0; bi < bLen; bi += 1) {
-        const b = boxes[bi];
-        const dx = i < b.i1 ? b.i1 - i : i > b.i2 ? i - b.i2 : 0;
-        const dy = j < b.j1 ? b.j1 - j : j > b.j2 ? j - b.j2 : 0;
-        const o = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
-        if (o < best) best = o;
-      }
-      return best;
-    };
+  }
 
   const sources = P.sources;
   for (let k = 0; k < sources.length; k += 1) {
     const s = sources[k];
     const st = (((s.L - 1) * N) + s.c) * 9 + NONE;
-    if (stamp[st] === gen && gs[st] <= s.cost) continue;
-    stamp[st] = gen; gs[st] = s.cost; par[st] = -1 - k;
+    if (tag[st] === openGen && gs[st] <= s.cost) continue;
+    tag[st] = openGen; gs[st] = s.cost; par[st] = -1 - k;
     if (trackRun) runLen[st] = 0;
     if (hasMaxVias) viaCnt[st] = usedViasInit;
     const si = s.c % nx;
+    const sj = (s.c - si) / nx;
+    let hVal;
+    if (bLen === 1) {
+      const dx = si < b0i1 ? b0i1 - si : si > b0i2 ? si - b0i2 : 0;
+      const dy = sj < b0j1 ? b0j1 - sj : sj > b0j2 ? sj - b0j2 : 0;
+      hVal = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+    } else {
+      hVal = Infinity;
+      for (let bi = 0; bi < boxEnd; bi += 4) {
+        const i1 = boxArr[bi]; const i2 = boxArr[bi + 1]; const j1 = boxArr[bi + 2]; const j2 = boxArr[bi + 3];
+        const dx = si < i1 ? i1 - si : si > i2 ? si - i2 : 0;
+        const dy = sj < j1 ? j1 - sj : sj > j2 ? sj - j2 : 0;
+        const o = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+        if (o < hVal) hVal = o;
+      }
+    }
     const hL = s.L === 1 ? hLayer1 : hLayer2;
-    heap.push(s.cost + (hIJ(si, (s.c - si) / nx) + hL) * hWeight, st);
+    heap.push(s.cost + (hVal + hL) * hWeight, st);
   }
 
   let goalG = Infinity; let goalS = -1; let goalT = null;
@@ -322,93 +375,122 @@ export function search(S, P) {
   while (heap.n) {
     if (heap.k[0] >= goalG - 1e-9) break;
     const s = heap.pop();
-    if (closed[s] === gen) continue;
-    closed[s] = gen;
+    if (tag[s] === closedGen) continue;
+    tag[s] = closedGen;
     if (++expanded > limit) { aborted = true; if (S.counters) S.counters.limitHits += 1; break; }
     const gcur = gs[s];
     const d = s % 9;
     const lc = (s - d) / 9;
     const L = lc >= N ? 2 : 1;
     const c = L === 2 ? lc - N : lc;
-    if (tStamp[lc] === gen) {
+    if (tStamp[lc] === openGen) {
       const t = tList[tIdx[lc]];
       if (d === NONE || ((t.mask >> d) & 1)) {
         const total = gcur + t.cost;
         if (total < goalG - 1e-9) { goalG = total; goalS = s; goalT = t; }
       }
     }
-    let allowed = d === NONE ? 0xff : ((1 << d) | (1 << ((d + 1) & 7)) | (1 << ((d + 7) & 7)));
     const ps = par[s];
-    if (ps < 0) { const m = sources[-1 - ps].mask; if (m !== undefined) allowed &= m; }
+    const srcMask = ps < 0 && sources[-1 - ps].mask !== undefined ? sources[-1 - ps].mask : 0xff;
+    const dirs = NEXT_DIRS[d];
+    const dirCount = dirs.length;
     const i = c % nx; const j = (c - i) / nx;
     const off = L === 2 ? N : 0;
     const penL = L === 2 ? penBottom : 0;
     const wrongLayL = (prefLayer && L !== prefLayer) ? penWrongLayer : 0;
-    const layDir = L === 1 ? dir1 : dir2;
+    const layDirInt = L === 1 ? dirInt1 : dirInt2;
     const maxRunL = L === 1 ? maxRun1 : maxRun2;
     const curRun = trackRun ? runLen[s] : 0;
     const curVias = hasMaxVias ? viaCnt[s] : 0;
-    for (let nd = 0; nd < 8; nd += 1) {
-      if (!((allowed >> nd) & 1)) continue;
-      const ni = i + DX[nd]; const nj = j + DY[nd];
+    const hLayerL = L === 1 ? hLayer1 : hLayer2;
+    for (let di = 0; di < dirCount; di += 1) {
+      const nd = dirs[di];
+      if (srcMask !== 0xff && !((srcMask >> nd) & 1)) continue;
+      const ni = i + DX8[nd]; const nj = j + DY8[nd];
       if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
       if (cellOk && !cellOk(ni, nj)) continue;
       const nc = nj * nx + ni;
       const k = off + nc;
       if (hardAvoidTrack && hardAvoidTrack[k]) continue;
-      if (!diagMode && avoidTrack && avoidTrack.has(k)) continue;
+      if (avoidTrack && avoidTrack.has(k)) continue;
       let extra = 0;
       if (negMode) {
-        if (!pass(fixed[k])) continue;
-        if (respectLive && !pass(live[k])) continue;
+        const fv = fixed[k];
+        if (fv !== FREE && fv !== code && !(ground && fv === HARD_GND)) continue;
+        if (respectLive) {
+          const lv = live[k];
+          if (lv !== FREE && lv !== code && !(ground && lv === HARD_GND)) continue;
+        }
       } else {
         const v = live[k];
         if (v !== FREE && v !== code && !(ground && v === HARD_GND)) {
           if (strictMode) continue;
-          if (softMode) { if (!pass(fixed[k])) continue; extra = C.softCross; }
-          else if (pass(fixed[k])) extra = C.softCross;
-          else { if (hardFor(fixed[k])) continue; extra = C.diagCross; }
+          const fv = fixed[k];
+          const fpass = fv === FREE || fv === code || (ground && fv === HARD_GND);
+          if (softMode) { if (!fpass) continue; extra = softCrossCost; }
+          else if (fpass) extra = softCrossCost;
+          else { if (fv === HARD || (fv === HARD_GND && !ground)) continue; extra = diagCrossCost; }
         }
       }
       const ns = k * 9 + nd;
-      if (closed[ns] === gen) continue;
-      const x = ni * step; const y = nj * step;
-      const dxE = x < W - x ? x : W - x;
-      const dyE = y < H - y ? y : H - y;
+      const ntg = tag[ns];
+      if (ntg === closedGen) continue;
+      const ex = edgeX[ni]; const ey = edgeY[nj];
       let pen = penL;
-      if ((dxE < dyE ? dxE : dyE) - half < edgeNear) pen += penEdgeNear;
-      if (nd === 0 || nd === 4) { if (dyE - half < edgePar) pen += penEdgePar; }
-      else if (nd === 2 || nd === 6) { if (dxE - half < edgePar) pen += penEdgePar; }
-      if (fixDist[nc] < zone) pen += penConnFix;
-      const bz = bodyZone[nc];
-      if (bz && (bodyMask[nc] ? (bodyMask[nc] & ownConnNotMask) !== 0 : !ownConn[bz])) pen += penConnBody;
-      const bk = blockZone[nc];
-      if (bk) pen += own[bk] ? penOwnBlk : penOtherBlk;
+      if ((ex | ey) & 1) pen += penEdgeNear;
+      if (nd === 0 || nd === 4) { if (ey & 2) pen += penEdgePar; }
+      else if (nd === 2 || nd === 6) { if (ex & 2) pen += penEdgePar; }
+      if (hasConnectors && (!connFlag || connFlag[nc])) {
+        if (fixDist[nc] < zone) pen += penConnFix;
+        const bz = bodyZone[nc];
+        if (bz && (bodyMask[nc] ? (bodyMask[nc] & ownConnNotMask) !== 0 : !ownConn[bz])) pen += penConnBody;
+      }
+      if (hasBlocks) {
+        const bk = blockZone[nc];
+        if (bk) pen += own[bk] ? penOwnBlk : penOtherBlk;
+      }
 
       let planPen = wrongLayL;
-      if (layDir === 'h' && (nd === 2 || nd === 6)) planPen += penWrongDir;
-      else if (layDir === 'v' && (nd === 0 || nd === 4)) planPen += penWrongDir;
+      if (layDirInt === 1 && (nd === 2 || nd === 6)) planPen += penWrongDir;
+      else if (layDirInt === 2 && (nd === 0 || nd === 4)) planPen += penWrongDir;
       if (corridorMask && !corridorMask[nc]) planPen += penCorridorOut;
       if (softAvoidMask && softAvoidMask[k]) planPen += penAvoidSoft;
-      const rawStep = nd & 1 ? step * SQ2 : step;
-      const nRun = trackRun ? curRun + rawStep : 0;
-      if (maxRunL > 0 && nRun > maxRunL) planPen += penMaxRunOver;
+      let nRun = 0;
+      if (trackRun) {
+        nRun = curRun + (nd & 1 ? rawDiagStep : step);
+        if (maxRunL > 0 && nRun > maxRunL) planPen += penMaxRunOver;
+      }
 
       const stepBase = (nd & 1 ? diagStep : step) * (1 + pen * sens + planPen);
       let stepCost;
       if (negMode) {
         const occ = presentTrack ? presentTrack[k] : 0;
         const hist = histTrack ? histTrack[k] : 0;
-        stepCost = (stepBase + hist * step * congScale) * (1 + pFac * occ * congScale);
+        stepCost = (stepBase + hist * histStepScale) * (1 + pFacScale * occ);
       } else {
         stepCost = stepBase + extra * step;
       }
       const ng = gcur + stepCost + (d !== NONE && nd !== d ? turnCost : 0);
-      if (stamp[ns] === gen && gs[ns] <= ng + 1e-9) continue;
-      stamp[ns] = gen; gs[ns] = ng; par[ns] = s;
+      if (ntg === openGen && gs[ns] <= ng + 1e-9) continue;
+      tag[ns] = openGen; gs[ns] = ng; par[ns] = s;
       if (trackRun) runLen[ns] = nRun;
       if (hasMaxVias) viaCnt[ns] = curVias;
-      heap.push(ng + (hIJ(ni, nj) + (L === 1 ? hLayer1 : hLayer2)) * hWeight, ns);
+      let hVal;
+      if (bLen === 1) {
+        const dx = ni < b0i1 ? b0i1 - ni : ni > b0i2 ? ni - b0i2 : 0;
+        const dy = nj < b0j1 ? b0j1 - nj : nj > b0j2 ? nj - b0j2 : 0;
+        hVal = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+      } else {
+        hVal = Infinity;
+        for (let bi = 0; bi < boxEnd; bi += 4) {
+          const i1 = boxArr[bi]; const i2 = boxArr[bi + 1]; const j1 = boxArr[bi + 2]; const j2 = boxArr[bi + 3];
+          const dx = ni < i1 ? i1 - ni : ni > i2 ? ni - i2 : 0;
+          const dy = nj < j1 ? j1 - nj : nj > j2 ? nj - j2 : 0;
+          const o = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+          if (o < hVal) hVal = o;
+        }
+      }
+      heap.push(ng + (hVal + hLayerL) * hWeight, ns);
     }
     // 换层：起点可以直接打孔；过孔落点不能马上再打一个；连接器本体下方打孔加重罚（WL-MECH-004）
     if (P.allowVia && !(d === NONE && ps >= 0)) {
@@ -416,26 +498,36 @@ export function search(S, P) {
       if (L2 === 1 ? !layer1Ok : !layer2Ok) continue;
       const k2 = (L2 === 2 ? N : 0) + c;
       if ((hardAvoidVia && hardAvoidVia[c]) || (hardAvoidTrack && hardAvoidTrack[k2])) continue;
-      if (!diagMode && ((avoidTrack && avoidTrack.has(k2)) || (avoidVia && avoidVia.has(c)))) continue;
+      if ((avoidTrack && avoidTrack.has(k2)) || (avoidVia && avoidVia.has(c))) continue;
       let extra = 0;
       if (negMode) {
-        if (!pass(vFixed[c]) || !pass(fixed[k2])) continue;
-        if (respectLive && (!pass(vLive[c]) || !pass(live[k2]))) continue;
+        const vfv = vFixed[c]; const fv2 = fixed[k2];
+        if ((vfv !== FREE && vfv !== code && !(ground && vfv === HARD_GND))
+          || (fv2 !== FREE && fv2 !== code && !(ground && fv2 === HARD_GND))) continue;
+        if (respectLive) {
+          const vlv = vLive[c]; const lv2 = live[k2];
+          if ((vlv !== FREE && vlv !== code && !(ground && vlv === HARD_GND))
+            || (lv2 !== FREE && lv2 !== code && !(ground && lv2 === HARD_GND))) continue;
+        }
       } else {
         const v2 = live[k2]; const vv = vLive[c];
         if ((v2 !== FREE && v2 !== code && !(ground && v2 === HARD_GND)) || (vv !== FREE && vv !== code && !(ground && vv === HARD_GND))) {
           if (strictMode) continue;
-          if (!pass(vFixed[c])) continue;
-          if (softMode) { if (!pass(fixed[k2])) continue; extra = C.softCross; }
-          else if (pass(fixed[k2]) && pass(vFixed[c])) extra = C.softCross;
-          else { if (hardFor(fixed[k2])) continue; extra = C.diagCross; }
+          const vfv = vFixed[c];
+          if (vfv !== FREE && vfv !== code && !(ground && vfv === HARD_GND)) continue;
+          const fv2 = fixed[k2];
+          const f2pass = fv2 === FREE || fv2 === code || (ground && fv2 === HARD_GND);
+          if (softMode) { if (!f2pass) continue; extra = softCrossCost; }
+          else if (f2pass) extra = softCrossCost;
+          else { if (fv2 === HARD || (fv2 === HARD_GND && !ground)) continue; extra = diagCrossCost; }
         }
       }
       const ns = k2 * 9 + NONE;
-      if (closed[ns] === gen) continue;
+      const ntg = tag[ns];
+      if (ntg === closedGen) continue;
       const nv = hasMaxVias ? curVias + 1 : 0;
       const viaBase = P.viaCost
-        + (bodyZone[c] ? viaBodyCost : 0)
+        + (hasConnectors && bodyZone[c] ? viaBodyCost : 0)
         + (viaDensity ? viaDensity[c] * penViaDensity : 0)
         + (L2 === 2 ? layerEntry2 : layerEntry1)
         + (softAvoidMask && (softAvoidMask[c] || softAvoidMask[N + c]) ? penAvoidSoft * 30 : 0)
@@ -444,16 +536,31 @@ export function search(S, P) {
       if (negMode) {
         const occV = (presentTrack ? presentTrack[k2] : 0) + (presentVia ? presentVia[c] : 0);
         const histV = (histTrack ? histTrack[k2] : 0) + (histVia ? histVia[c] : 0);
-        viaTotal = (viaBase + histV * step * 6 * congScale) * (1 + pFac * occV * congScale);
+        viaTotal = (viaBase + histV * histStepScale * 6) * (1 + pFacScale * occV);
       } else {
         viaTotal = viaBase + extra * step;
       }
       const ng = gcur + viaTotal;
-      if (stamp[ns] === gen && gs[ns] <= ng + 1e-9) continue;
-      stamp[ns] = gen; gs[ns] = ng; par[ns] = s;
+      if (ntg === openGen && gs[ns] <= ng + 1e-9) continue;
+      tag[ns] = openGen; gs[ns] = ng; par[ns] = s;
       if (trackRun) runLen[ns] = 0;
       if (hasMaxVias) viaCnt[ns] = nv < 255 ? nv : 255;
-      heap.push(ng + (hIJ(i, j) + (L2 === 1 ? hLayer1 : hLayer2)) * hWeight, ns);
+      let hVal;
+      if (bLen === 1) {
+        const dx = i < b0i1 ? b0i1 - i : i > b0i2 ? i - b0i2 : 0;
+        const dy = j < b0j1 ? b0j1 - j : j > b0j2 ? j - b0j2 : 0;
+        hVal = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+      } else {
+        hVal = Infinity;
+        for (let bi = 0; bi < boxEnd; bi += 4) {
+          const i1 = boxArr[bi]; const i2 = boxArr[bi + 1]; const j1 = boxArr[bi + 2]; const j2 = boxArr[bi + 3];
+          const dx = i < i1 ? i1 - i : i > i2 ? i - i2 : 0;
+          const dy = j < j1 ? j1 - j : j > j2 ? j - j2 : 0;
+          const o = ((dx > dy ? dx : dy) + d2m1 * (dx < dy ? dx : dy)) * step;
+          if (o < hVal) hVal = o;
+        }
+      }
+      heap.push(ng + (hVal + (L2 === 1 ? hLayer1 : hLayer2)) * hWeight, ns);
     }
   }
 

@@ -14,9 +14,11 @@ import { InputError } from '../lint/load.js';
 import { validateWith } from '../schema/index.js';
 import { buildContext } from '../lint/context.js';
 import { inspectTeeJunctions } from '../lint/routing-beauty.js';
+import { groundPadGroups, matchPadsToVias } from '../lint/routing.js';
+import { runDrcLite } from '../drc-lite/check.js';
 import { declaredWidth, ipcWidthMil } from '../metrics/widths.js';
 import { sensitiveNetsOf } from '../lint/signal.js';
-import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
+import { measureRouting, compactRoutingMetrics, isThermalVia } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
 import { routesHash } from '../../tools/routes-hash.js';
 import { Space } from './space.js';
@@ -24,12 +26,14 @@ import { search, NONE } from './astar.js';
 import { buildPieces } from './post.js';
 import { passable } from './grid.js';
 import { resolveParams } from './params.js';
+import { fanoutGround } from './fanout.js';
+import { stitchGroundVias } from './stitch.js';
 import {
   parseRegion, parsePadRef, parseElementRef, resolvePointRef,
   closestPointOnSegList, closestPairBetweenSegLists,
   trackId, viaId, cellOfPoint
 } from './ref.js';
-import { resolveProvenance, writeProvenance } from './provenance.js';
+import { resolveProvenance, writeProvenance, trackFingerprint } from './provenance.js';
 import { findHotspots } from './hotspots.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -40,6 +44,53 @@ const TOL = 0.5;
 const byName = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
 const TOOL_TEARDROP_NOTE = '泪滴由任务 04 在客户端生成';
 const tdKey = (td) => `${td.net}|${Number(td.layer) === 2 ? 2 : 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
+const viaPosKey = (v) => `${v.net}|${r1(Number(v.at[0])).toFixed(1)},${r1(Number(v.at[1])).toFixed(1)}`;
+
+/** 统计每个贴片 GND 焊盘当前是否满足 WL-RTE-007（100 mil 内有地过孔或接地通孔焊盘，且所属组匹配到自己的地过孔）。 */
+function groundPadCoverage(design, geometry) {
+  const ctx = buildContext({ design, geometry });
+  const LIMIT = 100;
+  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true);
+  if (!gPads.length) return { covered: new Set(), uncovered: new Set(), ctx };
+  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net));
+  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true);
+  const cands = gPads.map((p) => gVias.map((v, i) => ({ i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT));
+  const groups = groundPadGroups(ctx, gPads, LIMIT);
+  const gIdx = groups.map((g) => [...new Set(g.flatMap((i) => cands[i].map((x) => x.i)))]);
+  const { matched } = matchPadsToVias(gIdx);
+  const covered = new Set();
+  const uncovered = new Set();
+  groups.forEach((g, k) => {
+    const missing = new Set(g.filter((i) => !cands[i].length && !thtG.some((q) => q !== gPads[i] && G.dist(q.at, gPads[i].at) <= LIMIT)));
+    const groupMatched = !gIdx[k].length || matched.has(k);
+    for (const i of g) {
+      const id = `${gPads[i].ref}.${gPads[i].num}`;
+      if (!missing.has(i) && groupMatched) covered.add(id);
+      else uncovered.add(id);
+    }
+  });
+  return { covered, uncovered, ctx };
+}
+
+/** 从 design.meta.wishboard.blockTracks（或 opts.blockTracks）把功能块内部走线映射到对应轨道下标。 */
+function resolveBlockTrackOwners(design, explicitList = null) {
+  const tracks = (design && design.pcb && design.pcb.tracks) || [];
+  const list = explicitList || (design && design.meta && design.meta.wishboard && design.meta.wishboard.blockTracks);
+  const owners = new Array(tracks.length).fill(null);
+  if (!Array.isArray(list) || !list.length) return owners;
+  const pool = new Map();
+  for (const item of list) {
+    if (!item || !item.fp || !item.block) continue;
+    if (!pool.has(item.fp)) pool.set(item.fp, []);
+    pool.get(item.fp).push(item.block);
+  }
+  tracks.forEach((t, i) => {
+    const fp = trackFingerprint(t);
+    const bucket = pool.get(fp);
+    if (bucket && bucket.length) owners[i] = bucket.shift();
+  });
+  return owners;
+}
 
 /** 检查是否在流水线工作目录里运行（04d1 暂不接流水线，避免第 7 步展开冲掉修改）。 */
 export function isPipelineWorkDir(designPath) {
@@ -223,8 +274,8 @@ function findBetweenElements(slots, ctx, net, padA, padB) {
   return { segHits, viaHits };
 }
 
-/** 把当前槽位组装成临时 design（供每一步的几何校验与 A* 寻路使用）。 */
-function materializeDesign(baseDesign, slots) {
+/** 把当前槽位组装成临时 design（供每一步的几何校验与 A* 寻路使用）。可选 filter 跳过指定槽位。 */
+function materializeDesign(baseDesign, slots, { skipViaSlots = null, skipTrackSlots = null } = {}) {
   const d = clone(baseDesign);
   d.pcb = d.pcb || {};
   d.pcb.tracks = [];
@@ -233,22 +284,28 @@ function materializeDesign(baseDesign, slots) {
   const viaSources = [];
   const trackIdMap = [];
   const viaIdMap = [];
+  const trackSlotMap = [];
+  const viaSlotMap = [];
   for (const s of slots.tracks) {
+    if (skipTrackSlots && skipTrackSlots.has(s)) continue;
     const list = materializeTrackSlot(s);
     for (const t of list) {
       d.pcb.tracks.push(t);
       trackSources.push(s.source);
       trackIdMap.push(s.id);
+      trackSlotMap.push(s);
     }
   }
   for (const s of slots.vias) {
     if (!s.alive) continue;
+    if (skipViaSlots && skipViaSlots.has(s)) continue;
     d.pcb.vias.push(s.item);
     viaSources.push(s.source);
     viaIdMap.push(s.id);
+    viaSlotMap.push(s);
   }
   writeProvenance(d, trackSources, viaSources);
-  return { design: d, trackSources, viaSources, trackIdMap, viaIdMap };
+  return { design: d, trackSources, viaSources, trackIdMap, viaIdMap, trackSlotMap, viaSlotMap };
 }
 
 /**
@@ -660,8 +717,8 @@ function syncTeardropsAfterEdit(outDesign, geometry) {
  */
 export function editRoutes(design, geometry, editsDoc, opts = {}) {
   if (!geometry) throw new InputError('wish route edit 需要 --geometry <geometry.json>');
-  if (opts.designPath && isPipelineWorkDir(opts.designPath)) {
-    throw new InputError('检测到流水线工作目录（含 state.json 与 wish.txt）：wish route edit 当前只用于单独的 design.json，因为流水线第 7 步会从 routes.json 重新展开并冲掉直接改在 design.json 上的走线（接入流水线见 04e）');
+  if (opts.designPath && !opts.allowPipeline && isPipelineWorkDir(opts.designPath)) {
+    throw new InputError('检测到流水线工作目录（含 state.json 与 wish.txt）：流水线中请改用 wish route review --work <工作目录>，不要直接运行 wish route edit');
   }
   const schemaErrs = validateWith('route-edits', editsDoc);
   if (schemaErrs.length) {
@@ -675,31 +732,42 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
   const releaseSet = new Set(opts.release || []);
   const p = resolveParams(opts.params);
   const provBefore = resolveProvenance(design);
+  const blockOwners = resolveBlockTrackOwners(design, opts.blockTracks || null);
   const origTracks = (design.pcb && design.pcb.tracks) || [];
   const origVias = (design.pcb && design.pcb.vias) || [];
   const ctxOrig = buildContext({ design, geometry });
-  const metricsBefore = measureRouting(design, geometry, { ctx: ctxOrig });
+  const metricsBefore = opts.metricsBefore || measureRouting(design, geometry, { ctx: ctxOrig, includeCongestion: false });
+  const covBefore = groundPadCoverage(design, geometry);
+  const coveredBefore = covBefore.covered;
+  const hasGroundPour = (ctxOrig.layout.pours || []).some((pr) => ctxOrig.isGround(pr.net));
+  const prevAutoStitchSet = new Set(
+    (design.meta && design.meta.wishboard && design.meta.wishboard.routing
+      && design.meta.wishboard.routing.auto && Array.isArray(design.meta.wishboard.routing.auto.stitchVias))
+      ? design.meta.wishboard.routing.auto.stitchVias
+      : []
+  );
 
   // 按原文件编号建立稳定槽位表：
   //   - 每条原始走线 t1..tN 按段保存存活状态与片段，支持同一条线删多段、先删段再删整条；
   //   - 未点名的走线槽位保持 touched=false，最终逐字节原样输出 origTrack。
-  const makeTrackSlot = (id, origIndex, trackObj, source, touched = false) => {
+  const makeTrackSlot = (id, origIndex, trackObj, source, touched = false, blockId = null) => {
     const origCopy = clone(trackObj);
     const pts = origCopy.points || [];
     const segments = [];
     for (let si = 0; si < pts.length - 1; si += 1) {
       segments.push({ alive: true, pieces: [[pts[si], pts[si + 1]]] });
     }
-    return { id, origIndex, origTrack: origCopy, source, touched, segments };
+    return { id, origIndex, origTrack: origCopy, source, touched, blockId, segments };
   };
 
   const slots = {
-    tracks: origTracks.map((t, i) => makeTrackSlot(trackId(i), i, t, provBefore.tracks[i] || 'author', false)),
+    tracks: origTracks.map((t, i) => makeTrackSlot(trackId(i), i, t, provBefore.tracks[i] || 'author', false, blockOwners[i])),
     vias: origVias.map((v, i) => ({
       id: viaId(i),
       origIndex: i,
       item: clone(v),
       source: provBefore.vias[i] || 'author',
+      isThermal: isThermalVia(v, ctxOrig.pads),
       alive: true,
       touched: false
     }))
@@ -712,7 +780,86 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
   const touchedManual = [];
   const affectedRects = [];
 
+  // 工具生成的地过孔让位跟踪（任务 04e 第 2.4 节）
+  const yieldedGndViaMap = new Map(); // id -> { slot, kind: 'stitch'|'fanout' }
+  const yieldedGndTrackIds = new Set();
+
+  const isYieldableGndVia = (vSlot) => Boolean(
+    vSlot && vSlot.alive && vSlot.source === 'tool' && !vSlot.isThermal && ctxOrig.isGround(vSlot.item.net)
+  );
+  const isYieldableGndTrack = (tSlot) => Boolean(
+    tSlot && tSlot.source === 'tool' && !tSlot.blockId && ctxOrig.isGround(tSlot.origTrack.net)
+      && alivePiecesOfSlot(tSlot).length > 0
+  );
+  const classifyToolGndVia = (vSlot) => {
+    if (prevAutoStitchSet.has(viaPosKey(vSlot.item))) return 'stitch';
+    // 看是否有工具 GND 扇出引线接到这个过孔，或在 100 mil 内有贴片地焊盘
+    const rad = (Number(vSlot.item.diameter) || 24) / 2 + 2;
+    const hasStub = slots.tracks.some((ts) => ts.source === 'tool' && ctxOrig.isGround(ts.origTrack.net)
+      && (ts.origTrack.points || []).some((pt) => G.dist(pt, vSlot.item.at) <= rad));
+    if (hasStub) return 'fanout';
+    return 'stitch';
+  };
+
+  const recordTrackBox = (t) => {
+    if (t && Array.isArray(t.points) && t.points.length) affectedRects.push(G.expandRect(G.rectOfPoints(t.points), 40));
+  };
+  const recordViaBox = (v) => {
+    if (v && Array.isArray(v.at)) affectedRects.push({ x1: v.at[0] - 40, y1: v.at[1] - 40, x2: v.at[0] + 40, y2: v.at[1] + 40 });
+  };
+
+  const yieldToolGndVia = (vSlot) => {
+    if (!isYieldableGndVia(vSlot)) return;
+    const kind = classifyToolGndVia(vSlot);
+    vSlot.alive = false;
+    vSlot.touched = true;
+    recordViaBox(vSlot.item);
+    if (!yieldedGndViaMap.has(vSlot.id)) yieldedGndViaMap.set(vSlot.id, { slot: vSlot, kind });
+    // 同步让开仅挂在这个地过孔上的工具地扇出短引线，避免留下死头
+    const rad = (Number(vSlot.item.diameter) || 24) / 2 + 2;
+    for (const tSlot of slots.tracks) {
+      if (!isYieldableGndTrack(tSlot)) continue;
+      const pts = tSlot.origTrack.points || [];
+      if (pts.some((pt) => G.dist(pt, vSlot.item.at) <= rad)) {
+        for (const seg of tSlot.segments) { seg.alive = false; seg.pieces = []; }
+        tSlot.touched = true;
+        yieldedGndTrackIds.add(tSlot.id);
+        recordTrackBox(tSlot.origTrack);
+      }
+    }
+  };
+
+  const yieldToolGndTrack = (tSlot) => {
+    if (!isYieldableGndTrack(tSlot)) return;
+    const pts = tSlot.origTrack.points || [];
+    for (const seg of tSlot.segments) { seg.alive = false; seg.pieces = []; }
+    tSlot.touched = true;
+    yieldedGndTrackIds.add(tSlot.id);
+    recordTrackBox(tSlot.origTrack);
+    // 若该工具地引线端点接着某个工具地过孔，一并让开（改完后会重新扇出/补孔）
+    for (const vSlot of slots.vias) {
+      if (!isYieldableGndVia(vSlot)) continue;
+      const rad = (Number(vSlot.item.diameter) || 24) / 2 + 2;
+      if (pts.some((pt) => G.dist(pt, vSlot.item.at) <= rad)) yieldToolGndVia(vSlot);
+    }
+  };
+
   const checkCanRip = (slot, opIdx, netOf, idOf) => {
+    if (slot.blockId) {
+      failures.push({
+        opIndex: opIdx,
+        op: 'rip',
+        reason: editsDoc.edits[opIdx].reason,
+        errors: [{
+          kind: 'protected_block',
+          obstacle: idOf,
+          block: slot.blockId,
+          net: netOf || null,
+          text: `禁止修改功能块 ${slot.blockId} 内部的模板走线 ${idOf}（${netOf || '无网'}）：功能块内部走线来自验证过的模板，不开放修改`
+        }]
+      });
+      return false;
+    }
     if (slot.source === 'author' && !releaseSet.has(netOf)) {
       failures.push({
         opIndex: opIdx,
@@ -731,13 +878,6 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
       touchedManual.push({ id: idOf, net: netOf || null, source: slot.source, opIndex: opIdx });
     }
     return true;
-  };
-
-  const recordTrackBox = (t) => {
-    if (t && Array.isArray(t.points) && t.points.length) affectedRects.push(G.expandRect(G.rectOfPoints(t.points), 40));
-  };
-  const recordViaBox = (v) => {
-    if (v && Array.isArray(v.at)) affectedRects.push({ x1: v.at[0] - 40, y1: v.at[1] - 40, x2: v.at[0] + 40, y2: v.at[1] + 40 });
   };
 
   for (let opIdx = 0; opIdx < editsDoc.edits.length; opIdx += 1) {
@@ -888,8 +1028,8 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     }
 
     // draw 和 route 都需要基于当前状态构建 Space 进行几何检查
-    const mat = materializeDesign(design, slots);
-    const S = new Space(mat.design, geometry, p);
+    let mat = materializeDesign(design, slots);
+    let S = new Space(mat.design, geometry, p);
 
     if (op.op === 'draw') {
       if (!op.net) throw new InputError(`第 ${opIdx + 1} 条 draw 操作缺少 net`);
@@ -924,15 +1064,6 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
               errors.push({ kind: 'width', required_mil: reqW, actual_mil: w, shortBy_mil: r1(reqW - w), text: `网络 ${op.net} 线宽 ${w} mil 低于声明线宽 ${reqW} mil（差 ${r1(reqW - w)} mil）` });
             }
           }
-          // 逐段几何校验（间距、短路、板边、禁布区、晶振/电感下方）
-          for (let i = 1; i < resolvedPts.length; i += 1) {
-            const a = resolvedPts[i - 1]; const b = resolvedPts[i];
-            if (G.dist(a, b) < 1e-6) continue;
-            for (const v of S.check(op.net, layer, a, b, w)) {
-              const desc = describeViolation(v, S, mat.trackIdMap, mat.viaIdMap, S.clearance);
-              errors.push({ segment: i, from: a, to: b, layer, ...desc });
-            }
-          }
         }
       }
 
@@ -945,16 +1076,69 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
           const at = r.ref.at.map(r3);
           const diameter = vSpec.diameter !== undefined ? Number(vSpec.diameter) : S.via.D;
           const drill = vSpec.drill !== undefined ? Number(vSpec.drill) : S.via.drill;
-          const origD = S.via.D;
-          S.via.D = diameter;
-          const vBad = S.checkVia(op.net, at);
-          S.via.D = origD;
-          for (const x of vBad) {
-            const req = x.obstacle && x.obstacle.kind === 'pad' && x.obstacle.net === op.net ? S.p.sameNetViaToPad : S.clearance;
-            const desc = describeViolation(x, S, mat.trackIdMap, mat.viaIdMap, req);
-            errors.push({ viaIndex: vi + 1, at, ...desc });
-          }
           resolvedVias.push({ net: op.net, at, diameter, drill });
+        }
+      }
+
+      // 逐段及逐过孔几何校验；若只撞到工具生成的地过孔/地引线，则让位后复核（任务 04e 第 2.4 节）
+      if (!errors.length) {
+        const checkDrawGeom = (sp, m) => {
+          const hardErrs = [];
+          const hitVSlots = new Set();
+          const hitTSlots = new Set();
+          if (hasPts) {
+            for (let i = 1; i < resolvedPts.length; i += 1) {
+              const a = resolvedPts[i - 1]; const b = resolvedPts[i];
+              if (G.dist(a, b) < 1e-6) continue;
+              for (const v of sp.check(op.net, layer, a, b, w)) {
+                const ob = v.obstacle || {};
+                if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(m.viaSlotMap[ob.via])) {
+                  hitVSlots.add(m.viaSlotMap[ob.via]);
+                  continue;
+                }
+                if (ob.kind === 'track' && ob.track != null && isYieldableGndTrack(m.trackSlotMap[ob.track])) {
+                  hitTSlots.add(m.trackSlotMap[ob.track]);
+                  continue;
+                }
+                const desc = describeViolation(v, sp, m.trackIdMap, m.viaIdMap, sp.clearance);
+                hardErrs.push({ segment: i, from: a, to: b, layer, ...desc });
+              }
+            }
+          }
+          for (let vi = 0; vi < resolvedVias.length; vi += 1) {
+            const rv = resolvedVias[vi];
+            const origD = sp.via.D;
+            sp.via.D = rv.diameter;
+            const vBad = sp.checkVia(op.net, rv.at);
+            sp.via.D = origD;
+            for (const x of vBad) {
+              const ob = x.obstacle || {};
+              if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(m.viaSlotMap[ob.via])) {
+                hitVSlots.add(m.viaSlotMap[ob.via]);
+                continue;
+              }
+              if (ob.kind === 'track' && ob.track != null && isYieldableGndTrack(m.trackSlotMap[ob.track])) {
+                hitTSlots.add(m.trackSlotMap[ob.track]);
+                continue;
+              }
+              const req = ob.kind === 'pad' && ob.net === op.net ? sp.p.sameNetViaToPad : sp.clearance;
+              const desc = describeViolation(x, sp, m.trackIdMap, m.viaIdMap, req);
+              hardErrs.push({ viaIndex: vi + 1, at: rv.at, ...desc });
+            }
+          }
+          return { hardErrs, hitVSlots, hitTSlots };
+        };
+
+        const chk1 = checkDrawGeom(S, mat);
+        if (chk1.hardErrs.length) {
+          errors.push(...chk1.hardErrs);
+        } else if (chk1.hitVSlots.size || chk1.hitTSlots.size) {
+          for (const vs of chk1.hitVSlots) yieldToolGndVia(vs);
+          for (const ts of chk1.hitTSlots) yieldToolGndTrack(ts);
+          mat = materializeDesign(design, slots);
+          S = new Space(mat.design, geometry, p);
+          const chk2 = checkDrawGeom(S, mat);
+          if (chk2.hardErrs.length) errors.push(...chk2.hardErrs);
         }
       }
 
@@ -971,7 +1155,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
         }
         for (const v of resolvedVias) {
           const id = `new_v${slots.vias.length + 1}`;
-          slots.vias.push({ id, origIndex: -1, item: v, source: 'model', alive: true, touched: true });
+          slots.vias.push({ id, origIndex: -1, item: v, source: 'model', isThermal: false, alive: true, touched: true });
           recordViaBox(v);
           added.push(`via(${v.at[0]},${v.at[1]})`);
         }
@@ -983,7 +1167,45 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     if (op.op === 'route') {
       if (!op.net) throw new InputError(`第 ${opIdx + 1} 条 route 操作缺少 net`);
       if (op.from === undefined || op.to === undefined) throw new InputError(`第 ${opIdx + 1} 条 route 操作必须指定 from 和 to`);
-      const rr = runRouteOp(S, op, design, ctxOrig, trackByOrigId, viaByOrigId, mat.design, mat.trackIdMap, mat.viaIdMap);
+      let rr = runRouteOp(S, op, design, ctxOrig, trackByOrigId, viaByOrigId, mat.design, mat.trackIdMap, mat.viaIdMap);
+      // 若被工具生成的地过孔挡住（或被迫多打信号过孔），试在工具地过孔暂时让位的情况下重布，只真正让开撞到的那几个（任务 04e 第 2.4 节）
+      const yieldableVias = new Set(slots.vias.filter(isYieldableGndVia));
+      if ((!rr.ok || rr.vias.length > 0) && yieldableVias.size > 0) {
+        const yieldableTracks = new Set(slots.tracks.filter(isYieldableGndTrack));
+        const matNoGnd = materializeDesign(design, slots, { skipViaSlots: yieldableVias, skipTrackSlots: yieldableTracks });
+        const SNoGnd = new Space(matNoGnd.design, geometry, p);
+        const rr2 = runRouteOp(SNoGnd, op, design, ctxOrig, trackByOrigId, viaByOrigId, matNoGnd.design, matNoGnd.trackIdMap, matNoGnd.viaIdMap);
+        if (rr2.ok && (!rr.ok || rr2.vias.length < rr.vias.length)) {
+          // 找出在原空间 S 中真正与新路线冲突的工具地过孔/地引线
+          const hitV = new Set();
+          const hitT = new Set();
+          let hasHard = false;
+          for (const t of rr2.tracks) {
+            for (let i = 1; i < t.points.length; i += 1) {
+              for (const v of S.check(op.net, t.layer, t.points[i - 1], t.points[i], t.width)) {
+                const ob = v.obstacle || {};
+                if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(mat.viaSlotMap[ob.via])) hitV.add(mat.viaSlotMap[ob.via]);
+                else if (ob.kind === 'track' && ob.track != null && isYieldableGndTrack(mat.trackSlotMap[ob.track])) hitT.add(mat.trackSlotMap[ob.track]);
+                else hasHard = true;
+              }
+            }
+          }
+          for (const v of rr2.vias) {
+            for (const x of S.checkVia(op.net, v.at)) {
+              const ob = x.obstacle || {};
+              if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(mat.viaSlotMap[ob.via])) hitV.add(mat.viaSlotMap[ob.via]);
+              else if (ob.kind === 'track' && ob.track != null && isYieldableGndTrack(mat.trackSlotMap[ob.track])) hitT.add(mat.trackSlotMap[ob.track]);
+              else hasHard = true;
+            }
+          }
+          if (!hasHard) {
+            for (const vs of hitV) yieldToolGndVia(vs);
+            for (const ts of hitT) yieldToolGndTrack(ts);
+            rr = rr2;
+          }
+        }
+      }
+
       if (!rr.ok) {
         failures.push({ opIndex: opIdx, op: 'route', reason: op.reason, net: op.net, errors: rr.errors });
       } else {
@@ -996,7 +1218,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
         }
         for (const v of rr.vias) {
           const id = `new_v${slots.vias.length + 1}`;
-          slots.vias.push({ id, origIndex: -1, item: v, source: 'tool', alive: true, touched: true });
+          slots.vias.push({ id, origIndex: -1, item: v, source: 'tool', isThermal: false, alive: true, touched: true });
           recordViaBox(v);
           added.push(`via(${v.at[0]},${v.at[1]})`);
         }
@@ -1024,15 +1246,127 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     };
   }
 
-  // 全部合法：组装新 design（未点名元素逐字节不变），并同步泪滴声明（第 1.7 节）
+  // 全部合法：组装新 design（未点名元素逐字节不变）
   const finalMat = materializeDesign(design, slots);
   const outDesign = finalMat.design;
+  const finalTrackSources = [...finalMat.trackSources];
+  const finalViaSources = [...finalMat.viaSources];
+
+  // 若有工具地过孔让位，改完后按原规则补回扇出过孔与地缝合过孔，并严格核对扇出过孔不丢失（任务 04e 第 2.4 节）
+  const yieldedEntries = [...yieldedGndViaMap.values()];
+  const yieldedCount = yieldedEntries.length;
+  const yieldedFanout = yieldedEntries.filter((x) => x.kind === 'fanout').length;
+  const yieldedStitch = yieldedEntries.filter((x) => x.kind === 'stitch').length;
+  let restoredFanout = 0;
+  let restoredStitch = 0;
+
+  if (yieldedCount > 0 || yieldedGndTrackIds.size > 0) {
+    const covMid = groundPadCoverage(outDesign, geometry);
+    const missingMid = [...coveredBefore].filter((pid) => !covMid.covered.has(pid));
+    if (missingMid.length > 0 || yieldedFanout > 0) {
+      const SFan = new Space(outDesign, geometry, p);
+      fanoutGround(SFan);
+      for (const [net, cu] of SFan.auto) {
+        for (const t of cu.tracks) {
+          outDesign.pcb.tracks.push({ net, layer: t.layer, width: t.width, points: t.points.map((q) => [r3(q[0]), r3(q[1])]) });
+          finalTrackSources.push('tool');
+        }
+        for (const v of cu.vias) {
+          outDesign.pcb.vias.push({ net, at: [r3(v.at[0]), r3(v.at[1])], diameter: SFan.via.D, drill: SFan.via.drill });
+          finalViaSources.push('tool');
+          restoredFanout += 1;
+        }
+      }
+    }
+
+    const addedStitchKeys = [];
+    if (hasGroundPour || yieldedStitch > 0) {
+      const beforeStitch = outDesign.pcb.vias.length;
+      stitchGroundVias(outDesign, geometry);
+      const drcSt = runDrcLite(outDesign, geometry);
+      const badSt = new Set();
+      for (const e of drcSt.errors) {
+        for (const lab of [e.a, e.b]) {
+          const m = /^via (\d+)/.exec(lab || '');
+          if (m && Number(m[1]) >= beforeStitch) badSt.add(Number(m[1]));
+        }
+      }
+      if (badSt.size) outDesign.pcb.vias = outDesign.pcb.vias.filter((_, i) => !badSt.has(i));
+      const addedStitch = outDesign.pcb.vias.slice(beforeStitch);
+      restoredStitch = addedStitch.length;
+      for (const v of addedStitch) {
+        finalViaSources.push('tool');
+        addedStitchKeys.push(viaPosKey(v));
+      }
+    }
+
+    // 扇出过孔不能丢：挪开后，原来有自己地过孔的地焊盘必须重新有自己的地过孔，否则整组不执行
+    const covAfter = groundPadCoverage(outDesign, geometry);
+    const lostPads = [...coveredBefore].filter((pid) => !covAfter.covered.has(pid)).sort(byName);
+    if (lostPads.length > 0) {
+      const fanFail = [{
+        opIndex: Math.max(0, editsDoc.edits.length - 1),
+        op: 'ground_via_restore',
+        reason: '地焊盘扇出过孔补回校验（WL-RTE-007）',
+        errors: [{
+          kind: 'fanout_lost',
+          pads: lostPads,
+          text: `工具地过孔让位后，以下地焊盘无法重新打回自己的地过孔，整组不执行：${lostPads.join('、')}`
+        }]
+      }];
+      return {
+        ok: false,
+        design: null,
+        report: {
+          schema: 'wishboard-route-edit-report/1',
+          ok: false,
+          routesHash: actualHash,
+          routesHashBefore: actualHash,
+          routesHashAfter: null,
+          ops: opLogs,
+          failures: fanFail,
+          touchedManual,
+          groundVias: {
+            yielded: yieldedCount,
+            yieldedIds: [...yieldedGndViaMap.keys()],
+            yieldedFanout,
+            yieldedStitch,
+            restored: restoredFanout + restoredStitch,
+            restoredFanout,
+            restoredStitch,
+            lostFanoutPads: lostPads
+          },
+          note: '扇出过孔补不回来，整组未执行，未写输出文件'
+        }
+      };
+    }
+
+    writeProvenance(outDesign, finalTrackSources, finalViaSources);
+    // 同步维护 auto.stitchVias 列表
+    if (outDesign.meta && outDesign.meta.wishboard && outDesign.meta.wishboard.routing && outDesign.meta.wishboard.routing.auto) {
+      const yieldedKeys = new Set(yieldedEntries.map((x) => viaPosKey(x.slot.item)));
+      const keptStitch = [...prevAutoStitchSet].filter((k) => !yieldedKeys.has(k));
+      outDesign.meta.wishboard.routing.auto.stitchVias = [...new Set([...keptStitch, ...addedStitchKeys])];
+    }
+  }
+
+  const groundViasReport = {
+    yielded: yieldedCount,
+    yieldedIds: [...yieldedGndViaMap.keys()],
+    yieldedFanout,
+    yieldedStitch,
+    restored: restoredFanout + restoredStitch,
+    restoredFanout,
+    restoredStitch
+  };
+
+  // 同步泪滴声明（第 1.7 节）
   const teardrops = syncTeardropsAfterEdit(outDesign, geometry);
   const hashAfter = routesHash(outDesign);
   const ctxAfter = buildContext({ design: outDesign, geometry });
-  const metricsAfter = measureRouting(outDesign, geometry, { ctx: ctxAfter });
+  const metricsAfter = measureRouting(outDesign, geometry, { ctx: ctxAfter, includeCongestion: false });
   const comparison = compareRouting(metricsBefore, metricsAfter);
-  const hotspotsAfter = findHotspots(outDesign, geometry, { ctx: ctxAfter, metrics: metricsAfter });
+  const hotspotsAfter = opts.skipHotspots ? { hotspots: [], all: [], total: 0, shown: 0, byKind: {} } : findHotspots(outDesign, geometry, { ctx: ctxAfter, metrics: metricsAfter });
   const zoomRect = affectedRects.length ? G.unionRect(affectedRects) : null;
 
   return {
@@ -1050,6 +1384,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
       routesHashAfter: hashAfter,
       ops: opLogs,
       touchedManual,
+      groundVias: groundViasReport,
       teardrops,
       unconnected: metricsAfter.connectivity.unconnected,
       deadEnds: metricsAfter.deadEnds.list.map((d) => ({
@@ -1088,6 +1423,10 @@ export function formatEditReport(report, { wrote = null } = {}) {
   }
   if (report.touchedManual.length) {
     lines.push(`  涉及手动走线：${report.touchedManual.map((m) => `${m.id}(${m.net},${m.source})`).join('、')}`);
+  }
+  if (report.groundVias && report.groundVias.yielded > 0) {
+    const gv = report.groundVias;
+    lines.push(`  地过孔让位与补回：让开 ${gv.yielded} 个（${gv.yieldedIds.join('、')}），补回 ${gv.restored} 个（扇出 ${gv.restoredFanout}，缝合 ${gv.restoredStitch}）`);
   }
   if (report.teardrops) {
     const td = report.teardrops;

@@ -19,6 +19,7 @@ import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { inspectDeadEnds } from '../lint/deadend.js';
 import { trimDeadEnds } from '../route/trim.js';
 import { stitchGroundVias } from '../route/stitch.js';
+import { trackFingerprint } from '../route/provenance.js';
 import { assignRefs } from '../compose/index.js';
 import { makeTransform } from './transform.js';
 import { groundWidth } from '../metrics/widths.js';
@@ -259,6 +260,16 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
 
   // ---------------------------------------------------------------- 最终展开：清理死头、按实际 T 形接头筛选泪滴声明（先于缝合过孔：缝合过孔看的是剪完之后的走线）
   const trimInfo = trim ? finalizeBoard(design, geometry, { blockTrackCount, origins: trackOrigins }) : null;
+  // 记录块内固定走线的指纹与所属实例（任务 04e 第 5.1 节：wish route review/edit 拒绝修改功能块内部模板走线）
+  {
+    const removedSet = new Set(trimInfo ? trimInfo.removedOrig : []);
+    const survivingOrigins = trackOrigins.filter((_, idx) => !removedSet.has(idx));
+    const blockTrackMeta = [];
+    for (let i = 0; i < survivingOrigins.length && i < design.pcb.tracks.length; i += 1) {
+      blockTrackMeta.push({ fp: trackFingerprint(design.pcb.tracks[i]), block: survivingOrigins[i] });
+    }
+    if (blockTrackMeta.length) design.meta.wishboard.blockTracks = blockTrackMeta;
+  }
   if (routingMeta || (trimInfo && trimInfo.trimmed.length)) {
     const m = routingMeta ? clone(routingMeta) : {};
     if (trimInfo) {

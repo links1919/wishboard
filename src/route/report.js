@@ -1,5 +1,6 @@
 // wish route 的文字输出：结果摘要和失败报告（选择题）。wish route 命令和流水线第 7 步共用。
 import { formatPlanCompliance } from './plan.js';
+import { formatVariantsSummary } from './variants.js';
 
 const GND_PURPOSE_CN = {
   fanout: '扇出',
@@ -76,7 +77,10 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
   }
   if (report.localReroute) {
     const lr = report.localReroute;
-    lines.push(`局部重布（--only ${lr.spec}）：目标 ${lr.targetNets.join('、') || '无'}；挤动 ${lr.pushedNets.length ? lr.pushedNets.join('、') : '无'}${lr.expandedToWholeNet.length ? `；边界接不上扩至整网：${lr.expandedToWholeNet.join('、')}` : ''}${lr.compare ? `；前后 compare：${lr.compare.verdict_cn}（${lr.compare.decidedByName}）` : ''}`);
+    const cmpSuffix = lr.compare
+      ? `；前后 compare：${lr.compare.verdict_cn}${lr.compare.decidedByName ? `（${lr.compare.decidedByName}）` : ''}`
+      : '';
+    lines.push(`局部重布（--only ${lr.spec}）：目标 ${lr.targetNets.join('、') || '无'}；挤动 ${lr.pushedNets.length ? lr.pushedNets.join('、') : '无'}${lr.expandedToWholeNet.length ? `；边界接不上扩至整网：${lr.expandedToWholeNet.join('、')}` : ''}${cmpSuffix}`);
   }
   if (report.plan) {
     lines.push(formatPlanCompliance(report.plan));
@@ -111,6 +115,10 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
     lines.push('');
     lines.push('失败报告：');
     for (const f of report.failures) lines.push(...formatFailure(f, { indent: '  ' }));
+  }
+  if (report.variants && report.variants.count > 1) {
+    lines.push('');
+    lines.push(formatVariantsSummary(report.variants));
   }
   if (wrote) lines.push(`已写入 ${wrote}${reportPath ? `；报告 ${reportPath}` : ''}`);
   return lines.join('\n');

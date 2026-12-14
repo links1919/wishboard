@@ -1,6 +1,7 @@
 // 测试用的小型设计构造器：用几种手工定义的封装拼出 design.json 和对应的 --geometry 输出。
 // 封装坐标约定与官方 --geometry 相同：pads[].at 和 bbox 都是旋转前的封装坐标，单位 mil。
 // 这个文件也会被 node --test 当作测试文件执行，末尾的自检只在直接执行时运行。
+import './setup.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';

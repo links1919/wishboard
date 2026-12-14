@@ -9,6 +9,10 @@ import { measureRouting } from '../metrics/routing.js';
 import { groundPlanes } from '../metrics/planes.js';
 import { trackId, viaId, cellOfPoint } from './ref.js';
 import { resolveProvenance, routesHash } from './provenance.js';
+import { editRoutes } from './edit.js';
+
+const BOTTOM_GROUND_MIN_SHARE = 0.99; // 与 WL-RTE-005 同口径：底层最大块 ≥ 99% 且无死铜即完整（WishBoard 默认值，待校准）
+const TOP_PLANE_CUT_MIN_DELTA_LIVE_SHARE = 0.005; // 顶层死铜热点门槛：去掉该走线后接地铜占比提高 ≥ 0.5 个百分点才报（WishBoard 默认值，待校准）
 
 const r1 = (v) => G.round(v, 1);
 const r3 = (v) => G.round(v, 3);
@@ -118,7 +122,11 @@ function matchBendTrackIndices(ctx, net, layer, pts) {
     .map(([ti]) => ti);
 }
 
-/** 找出每层地平面上邻接 ≥ 2 个不同地铜岛的候选非地走线，并精确计算去掉每条线后最大一块占比的增量。 */
+/**
+ * 找出破坏地平面的候选非地走线（任务 04e 第 2.2 节，与 2.1 节同口径）：
+ *   - 顶层（层 1）：只报真正造成死铜的走线（去掉后死铜数或死铜面积下降）；顶层无死铜时不报。
+ *   - 底层（层 2，主地平面）：只报使底层地平面不再完整（最大占比 < 99% 或有死铜）的走线；底层完整时不报。
+ */
 function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
   const cuts = [];
   const step = 10;
@@ -131,9 +139,16 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
 
   for (const layer of [1, 2]) {
     const base = basePlanes.find((p) => p.layer === layer);
-    if (!base || base.maxShare == null || (base.islands <= 1 && base.deadCount === 0)) continue;
+    if (!base || base.maxShare == null) continue;
+    if (layer === 1) {
+      // 顶层无死铜则不报
+      if ((base.deadCount || 0) === 0 && (base.deadArea_mil2 || 0) === 0) continue;
+    } else {
+      // 底层地平面完整（最大占比 ≥ 99% 且无死铜，与 WL-RTE-005 同口径）则不报
+      if (base.maxShare >= BOTTOM_GROUND_MIN_SHARE - 1e-9 && (base.deadCount || 0) === 0) continue;
+    }
 
-    // 标记每个格子的岛号（0 = 不可铺，1..K = 岛号）
+    // 标记每个格子的岛号（0 = 不可铺，1..K = 岛号）以及每个岛是否接地（live）
     const cells = new Uint8Array(stride * (rows + 2)).fill(1);
     for (let y = 1; y <= rows; y += 1) {
       for (let x = 1; x <= cols; x += 1) {
@@ -156,64 +171,336 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
       }
     }
     const islandId = new Int32Array(cells.length);
+    const islandLive = [true]; // 1-indexed
     let nextId = 0;
     for (let i = 0; i < cells.length; i += 1) {
       if (cells[i] === 1) continue;
       const queue = [i];
+      let live = cells[i] === 2;
       cells[i] = 1;
       for (const k of queue) {
         for (const j of [k - 1, k + 1, k - stride, k + stride]) {
           if (cells[j] === 1) continue;
+          live ||= cells[j] === 2;
           cells[j] = 1;
           queue.push(j);
         }
       }
       if (queue.length < 4) continue;
       nextId += 1;
+      islandLive.push(live);
       for (const k of queue) islandId[k] = nextId;
     }
-    if (nextId < 2) continue;
+    if (nextId < 1) continue;
+    const onlyDeadCheck = layer === 1 || base.maxShare >= BOTTOM_GROUND_MIN_SHARE - 1e-9;
 
-    // 只测试邻域触及 ≥ 2 个不同地铜岛的非地走线
+    // 筛选候选走线：
+    //   - 仅查死铜时（顶层，或底层最大占比已达标但有死铜）：只测邻域触及至少 1 块死铜岛的非地走线
+    //   - 底层最大占比 < 99% 时：测邻域触及 ≥ 2 个不同地铜岛或触及死铜岛的非地走线
     const candidates = [];
     for (const t of ctx.tracks) {
       if (t.layer !== layer || ctx.isGround(t.net)) continue;
       const margin = rules.clearance + (Number(t.width) || 10) / 2 + step * 1.5;
       const b = G.expandRect(trackBBox(t), margin);
       const touched = new Set();
+      let touchesDead = false;
       for (let y = Math.max(1, Math.ceil(b.y1 / step + 0.5)); y <= rows && pos(y) <= b.y2; y += 1) {
         for (let x = Math.max(1, Math.ceil(b.x1 / step + 0.5)); x <= cols && pos(x) <= b.x2; x += 1) {
           const id = islandId[y * stride + x];
-          if (id > 0) touched.add(id);
-          if (touched.size >= 2) break;
+          if (id > 0) {
+            touched.add(id);
+            if (!islandLive[id]) touchesDead = true;
+          }
+          if (onlyDeadCheck ? touchesDead : (touchesDead || touched.size >= 2)) break;
         }
-        if (touched.size >= 2) break;
+        if (onlyDeadCheck ? touchesDead : (touchesDead || touched.size >= 2)) break;
       }
-      if (touched.size >= 2) candidates.push(t);
+      if (onlyDeadCheck ? touchesDead : (touchesDead || touched.size >= 2)) candidates.push(t);
     }
 
     for (const t of candidates) {
       const after = groundPlanes(ctx, { obsData, layers: [layer], excludeTrackIndices: new Set([t.index]) })[0];
       if (!after || after.maxShare == null) continue;
+      const deltaDead = (base.deadCount || 0) - (after.deadCount || 0);
+      const deltaDeadArea = (base.deadArea_mil2 || 0) - (after.deadArea_mil2 || 0);
+      const baseLiveShare = base.liveShare != null ? base.liveShare : (base.pourableArea_mil2 > 0 ? G.round((base.pourableArea_mil2 - (base.deadArea_mil2 || 0)) / base.pourableArea_mil2, 5) : 1);
+      const afterLiveShare = after.liveShare != null ? after.liveShare : (after.pourableArea_mil2 > 0 ? G.round((after.pourableArea_mil2 - (after.deadArea_mil2 || 0)) / after.pourableArea_mil2, 5) : 1);
+      const deltaLiveShare = G.round(afterLiveShare - baseLiveShare, 5);
       const deltaShare = G.round(after.maxShare - base.maxShare, 5);
       const deltaIslands = base.islands - after.islands;
-      const deltaDead = base.deadCount - after.deadCount;
-      if (deltaShare > 0.005 || (deltaShare >= -1e-6 && (deltaIslands > 0 || deltaDead > 0))) {
-        cuts.push({
-          ti: t.index,
-          track: t,
-          layer,
-          deltaShare,
-          deltaSharePct: r1(deltaShare * 100),
-          baseSharePct: r1(base.maxShare * 100),
-          afterSharePct: r1(after.maxShare * 100),
-          deltaIslands,
-          deltaDead
-        });
+
+      if (layer === 1) {
+        // 顶层仅报“去掉后能让接地铜占比提高 ≥ 0.5 个百分点”的走线（任务 04e 审核意见第 1 节）
+        if (deltaLiveShare >= TOP_PLANE_CUT_MIN_DELTA_LIVE_SHARE - 1e-9) {
+          cuts.push({
+            ti: t.index,
+            track: t,
+            layer,
+            deltaDead,
+            deltaDeadArea,
+            baseDeadCount: base.deadCount,
+            afterDeadCount: after.deadCount,
+            baseDeadArea: base.deadArea_mil2,
+            afterDeadArea: after.deadArea_mil2,
+            deltaLiveShare,
+            baseLiveSharePct: r1(baseLiveShare * 100),
+            afterLiveSharePct: r1(afterLiveShare * 100),
+            deltaShare,
+            deltaSharePct: r1(deltaShare * 100),
+            baseSharePct: r1(base.maxShare * 100),
+            afterSharePct: r1(after.maxShare * 100),
+            deltaIslands
+          });
+        }
+      } else {
+        const hit = base.maxShare < BOTTOM_GROUND_MIN_SHARE - 1e-9
+          ? (deltaShare > 0.005 || (deltaShare >= -1e-6 && (deltaIslands > 0 || deltaDead > 0 || deltaDeadArea > 0)))
+          : (deltaDead > 0 || deltaDeadArea > 0);
+        if (hit) {
+          cuts.push({
+            ti: t.index,
+            track: t,
+            layer,
+            deltaDead,
+            deltaDeadArea,
+            baseDeadCount: base.deadCount,
+            afterDeadCount: after.deadCount,
+            baseDeadArea: base.deadArea_mil2,
+            afterDeadArea: after.deadArea_mil2,
+            deltaLiveShare,
+            baseLiveSharePct: r1(baseLiveShare * 100),
+            afterLiveSharePct: r1(afterLiveShare * 100),
+            deltaShare,
+            deltaSharePct: r1(deltaShare * 100),
+            baseSharePct: r1(base.maxShare * 100),
+            afterSharePct: r1(after.maxShare * 100),
+            deltaIslands
+          });
+        }
       }
     }
   }
   return cuts;
+}
+
+const roundPt = (p) => [r3(p[0]), r3(p[1])];
+
+function mergeCollinearPoly(pts) {
+  const clean = [];
+  for (const p of pts || []) {
+    if (!clean.length || G.dist(clean[clean.length - 1], p) > 1e-4) clean.push([p[0], p[1]]);
+  }
+  if (clean.length <= 2) return clean;
+  const out = [clean[0]];
+  for (let i = 1; i < clean.length - 1; i += 1) {
+    const ang = G.cornerAngle(out[out.length - 1], clean[i], clean[i + 1]);
+    if (ang !== null && ang > 179.5) continue;
+    out.push(clean[i]);
+  }
+  out.push(clean[clean.length - 1]);
+  return out;
+}
+
+function pointToPolyDist(pt, poly) {
+  let best = Infinity;
+  for (let i = 1; i < poly.length; i += 1) {
+    const d = G.pointSegDist(pt, poly[i - 1], poly[i]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** 把点 pt 投影到折线 poly 上（距离 ≤ tol），返回 { segIdx, t, s, pt } 或 null。 */
+function projectPointOnPoly(pt, poly, tol = 1.0) {
+  let acc = 0;
+  let best = null;
+  for (let i = 1; i < poly.length; i += 1) {
+    const a = poly[i - 1];
+    const b = poly[i];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    const len = Math.sqrt(l2);
+    if (len < 1e-9) continue;
+    const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / l2));
+    const proj = [a[0] + dx * t, a[1] + dy * t];
+    const d = G.dist(pt, proj);
+    if (d <= tol && (!best || d < best.d - 1e-6)) {
+      best = { segIdx: i - 1, t, s: acc + t * len, pt: proj, d };
+    }
+    acc += len;
+  }
+  return best;
+}
+
+function slicePolyBetween(poly, loc1, loc2) {
+  const pts = [loc1.pt];
+  for (let i = loc1.segIdx + 1; i <= loc2.segIdx; i += 1) pts.push(poly[i]);
+  pts.push(loc2.pt);
+  return mergeCollinearPoly(pts);
+}
+
+/** 为可简化弯构造可执行的候选 edits 数组列表（按精准度排序）。 */
+function buildSimplifiableCandidates(design, b, matchedTis, netName, layerNum, elemLabel) {
+  const origPts = Array.isArray(b.origPoints) ? b.origPoints : null;
+  const suggPts = Array.isArray(b.suggestedPoints) ? b.suggestedPoints : null;
+  if (!origPts || origPts.length < 2 || !suggPts || suggPts.length < 2) return [];
+
+  const candidates = [];
+  const seenKey = new Set();
+  const pushCand = (edits) => {
+    const k = JSON.stringify(edits);
+    if (!seenKey.has(k)) { seenKey.add(k); candidates.push(edits); }
+  };
+
+  // 1. 精确段级匹配（可覆盖单条或相邻多条走线上的精确段集合）
+  const matchedSegsByTi = new Map();
+  let matchedLen = 0;
+  const matchedSegObjs = [];
+  for (const ti of matchedTis) {
+    const t = (design.pcb && design.pcb.tracks || [])[ti];
+    if (!t || t.net !== netName || t.layer !== layerNum || !t.points || t.points.length < 2) continue;
+    const segIndices = [];
+    for (let si = 0; si < t.points.length - 1; si += 1) {
+      const a = t.points[si];
+      const bPt = t.points[si + 1];
+      const len = G.dist(a, bPt);
+      if (len < 1e-4) continue;
+      const mid = [(a[0] + bPt[0]) / 2, (a[1] + bPt[1]) / 2];
+      if (pointToPolyDist(a, origPts) <= 1.0 && pointToPolyDist(bPt, origPts) <= 1.0 && pointToPolyDist(mid, origPts) <= 1.0) {
+        segIndices.push(si);
+        matchedLen += len;
+        matchedSegObjs.push([a, bPt]);
+      }
+    }
+    if (segIndices.length) matchedSegsByTi.set(ti, { t, segIndices });
+  }
+  const origLen = G.polylineLength(origPts);
+  const segCoversPt = (p) => matchedSegObjs.some(([a, bPt]) => G.pointSegDist(p, a, bPt) <= 1.0);
+  const segHasEnd = (p) => matchedSegObjs.some(([a, bPt]) => G.dist(p, a) <= 1.0 || G.dist(p, bPt) <= 1.0);
+  if (matchedSegsByTi.size > 0
+    && Math.abs(matchedLen - origLen) <= Math.max(2.0, origLen * 0.02)
+    && segHasEnd(origPts[0]) && segHasEnd(origPts[origPts.length - 1])
+    && origPts.every(segCoversPt)) {
+    const targets = [];
+    let drawW = Number(b.width) || 0;
+    for (const [ti, { t, segIndices }] of matchedSegsByTi.entries()) {
+      const totalSegs = t.points.length - 1;
+      if (!drawW) drawW = Number(t.width) || 10;
+      if (segIndices.length === totalSegs) targets.push(trackId(ti));
+      else for (const si of segIndices) targets.push(`${trackId(ti)}.${si + 1}`);
+    }
+    if (targets.length) {
+      pushCand([
+        { op: 'rip', targets, reason: `拆掉 ${elemLabel} 的可简化弯` },
+        { op: 'draw', net: netName, layer: layerNum, width: drawW || 10, points: suggPts.map(roundPt), reason: `按简化走法重画 ${netName}` }
+      ]);
+    }
+  }
+
+  // 2. 单条走线整体拼接替换（处理窗口端点落在某段中间或共线合并的情形）
+  for (const ti of matchedTis) {
+    const t = (design.pcb && design.pcb.tracks || [])[ti];
+    if (!t || t.net !== netName || t.layer !== layerNum || !t.points || t.points.length < 2) continue;
+    const locA = projectPointOnPoly(origPts[0], t.points, 1.0);
+    const locB = projectPointOnPoly(origPts[origPts.length - 1], t.points, 1.0);
+    if (!locA || !locB || Math.abs(locA.s - locB.s) < 1e-3) continue;
+    const forward = locA.s <= locB.s;
+    const lo = forward ? locA : locB;
+    const hi = forward ? locB : locA;
+    const subPoly = slicePolyBetween(t.points, lo, hi);
+    if (!origPts.every((p) => pointToPolyDist(p, subPoly) <= 1.5)) continue;
+    const prefix = t.points.slice(0, lo.segIdx + 1);
+    const suffix = t.points.slice(hi.segIdx + 1);
+    const mid = forward ? suggPts : [...suggPts].reverse();
+    const spliced = mergeCollinearPoly([...prefix, ...mid, ...suffix]).map(roundPt);
+    if (spliced.length < 2) continue;
+    pushCand([
+      { op: 'rip', targets: [trackId(ti)], reason: `拆掉 ${trackId(ti)} 以简化弯道` },
+      { op: 'draw', net: netName, layer: layerNum, width: Number(t.width) || Number(b.width) || 10, points: spliced, reason: `按简化走法重画 ${trackId(ti)}` }
+    ]);
+  }
+
+  return candidates;
+}
+
+/** 汇总 editRoutes / 质量检查不通过的精炼原因（给“简化后会碰到什么”用）。 */
+function summarizeEditRejection(editRes, metricsBefore, netName) {
+  if (!editRes.ok) {
+    const msgs = [];
+    for (const f of editRes.report.failures || []) {
+      for (const e of f.errors || []) {
+        if (e.text && !msgs.includes(e.text)) msgs.push(e.text);
+      }
+    }
+    return msgs.length ? msgs.slice(0, 2).join('；') : '无法合法执行';
+  }
+  const after = editRes.metricsAfter;
+  if (after.drc.errors > metricsBefore.drc.errors) {
+    const first = (after.drc.list || []).map((e) => e.text).filter(Boolean).slice(0, 2);
+    return `新增 DRC 错误（${first.join('；') || `${metricsBefore.drc.errors} → ${after.drc.errors}`}）`;
+  }
+  const beforeUnconn = new Set(metricsBefore.connectivity.unconnected || []);
+  const afterUnconn = after.connectivity.unconnected || [];
+  if (afterUnconn.length > beforeUnconn.size || (!beforeUnconn.has(netName) && afterUnconn.includes(netName))) {
+    const newly = afterUnconn.filter((n) => !beforeUnconn.has(n));
+    return `导致网络断开（${(newly.length ? newly : afterUnconn).join('、')}）`;
+  }
+  if (after.sensitiveZones.count > metricsBefore.sensitiveZones.count) {
+    const parts = (after.sensitiveZones.items || []).map((z) => z.part).filter(Boolean);
+    return `穿过晶振/电感下方禁走线区${parts.length ? `（${parts.join('、')}）` : ''}`;
+  }
+  const cmp = editRes.report.compare;
+  if (cmp && cmp.verdict === 'worse') {
+    const badItems = [];
+    for (const tier of cmp.tiers || []) {
+      for (const it of tier.items || []) {
+        if (it.status === 'worse') badItems.push(`${it.label}（${it.a} → ${it.b}）`);
+      }
+    }
+    return `导致布线质量变差（${badItems.slice(0, 3).join('、') || cmp.decidedByName}）`;
+  }
+  return '校验未通过';
+}
+
+/** 任务 04e 第 2.3 节：在内存里用 editRoutes 真正跑一遍可简化弯建议，验证合法、连通、compare 不变差。 */
+function verifySimplifiableSuggestion(design, geometry, metrics, rHash, b, elems, matchedTis, netName, layerNum, elemLabel) {
+  const cands = buildSimplifiableCandidates(design, b, matchedTis, netName, layerNum, elemLabel);
+  if (!cands.length) {
+    return { ok: false, reason: '无法把建议片段精确对应到整条走线（可能跨多段或与原线顶点不重合）' };
+  }
+  const needsRelease = elems.some((e) => e.source === 'author');
+  const release = needsRelease && netName ? [netName] : [];
+  const beforeUnconn = new Set(metrics.connectivity.unconnected || []);
+  let lastReason = '无法合法执行';
+
+  for (const edits of cands) {
+    let er;
+    try {
+      er = editRoutes(
+        design,
+        geometry,
+        { version: 1, routesHash: rHash, edits },
+        { release, allowPipeline: true, skipHotspots: true, metricsBefore: metrics }
+      );
+    } catch (err) {
+      lastReason = err && err.message ? err.message : String(err);
+      continue;
+    }
+    if (er.ok) {
+      const after = er.metricsAfter;
+      const drcOk = after.drc.errors <= metrics.drc.errors;
+      const afterUnconn = after.connectivity.unconnected || [];
+      const connOk = afterUnconn.length <= beforeUnconn.size && (beforeUnconn.has(netName) || !afterUnconn.includes(netName));
+      const sensOk = after.sensitiveZones.count <= metrics.sensitiveZones.count;
+      const cmpOk = er.report.compare && er.report.compare.verdict !== 'worse';
+      if (drcOk && connOk && sensOk && cmpOk) {
+        return { ok: true, edits, compare: er.report.compare, needsRelease };
+      }
+    }
+    lastReason = summarizeEditRejection(er, metrics, netName);
+  }
+  return { ok: false, reason: lastReason };
 }
 
 /** 解析 drc-lite 报错里的元素标签（如 "track 12"、"via 3"）。 */
@@ -246,7 +533,11 @@ export function findHotspots(design, geometry, opts = {}) {
   const perKind = opts.perKind !== undefined ? Number(opts.perKind) : 3;
   const ctx = opts.ctx || buildContext({ design, geometry });
   const obsData = opts.obsData || buildObstacles(design, geometry);
-  const metrics = opts.metrics || measureRouting(design, geometry, { ctx, obsData, includeCongestion: false });
+  const hasFullMetrics = opts.metrics
+    && Array.isArray(opts.metrics.shortJumpers && opts.metrics.shortJumpers.list)
+    && Array.isArray(opts.metrics.bends && opts.metrics.bends.list)
+    && Array.isArray(opts.metrics.diagonals && opts.metrics.diagonals.list);
+  const metrics = hasFullMetrics ? opts.metrics : measureRouting(design, geometry, { ctx, obsData, includeCongestion: false });
   const prov = resolveProvenance(design);
   const rHash = routesHash(design);
   const board = ctx.board;
@@ -369,22 +660,46 @@ export function findHotspots(design, geometry, opts = {}) {
     for (const c of planeCuts) {
       const el = trackElem(c.ti);
       const t = design.pcb.tracks[c.ti];
-      const ln = c.layer === 1 ? '顶层' : '底层';
-      pushItem({
-        mergeKey: `elem:${el.id}`,
-        tier: 2,
-        score: 1000 + c.deltaShare * 100000 + c.deltaDead * 50 + c.deltaIslands * 20,
-        kind: 'plane_cut',
-        title: `切断${ln}地平面`,
-        metric: `去掉后最大占比 +${c.deltaSharePct}%（${c.baseSharePct}% → ${c.afterSharePct}%）`,
-        value: c.deltaSharePct,
-        detail: `${el.id}（${t.net}，${ln}）切断地平面：去掉后最大一块占比从 ${c.baseSharePct}% 升至 ${c.afterSharePct}%（+${c.deltaSharePct}%${c.deltaIslands > 0 ? `，岛数 -${c.deltaIslands}` : ''}${c.deltaDead > 0 ? `，死铜 -${c.deltaDead}` : ''}）`,
-        elements: [el],
-        at: trackMidpoint(t),
-        rect: trackBBox(t),
-        net: t.net,
-        layer: c.layer
-      });
+      if (c.layer === 1) {
+        const deadPart = c.deltaDead > 0
+          ? `死铜 -${c.deltaDead} 块（-${Math.round(c.deltaDeadArea)} mil²）`
+          : `死铜面积 -${Math.round(c.deltaDeadArea)} mil²`;
+        const dLivePct = r1(c.deltaLiveShare * 100);
+        // 顶层死铜归入第 3 级并排在最后（分数严格低于第 3 级其他问题，任务 04e 审核意见第 1 节）
+        pushItem({
+          mergeKey: `elem:${el.id}`,
+          tier: 3,
+          score: 10 + c.deltaLiveShare * 50,
+          kind: 'plane_cut',
+          title: '顶层走线造成大片死铜',
+          metric: `去掉后接地铜占比 +${dLivePct}%（${c.baseLiveSharePct}% → ${c.afterLiveSharePct}%，${deadPart}）`,
+          value: dLivePct,
+          detail: `${el.id}（${t.net}，顶层）造成顶层死铜：去掉后接地铜占比提高 ${dLivePct} 个百分点（${c.baseLiveSharePct}% → ${c.afterLiveSharePct}%，${deadPart}）`,
+          elements: [el],
+          at: trackMidpoint(t),
+          rect: trackBBox(t),
+          net: t.net,
+          layer: 1
+        });
+      } else {
+        pushItem({
+          mergeKey: `elem:${el.id}`,
+          tier: 2,
+          score: 1000 + c.deltaShare * 100000 + c.deltaDead * 200 + c.deltaIslands * 20,
+          kind: 'plane_cut',
+          title: '切断底层地平面',
+          metric: c.deltaShare > 0.0005
+            ? `去掉后底层最大占比 +${c.deltaSharePct}%（${c.baseSharePct}% → ${c.afterSharePct}%）`
+            : `去掉后底层死铜 -${c.deltaDead} 块（-${Math.round(c.deltaDeadArea)} mil²）`,
+          value: c.deltaShare > 0.0005 ? c.deltaSharePct : c.deltaDead,
+          detail: `${el.id}（${t.net}，底层）破坏底层地平面完整：去掉后最大一块占比从 ${c.baseSharePct}% 升至 ${c.afterSharePct}%（+${c.deltaSharePct}%${c.deltaIslands > 0 ? `，岛数 -${c.deltaIslands}` : ''}${c.deltaDead > 0 ? `，死铜 -${c.deltaDead}` : ''}）`,
+          elements: [el],
+          at: trackMidpoint(t),
+          rect: trackBBox(t),
+          net: t.net,
+          layer: 2
+        });
+      }
     }
   }
 
@@ -504,14 +819,43 @@ export function findHotspots(design, geometry, opts = {}) {
         const savedCnt = saved || 1;
         metric = `可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`;
         const origStr = fmtPoly(b.origPoints);
-        const suggStr = fmtPoly(b.suggestedPoints);
-        detail = `${elemLabel}（${netName}，层 ${layerNum}）存在可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`
-          + (origStr ? `；原走法 ${origStr}` : '')
-          + (suggStr ? ` → 建议 ${suggStr}` : '');
-        extra = {
-          origPoints: Array.isArray(b.origPoints) ? b.origPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined,
-          suggestedPoints: Array.isArray(b.suggestedPoints) ? b.suggestedPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined
-        };
+        const origPtsClean = Array.isArray(b.origPoints) ? b.origPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined;
+        const doVerify = opts.verifyBends !== false && Array.isArray(b.suggestedPoints) && b.suggestedPoints.length >= 2;
+        if (doVerify) {
+          const verified = verifySimplifiableSuggestion(design, geometry, metrics, rHash, b, elems, matchedTis, netName, layerNum, elemLabel);
+          if (verified.ok) {
+            const suggStr = fmtPoly(b.suggestedPoints);
+            detail = `${elemLabel}（${netName}，层 ${layerNum}）存在可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`
+              + (origStr ? `；原走法 ${origStr}` : '')
+              + (suggStr ? ` → 建议 ${suggStr}` : '')
+              + '（已用 edit 校验通过，可直接照抄 edits）';
+            extra = {
+              origPoints: origPtsClean,
+              suggestedPoints: b.suggestedPoints.map((p) => [r1(p[0]), r1(p[1])]),
+              suggestedEdits: verified.edits,
+              verified: true,
+              ...(verified.needsRelease ? { needsRelease: netName } : {})
+            };
+          } else {
+            detail = `${elemLabel}（${netName}，层 ${layerNum}）存在可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`
+              + (origStr ? `；原走法 ${origStr}` : '')
+              + `；未给建议走法：简化后会${verified.reason}`;
+            extra = {
+              origPoints: origPtsClean,
+              verified: false,
+              rejectReason: verified.reason
+            };
+          }
+        } else {
+          const suggStr = fmtPoly(b.suggestedPoints);
+          detail = `${elemLabel}（${netName}，层 ${layerNum}）存在可简化弯（${b.bendsBefore ?? '?'}→${b.bendsAfter ?? '?'} 弯，可省 ${savedCnt} 弯）`
+            + (origStr ? `；原走法 ${origStr}` : '')
+            + (suggStr ? ` → 建议 ${suggStr}` : '');
+          extra = {
+            origPoints: origPtsClean,
+            suggestedPoints: Array.isArray(b.suggestedPoints) ? b.suggestedPoints.map((p) => [r1(p[0]), r1(p[1])]) : undefined
+          };
+        }
       } else if (b.bType === 'smallStep') {
         metric = `小台阶（错开 ${r1(b.offset || 0)} mil）`;
         detail = `${elemLabel}（${netName}，层 ${layerNum}）存在小台阶（错开 ${r1(b.offset || 0)} mil`
@@ -658,7 +1002,8 @@ export function findHotspots(design, geometry, opts = {}) {
     const lim = top !== null ? top : 10;
     list = lim > 0 ? all.slice(0, lim) : all;
   } else {
-    // 分类显示：第 1 级（DRC、未布通）全部排最前；其余每类按优先级取最差的 perKind（默认 3）处；
+    // 分类显示：第 1 级（DRC、未布通）全部排最前；第 2 级与第 3 级每类按优先级取最差的 perKind（默认 3）处，
+    // 其中顶层 plane_cut 归入第 3 级且排在最后；
     // 若某一现存类别全部被合并到更高优先级条目且尚未出现在默认清单里，补拉最差的条目，避免默认显示漏掉整类。
     const grouped = [];
     const seen = new Set();
@@ -668,11 +1013,20 @@ export function findHotspots(design, geometry, opts = {}) {
         seen.add(h.rank);
       }
     }
-    for (const k of KIND_ORDER) {
-      if (HOTSPOT_KINDS[k].tier === 1) continue;
+    const groupedSlots = [
+      { kind: 'sensitive_zone', tier: 2 },
+      { kind: 'plane_cut', tier: 2 },
+      { kind: 'short_jumper', tier: 3 },
+      { kind: 'detour', tier: 3 },
+      { kind: 'diagonal_exception', tier: 3 },
+      { kind: 'dead_end', tier: 3 },
+      { kind: 'simplifiable_bend', tier: 3 },
+      { kind: 'plane_cut', tier: 3 }
+    ];
+    for (const slot of groupedSlots) {
       let taken = 0;
       for (const h of all) {
-        if (seen.has(h.rank) || h.kind !== k) continue;
+        if (seen.has(h.rank) || h.kind !== slot.kind || h.tier !== slot.tier) continue;
         grouped.push(h);
         seen.add(h.rank);
         taken += 1;
@@ -693,9 +1047,10 @@ export function findHotspots(design, geometry, opts = {}) {
         if (taken >= perKind) break;
       }
     }
-    // 保持 tier 非降序、同级按类别序与全局 rank 排序
+    // 保持 tier 非降序、同级按类别序与全局 rank 排序（顶层 plane_cut 排在第 3 级末尾）
     const kindIdx = (k) => KIND_ORDER.indexOf(k);
-    grouped.sort((a, b) => a.tier - b.tier || (a.tier === 1 ? a.rank - b.rank : kindIdx(a.kind) - kindIdx(b.kind) || a.rank - b.rank));
+    const sortKindIdx = (h) => (h.tier === 3 && h.kind === 'plane_cut' ? KIND_ORDER.length : kindIdx(h.kind));
+    grouped.sort((a, b) => a.tier - b.tier || (a.tier === 1 ? a.rank - b.rank : sortKindIdx(a) - sortKindIdx(b) || a.rank - b.rank));
     list = top !== null && top > 0 ? grouped.slice(0, top) : grouped;
   }
 
@@ -763,7 +1118,13 @@ export function formatHotspots(res) {
     const probStr = h.problems.map((p) => `${p.title}：${p.metric}`).join('；');
     lines.push(`  #${h.rank} [第${h.tier}级·${h.tierName}] ${h.cell} (${h.at[0]}, ${h.at[1]}) | ${probStr}`);
     lines.push(`      元素：${elemStr}${h.authorWarning ? ` ⚠ ${h.authorWarning}` : ''}`);
-    for (const p of h.problems) lines.push(`      详情：${p.detail}`);
+    for (const p of h.problems) {
+      lines.push(`      详情：${p.detail}`);
+      if (Array.isArray(p.suggestedEdits) && p.suggestedEdits.length) {
+        const relNote = p.needsRelease ? `（作者线，须加 --release ${p.needsRelease}）` : '';
+        lines.push(`      可照抄 edits${relNote}：${JSON.stringify(p.suggestedEdits)}`);
+      }
+    }
   }
   // 默认按类显示时，若某现存类别的所有处数均合并在其他主类别条目中，补一行索引说明以免漏类
   if (!res.kind && res.grouped !== false) {

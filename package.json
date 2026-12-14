@@ -9,7 +9,7 @@
     "wish": "bin/wish.js"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --import ./test/setup.js --test",
     "bench:route": "node tools/bench-route.js",
     "bench:scale": "node tools/bench-scale.js"
   },

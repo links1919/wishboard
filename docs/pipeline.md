@@ -89,18 +89,23 @@ WishBoard 把“许一个愿望 → 得到一块经过检查的板子”拆成 1
 
 不要在客户端里手工修改工程：重建会把手工修改全部丢掉。
 
-### 2.1 第 7 步 route（任务 03c～04d2）
+### 2.1 第 7 步 route（任务 03c～04e）
 
 | 档位 | `wish check` 做什么 | 模型做什么 |
 |---|---|---|
-| L1 | 保留板模板 `routes.json` 中显式声明的人工走线（如有），其余块间网络由 `wish route` 自动布线、清理块模板里没被布线用到的死头（记入 `meta.wishboard.routing.trimmed`，WL-RTE-018）、按清理后的实际 T 形接头写入 `meta.layout.teardrops`（泪滴由任务 04 在客户端生成）、补 GND 扇出与见缝补地过孔并复核 | 什么都不用写 |
-| L2 | 运行 `wish route`：只布还没连通的网络（块间网络），清理死头、写泪滴声明、打 GND 扇出过孔、见缝补地过孔，逐段复核 | 运行 check；不通过时照卡片里的选项选一个 |
-| L3 | 先校验 `routes.json` 里模型写的走线（没有 `"auto": true` 的条目），合并；再由 `wish route` 补齐其余网络 | 只写要亲自定的走线，其余交给工具（模型自动写 `route-plan.json` 留给 04e） |
+| L1 | 不变：保留板模板 `routes.json` 中显式声明的人工走线（如有），其余块间网络由 `wish route` 单方案自动布线、清理块模板未用死头、写泪滴声明、补 GND 扇出与缝合过孔并复核（不用多方案、不复查） | 什么都不用写 |
+| L2 | 用多方案并行布线（`wish route --variants`），清理死头、写泪滴声明、打 GND 扇出与缝合过孔，逐段复核，布通即通过 | 运行 check；不通过时照卡片选项改一个；可选运行 `wish route review start --work <目录>` 看图微调（默认 3 轮） |
+| L3 | `routes.json` 改为可选（可不写，也可事先手写关键走线或 `route-plan.json`）；先多方案布线并自动初始化 `<work>/review/`，要求模型看过图（`review show`）并执行 `review done --reason` 后再次 `check` 才通过（改 0 轮也可以，但须写理由） | 看图并按需改线（默认 8 轮，见 [route-review.md](route-review.md)），执行 `review done --reason` 后 `check` |
 
+- **复查采用版本不冲掉（任务 04e 第 5.1 节与审核意见第 3 节）**：
+  - `wish route review done --work <w>` 把采用版本写回 `routes.json`，并记录输入哈希（只含布线前的设计、几何和规划；布线器版本与方案数只记录、不参与比较，工具升级或调整 `WISH_ROUTE_VARIANTS` 不会冲掉已确认版本）与 `review/adopted-design.json` 快照的完整 SHA-256 哈希；若采用了规划，同步写回 `<work>/route-plan.json`；
+  - 再次运行第 7 步时，若输入哈希与 `routes.json` 内容未变，直接恢复该版本复核 DRC 与连通性，不重布，`design.json` 逐字节不变（若 `design.json` 对不上则先校验快照完整内容哈希，快照也对不上时忽略快照并从 `routes.json` 重新展开）；
+  - 若输入变了（例如改了 `floorplan.json` 或 `route-plan.json`），重新布线：模型亲手画的线（来源 `model`）仍然合法的保留，不合法的去掉并逐条说明；其余复查修改作废，提示可重新复查；
+  - 功能块内部的模板走线不开放修改（`edits` 点到时拒绝并指明所属功能块）；在流水线目录里直接运行 `wish route edit` 继续拒绝，提示改用 `wish route review`。
 - **可选布线规划 `route-plan.json`（任务 04d2）**：
-  - 工作目录里存在 `<work>/route-plan.json` 时，第 7 步会自动先做 `plan-check`（有格式/引用错误或物理冲突时报错 `RTE-P01` 并停止），校验通过后将其传给 `wish route --plan` 执行布线；不存在时按默认参数布线（详见 [route-plan.md](route-plan.md)）；
-  - `state.json` 同时跟踪 `route-plan.json` 的存在性与内容哈希：**新增、修改或删除 `route-plan.json`** 都会使第 7 步及后续步骤作废并清掉 `verified`（已校验）标记；
-  - L1/L2 默认不生成 `route-plan.json`；在 L3 档位放开让模型自动编写并迭代 `route-plan.json` 留给任务 04e。
+  - 工作目录里存在 `<work>/route-plan.json` 时，第 7 步会自动先做 `plan-check`（有格式/引用错误或物理冲突时报错 `RTE-P01` 并停止），校验通过后将其传给 `wish route --plan` 执行布线；
+  - `state.json` 跟踪 `route-plan.json`、`routes.json`、`design.json` 的哈希，任何变动按现有规则使对应步骤与 `verified`（已校验）失效并可在重新验证后恢复。
+- **失败试选项**：布不通时 `RTE-R01` 与试选项逻辑不变，试选项始终只跑单方案（不用多方案）。
 - 布通：`routes.json` = 模型写的条目 + 工具条目（带 `"auto": true`）；按它重新展开，再见缝补 GND 缝合过孔（L2、L3 的缝合过孔从第 6 步挪到这里，
   免得先占掉块间通道），写 `design.json`、`geometry.json`；然后 drc-lite 没有错误、整板完全连通才算通过。
   `meta.wishboard.routing` 记布线器版本、网格、输入哈希、每个网络的结果、收窄位置和工具走线的下标范围；耗时只写在 `reports/route.json`

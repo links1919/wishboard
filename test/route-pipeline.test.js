@@ -2,6 +2,7 @@
 //   9. 缝合过孔在 L2 下挪到布线之后（第 6 步没有，第 7 步布线、扇出之后才补）；扇出本身见 route-cli.test.js；
 //  10. L2 回放跑到第 8 步（见 case-replay.test.js）；L3 的模型走线被保留；布不通 → 改 floorplan.json → 回到第 5 步；
 //  11. 基准 B1、B2 的阈值断言；B3 的基本断言（审核意见 2.4、3.1）。
+import './setup.js';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import { runCheck } from '../src/pipeline/runner.js';
 import { loadState } from '../src/pipeline/state.js';
 import { expandWork } from '../src/pipeline/impl/expand.js';
 import { run as routeStep } from '../src/pipeline/impl/route.js';
+import { reviewShow, reviewDone } from '../src/route/review.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 import { setPath } from '../src/route/router.js';
 import { runDrcLite } from '../src/drc-lite/check.js';
@@ -66,14 +68,16 @@ test('L2：第 6 步的展开结果没有缝合过孔；第 7 步之后有，并
   assert.equal(runDrcLite(d7, g7).errors.length, 0);
 });
 
-// ---------------------------------------------------------------- 10. L3 保留模型走线；布不通 → 回到第 5 步
-test('L3：routes.json 里模型写的走线原样保留（没有 auto），其余网络由 wish route 补齐；再跑一次只替换工具走线、结果逐字节相同', async () => {
+// ---------------------------------------------------------------- 10. L3 保留模型走线 + 要求看图复查；布不通 → 回到第 5 步
+test('L3：routes.json 可不写；写了则原样保留模型走线；布完要求 review show + review done 才通过，通过后重跑 design.json 逐字节不变', async () => {
   const work = await copyOfL2();
   const model = { net: 'VBUS', layer: 1, width: 20, from: 'usb.VBUS', to: 'chg.VIN', note: '模型写的' };
   fs.writeFileSync(path.join(work, 'routes.json'), `${JSON.stringify({ version: 1, tracks: [model] }, null, 2)}\n`);
   const ctx = { work, level: 'L3', state: loadState(work) };
   const r1 = routeStep(ctx);
-  assert.equal(r1.ok, true, r1.issues.map((i) => `${i.code} ${i.msg}`).join('\n'));
+  // 04e 第 5.2 节：L3 布完后要求看图并 review done 才通过（RTE-V01），但设计、走线与 review 目录已写出
+  assert.equal(r1.ok, false);
+  assert.deepEqual(r1.issues.map((i) => i.code), ['RTE-V01']);
   assert.ok(r1.notes.some((n) => n.includes('保留 routes.json 里模型写的 1 条走线')));
   const routes = readJson(path.join(work, 'routes.json'));
   assert.deepEqual(routes.tracks[0], model, '模型走线原样保留，排在最前');
@@ -84,15 +88,26 @@ test('L3：routes.json 里模型写的走线原样保留（没有 auto），其�
   const routing = d.meta.wishboard.routing;
   assert.equal(routing.nets.find((n) => n.net === 'VBUS').status, 'already', 'VBUS 由模型连通，工具不布');
   assert.deepEqual(routing.nets.filter((n) => n.status === 'routed').map((n) => n.net).sort(), ['TMR_OUT', 'VBAT', 'VSYS']);
-  const bytes = ['routes.json', 'design.json', 'geometry.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8'));
+
+  // L3 未看图直接 review done 应拒绝
+  await assert.rejects(() => reviewDone({ work, reason: '没看图就结束' }), /先看图/);
+  // 看图 + done（改 0 轮也可，须写理由）→ 再次 check 通过且 design.json 逐字节不变
+  reviewShow({ work, noPng: true });
+  await reviewDone({ work, reason: '检查整板图与热点后确认无需再改' });
+  const designBytes = fs.readFileSync(path.join(work, 'design.json'), 'utf8');
   const r2 = routeStep({ work, level: 'L3', state: loadState(work) });
-  assert.equal(r2.ok, true);
-  assert.deepEqual(['routes.json', 'design.json', 'geometry.json'].map((f) => fs.readFileSync(path.join(work, f), 'utf8')), bytes);
-  // L3 没有 routes.json → RTE-F01
+  assert.equal(r2.ok, true, r2.issues.map((i) => `${i.code} ${i.msg}`).join('\n'));
+  assert.equal(fs.readFileSync(path.join(work, 'design.json'), 'utf8'), designBytes, '再次 check 时 design.json 必须逐字节不变');
+
+  // L3 不写 routes.json 也能布通并走完（不再报 RTE-F01）
   fs.rmSync(path.join(work, 'routes.json'));
   const r3 = routeStep({ work, level: 'L3', state: loadState(work) });
   assert.equal(r3.ok, false);
-  assert.deepEqual(r3.issues.map((i) => i.code), ['RTE-F01']);
+  assert.deepEqual(r3.issues.map((i) => i.code), ['RTE-V01']);
+  reviewShow({ work, noPng: true });
+  await reviewDone({ work, reason: '不写 routes.json 从头自动布线并复查通过' });
+  const r4 = routeStep({ work, level: 'L3', state: loadState(work) });
+  assert.equal(r4.ok, true, r4.issues.map((i) => `${i.code} ${i.msg}`).join('\n'));
 });
 
 // 加强筋（竖筋夹在 led 与 osc 之间、横筋挡在上下两排之间，左侧留出绕行通道）；

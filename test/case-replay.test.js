@@ -1,4 +1,5 @@
 // 用例回放：用例 01 的 L1、L2 都跑到第 8 步 build（需要客户端）并离线 verify（L2 的第 7 步由 wish route 离线布线）；用例 04 在第 1 步查出矛盾。另测比较逻辑和“模型自己改掉矛盾”的情形。
+import './setup.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

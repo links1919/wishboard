@@ -699,8 +699,8 @@ test('04d1-12：1.6 compare 每一项容差“刚好在内”与“刚好超出�
     vias: { total: 4, nonGnd: 2, gnd: 2, thermal: 0 },
     shortJumpers: { count: 0, jumpMax: 200 },
     planes: [
-      { layer: 1, islands: 4, maxShare: 0.85, deadCount: 2, deadArea_mil2: 2000, pourableArea_mil2: 100000 },
-      { layer: 2, islands: 2, maxShare: 0.95, deadCount: 1, deadArea_mil2: 500, pourableArea_mil2: 100000 }
+      { layer: 1, islands: 4, maxShare: 0.85, liveShare: 0.98, deadCount: 2, deadArea_mil2: 2000, pourableArea_mil2: 100000 },
+      { layer: 2, islands: 2, maxShare: 0.95, liveShare: 0.995, deadCount: 1, deadArea_mil2: 500, pourableArea_mil2: 100000 }
     ],
     sensitiveZones: { count: 0, trackCount: 0, viaCount: 0 },
     length: { nonGnd_mil: 1000, total_mil: 1000, bottomNonGnd_mil: 100 },
@@ -713,21 +713,29 @@ test('04d1-12：1.6 compare 每一项容差“刚好在内”与“刚好超出�
   });
   const base = mk();
 
-  // 1) 地平面最大占比 ±1 个百分点
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], maxShare: 0.841 }, base.planes[1]] })).verdict, 'same');
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], maxShare: 0.839 }, base.planes[1]] })).verdict, 'worse');
+  // 1) 底层地平面最大占比 ±1 个百分点；顶层最大占比仅参考不参与判定（04e 第 2.1 节）
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], maxShare: 0.941 }] })).verdict, 'same');
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], maxShare: 0.939 }] })).verdict, 'worse');
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], maxShare: 0.40 }, base.planes[1]] })).verdict, 'same');
 
-  // 2) 岛数 ±1
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], islands: 5 }, base.planes[1]] })).verdict, 'same');
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], islands: 6 }, base.planes[1]] })).verdict, 'worse');
+  // 1b) 顶层接地铜占比 ±1 个百分点
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], liveShare: 0.971 }, base.planes[1]] })).verdict, 'same');
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], liveShare: 0.969 }, base.planes[1]] })).verdict, 'worse');
 
-  // 3) 死铜个数 ±1
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadCount: 3 }, base.planes[1]] })).verdict, 'same');
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadCount: 4 }, base.planes[1]] })).verdict, 'worse');
+  // 2) 底层岛数 ±1；顶层岛数仅参考不参与判定
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], islands: 3 }] })).verdict, 'same');
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], islands: 4 }] })).verdict, 'worse');
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], islands: 25 }, base.planes[1]] })).verdict, 'same');
 
-  // 4) 死铜面积 ±该层可铺面积的 1%（100000 * 1% = 1000 mil²）
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadArea_mil2: 2999 }, base.planes[1]] })).verdict, 'same');
-  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadArea_mil2: 3001 }, base.planes[1]] })).verdict, 'worse');
+  // 3) 底层死铜个数 ±1；顶层死铜个数仅参考不参与判定（审核意见第 1 节）
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], deadCount: 2 }] })).verdict, 'same');
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], deadCount: 3 }] })).verdict, 'worse');
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadCount: 9 }, base.planes[1]] })).verdict, 'same');
+
+  // 4) 底层死铜面积 ±该层可铺面积的 1%（100000 * 1% = 1000 mil²）；顶层死铜面积仅参考不参与判定
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], deadArea_mil2: 1499 }] })).verdict, 'same');
+  assert.equal(compareRouting(base, mk({ planes: [base.planes[0], { ...base.planes[1], deadArea_mil2: 1501 }] })).verdict, 'worse');
+  assert.equal(compareRouting(base, mk({ planes: [{ ...base.planes[0], deadArea_mil2: 8000 }, base.planes[1]] })).verdict, 'same');
 
   // 5) 线长 ±1%（1000 * 1% = 10 mil）
   assert.equal(compareRouting(base, mk({ length: { ...base.length, nonGnd_mil: 1009 } })).verdict, 'same');

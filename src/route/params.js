@@ -4,6 +4,58 @@
 
 export const ROUTER_VERSION = '2.0.0';
 
+/** 多方案布线的有序参数清单（第 1 个固定为默认参数；由 B1～B3、T1、S1、B5 实验筛选确定，仅保留至少在一块板上胜出或与胜者“需要判断”的通用方案，任务 04e 第 3 节与审核意见第 1 节）。 */
+export const ROUTE_VARIANTS = Object.freeze([
+  Object.freeze({
+    id: 'default',
+    name: '默认参数',
+    rationale: '默认平衡参数（--variants 1 保持原行为与哈希；在 B1、B2 与高密度双层板上胜出）',
+    params: Object.freeze({})
+  }),
+  Object.freeze({
+    id: 'clean-bend',
+    name: '严控弯与斜线',
+    rationale: '提高拐弯与斜线代价，优先减少弯数与长斜线（在 B3、S1 胜出）',
+    params: Object.freeze({ cost: Object.freeze({ turn: 35, diagonal: 1.48 }) })
+  }),
+  Object.freeze({
+    id: 'avoid-tee',
+    name: '少 T 接头串珠',
+    rationale: '加大中段分叉（T 接头）与拐弯罚分并加快协商，引导焊盘到焊盘串珠连接（在 T1 胜出，在密板上与胜者互为“需要判断”）',
+    params: Object.freeze({ presentGrowth: 2.0, historyInc: 1.4, cost: Object.freeze({ tee: 220, teePower: 140, turn: 28 }) })
+  }),
+  Object.freeze({
+    id: 'fast-neg',
+    name: '快收敛协商',
+    rationale: '加快 PathFinder 拥挤罚分增长，探索更少超限斜线与顶层死铜的替代通道（在密板上与胜者互为“需要判断”）',
+    params: Object.freeze({ presentGrowth: 2.0, historyInc: 1.4 })
+  }),
+  Object.freeze({
+    id: 'strict-gnd',
+    name: '强保底层地平面',
+    rationale: '提高进底层一次性入口代价与逆向罚分，保护底层地平面完整并压低非地过孔（在密板上与胜者互为“需要判断”）',
+    params: Object.freeze({ presentGrowth: 2.0, historyInc: 1.4, cost: Object.freeze({ gndLayerEntry: 900, wrongDir: 2.5 }) })
+  }),
+  Object.freeze({
+    id: 'neg-present',
+    name: '强即时拥挤避让',
+    rationale: '加快当前拥挤系数增长步长，促使拥挤走廊内多网尽早分流以减少总弯数（在密板上与胜者互为“需要判断”）',
+    params: Object.freeze({ presentGrowth: 2.3, historyInc: 1.2 })
+  })
+]);
+
+export const DEFAULT_MULTI_VARIANTS = ROUTE_VARIANTS.length;
+
+/** 解析流水线 L2/L3 与考试方式 C复查的默认多方案数：显式环境变量 WISH_ROUTE_VARIANTS 优先，否则使用全部清单方案。 */
+export function resolveDefaultMultiVariants() {
+  const envVal = process.env.WISH_ROUTE_VARIANTS;
+  if (envVal !== undefined && envVal !== '') {
+    const n = Number(envVal);
+    if (Number.isInteger(n) && n >= 1 && n <= ROUTE_VARIANTS.length) return n;
+  }
+  return DEFAULT_MULTI_VARIANTS;
+}
+
 export const DEFAULTS = Object.freeze({
   grid: 5, // 网格，mil
   maxNegotiate: 20, // PathFinder 协商式布线最大轮数（0 = 退回顺序拆线重布）

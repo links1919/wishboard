@@ -168,6 +168,7 @@ export class Space {
     this.fixDist = new Float32Array(g.N).fill(Infinity);
     this.bodyZone = new Int16Array(g.N);
     this.bodyMask = new Uint32Array(g.N);
+    this.connFlag = new Uint8Array(g.N);
     this.blockZone = new Int16Array(g.N);
     this.connectors = [];
     const reach = this.p.connectorZone + 40;
@@ -182,7 +183,7 @@ export class Space {
       for (const fp of fix) {
         const r = fp.rect;
         const shape = { type: 'poly', points: [[r.x1, r.y1], [r.x2, r.y1], [r.x2, r.y2], [r.x1, r.y2]] };
-        g.forEachNear(shape, reach, (c, d) => { if (d < this.fixDist[c]) this.fixDist[c] = d; });
+        g.forEachNear(shape, reach, (c, d) => { if (d < this.fixDist[c]) { this.fixDist[c] = d; this.connFlag[c] |= 1; } });
       }
       if (part.padEnv) {
         const { i1, i2, j1, j2 } = g.range(part.padEnv.x1, part.padEnv.y1, part.padEnv.x2, part.padEnv.y2);
@@ -191,6 +192,7 @@ export class Space {
             const c = g.cell(i, j);
             if (!this.bodyZone[c]) this.bodyZone[c] = id;
             if (bit) this.bodyMask[c] |= bit;
+            this.connFlag[c] |= 2;
           }
         }
       }

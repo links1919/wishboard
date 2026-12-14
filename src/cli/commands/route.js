@@ -215,6 +215,163 @@ async function runPlanCheck(argv, io) {
   return res.ok ? 0 : 1;
 }
 
+async function runReview(argv, io) {
+  const action = argv[0];
+  const rest = argv.slice(1);
+  const mod = await import('../../route/index.js');
+
+  if (action === 'start') {
+    const a = parseArgs(rest, {
+      values: ['design', 'geometry', 'dir', 'work', 'plan', 'variants', 'max-rounds', 'concurrency'],
+      flags: ['keep', 'strip-tracks', 'json', 'no-png']
+    });
+    const { MAX_VARIANTS } = await import('../../route/index.js');
+    const variants = a.variants !== undefined ? Math.round(num(a.variants, 'variants', 1, MAX_VARIANTS)) : undefined;
+    const maxRounds = a['max-rounds'] !== undefined ? Math.round(num(a['max-rounds'], 'max-rounds', 1, 50)) : undefined;
+    const concurrency = a.concurrency !== undefined ? Math.round(num(a.concurrency, 'concurrency', 1, 64)) : undefined;
+    const res = await mod.reviewStart({
+      dir: a.dir || null,
+      work: a.work || null,
+      design: a.design || null,
+      geometry: a.geometry || null,
+      plan: a.plan || null,
+      variants,
+      concurrency,
+      maxRounds,
+      keep: a.keep ? true : undefined,
+      stripTracks: !!a['strip-tracks'],
+      noPng: !!a['no-png']
+    });
+    if (a.json) io.stdout(JSON.stringify({ ok: res.ok, reviewDir: displayPath(res.reviewDir), review: res.review }, null, 2));
+    else io.stdout(mod.formatReviewStart(res));
+    return 0;
+  }
+
+  if (action === 'show') {
+    const a = parseArgs(rest, {
+      values: ['dir', 'work', 'version', 'zoom'],
+      flags: ['congestion', 'json', 'no-png']
+    });
+    const res = mod.reviewShow({
+      dir: a.dir || null,
+      work: a.work || null,
+      version: a.version || null,
+      zoom: a.zoom || null,
+      congestion: !!a.congestion,
+      noPng: !!a['no-png']
+    });
+    if (a.json) {
+      io.stdout(JSON.stringify({
+        ok: true,
+        version: res.version,
+        current: res.review.current,
+        routesHash: res.routesHash,
+        roundsUsed: res.review.roundsUsed,
+        maxRounds: res.review.maxRounds,
+        preview: res.preview,
+        hotspots: res.hotspots.hotspots,
+        alternatives: res.review.alternatives.map((id) => res.review.versions[id])
+      }, null, 2));
+    } else {
+      io.stdout(mod.formatReviewShow(res));
+    }
+    return 0;
+  }
+
+  if (action === 'try') {
+    const a = parseArgs(rest, {
+      values: ['dir', 'work', 'goal', 'edits', 'plan', 'only', 'from', 'release'],
+      flags: ['json', 'no-png']
+    });
+    const res = await mod.reviewTry({
+      dir: a.dir || null,
+      work: a.work || null,
+      goal: a.goal || '',
+      edits: a.edits || null,
+      plan: a.plan || null,
+      only: a.only || null,
+      from: a.from || null,
+      release: a.release || null,
+      noPng: !!a['no-png']
+    });
+    if (a.json) {
+      io.stdout(JSON.stringify({
+        ok: res.ok,
+        rejected: res.rejected,
+        consumedRound: res.consumedRound,
+        version: res.version || null,
+        current: res.review.current,
+        autoAdopted: !!res.autoAdopted,
+        roundsUsed: res.review.roundsUsed,
+        maxRounds: res.review.maxRounds,
+        cmpFrom: res.cmpFrom || null,
+        cmpBase: res.cmpBase || null,
+        failures: res.failures || null,
+        beforePreview: res.beforePreview || null,
+        afterPreview: res.afterPreview || null
+      }, null, 2));
+    } else {
+      io.stdout(mod.formatReviewTry(res));
+    }
+    return res.ok ? 0 : 1;
+  }
+
+  if (action === 'pick') {
+    const a = parseArgs(rest, {
+      positional: 1,
+      values: ['dir', 'work', 'version', 'reason'],
+      flags: ['json']
+    });
+    const version = a._[0] || a.version;
+    const res = mod.reviewPick({
+      dir: a.dir || null,
+      work: a.work || null,
+      version,
+      reason: a.reason || ''
+    });
+    if (a.json) {
+      io.stdout(JSON.stringify({
+        ok: true,
+        version: res.version,
+        reason: res.reason,
+        worseNotice: res.worseNotice,
+        cmpBase: res.cmpBase
+      }, null, 2));
+    } else {
+      io.stdout(mod.formatReviewPick(res));
+    }
+    return 0;
+  }
+
+  if (action === 'done') {
+    const a = parseArgs(rest, {
+      values: ['dir', 'work', 'reason'],
+      flags: ['json']
+    });
+    const res = await mod.reviewDone({
+      dir: a.dir || null,
+      work: a.work || null,
+      reason: a.reason || ''
+    });
+    if (a.json) {
+      io.stdout(JSON.stringify({
+        ok: true,
+        finalVersion: res.finalVersion,
+        routesHash: res.routesHash,
+        finalPath: displayPath(res.finalPath),
+        reportPath: displayPath(res.reportPath),
+        worseNotice: res.worseNotice,
+        pipelineSync: res.pipelineSync || null
+      }, null, 2));
+    } else {
+      io.stdout(mod.formatReviewDone(res));
+    }
+    return 0;
+  }
+
+  throw new InputError('wish route review 需要子命令：start | show | try | pick | done（详见 docs/route-review.md）');
+}
+
 async function routeCmd(argv, io) {
   const sub = argv[0];
   if (sub === 'compare') return runCompare(argv.slice(1), io);
@@ -222,9 +379,10 @@ async function routeCmd(argv, io) {
   if (sub === 'hotspots') return runHotspots(argv.slice(1), io);
   if (sub === 'preview') return runPreview(argv.slice(1), io);
   if (sub === 'plan-check') return runPlanCheck(argv.slice(1), io);
+  if (sub === 'review') return runReview(argv.slice(1), io);
 
   const a = parseArgs(argv, {
-    values: ['design', 'geometry', 'out', 'plan', 'only', 'nets', 'release', 'grid', 'max-ripup', 'report', 'explain', 'sketch', 'preview', 'zoom'],
+    values: ['design', 'geometry', 'out', 'plan', 'only', 'nets', 'release', 'grid', 'max-ripup', 'variants', 'concurrency', 'report', 'explain', 'sketch', 'preview', 'zoom'],
     flags: ['strip-tracks', 'json', 'no-fanout', 'no-stitch', 'congestion', 'no-png']
   });
   if (!a.design || !a.geometry) throw new InputError('wish route 需要 --design <design.json> 和 --geometry <geometry.json>');
@@ -235,6 +393,9 @@ async function routeCmd(argv, io) {
   const params = {};
   if (a.grid !== undefined) params.grid = num(a.grid, 'grid', 1, 50);
   if (a['max-ripup'] !== undefined) params.maxRipup = Math.round(num(a['max-ripup'], 'max-ripup', 0, 1000));
+  const { MAX_VARIANTS } = await import('../../route/index.js');
+  const variants = a.variants !== undefined ? Math.round(num(a.variants, 'variants', 1, MAX_VARIANTS)) : 1;
+  const concurrency = a.concurrency !== undefined ? Math.round(num(a.concurrency, 'concurrency', 1, 64)) : undefined;
   const nets = a.nets ? a.nets.split(',').map((s) => s.trim()).filter(Boolean) : null;
   const release = a.release ? a.release.split(',').map((s) => s.trim()).filter(Boolean) : [];
   let planDoc = null;
@@ -244,14 +405,17 @@ async function routeCmd(argv, io) {
   }
   const design = loadDesign(a.design);
   const geometry = loadGeometry(a.geometry);
-  const { routeDesign, formatRoute, formatExplain, renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } = await import('../../route/index.js');
+  const { routeDesign, routeVariants, formatRoute, formatExplain, renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } = await import('../../route/index.js');
   const wb = design.meta && design.meta.wishboard;
-  const r = routeDesign(design, geometry, {
+  const routeOpts = {
     stripTracks: !!a['strip-tracks'], nets, release, plan: planDoc, only: a.only || null,
     params, fanout: !a['no-fanout'], stitch: !a['no-stitch'],
     explain: a.explain || null, sketch: a.sketch || null,
     floorplan: wb && wb.floorplan && wb.floorplan.blocks ? wb.floorplan : null, context: 'standalone'
-  });
+  };
+  const r = variants > 1
+    ? await routeVariants(design, geometry, { ...routeOpts, variants, concurrency })
+    : routeDesign(design, geometry, routeOpts);
   if (a.out) writeOut(a.out, formatJson(r.design));
   if (a.preview) {
     const dir = path.resolve(a.preview);
@@ -285,24 +449,23 @@ async function routeCmd(argv, io) {
 export const command = {
   name: 'route',
   order: 8,
-  summary: '离线布线器与改线工具：协商式布线、plan-check 规划校验、compare 比较、hotspots 最差位置、edit 修改、preview 预览',
+  summary: '离线布线器与改线工具：多方案布线、review 复查回路、plan-check、compare、hotspots、edit、preview',
   usage: [
-    'node bin/wish.js route --design <d.json> --geometry <g.json> [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks] [--release A,B] [--preview <dir>] [--json]',
+    'node bin/wish.js route --design <d.json> --geometry <g.json> [--variants 1..6] [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks]',
+    'node bin/wish.js route review <start|show|try|pick|done> (--dir <目录> | --work <工作目录>) [...]',
     'node bin/wish.js route plan-check <route-plan.json> --design <d.json> --geometry <g.json> [--json]',
     'node bin/wish.js route compare <a.json> <b.json> [--geometry <g.json>] [--json]',
-    'node bin/wish.js route hotspots --design <d.json> --geometry <g.json> [--kind <类别>] [--top 10] [--preview <dir>] [--zoom @C3:F4] [--json]',
-    'node bin/wish.js route edit --design <d.json> --geometry <g.json> --edits <edits.json> --out <new.json> [--release A,B] [--preview <dir>] [--json]'
+    'node bin/wish.js route hotspots --design <d.json> --geometry <g.json> [--kind <类别>] [--top 10] [--preview <dir>] [--zoom @C3:F4]',
+    'node bin/wish.js route edit --design <d.json> --geometry <g.json> --edits <edits.json> --out <new.json> [--release A,B] [--preview <dir>]'
   ],
   options: [
-    '--out 文件 / --plan 文件 / --only 网络或区域  输出设计、加载规划、按网络/区域局部重布',
-    '--strip-tracks / --release A,B  清空重布 / 显式放开手动走线（model/author）',
-    '--nets A,B / --grid mil / --max-ripup N / --no-fanout / --no-stitch  布线选项',
-    '--explain 网络 [--sketch "..."]  打印代价明细并与草图对比',
-    '--preview 目录 [--zoom 区域] [--congestion] [--no-png] / --report 文件 / --json  预览与报告'
+    '--variants 1..6 / --out / --plan / --only  多方案并行布线、输出设计、规划与局部重布',
+    '--strip-tracks / --release A,B / --nets / --grid / --no-fanout / --no-stitch  布线与保护选项',
+    '--explain 网络 [--sketch "..."] / --preview 目录 [--zoom 区域] [--no-png] / --report / --json'
   ],
   examples: ['node bin/wish.js route --design runs/2026-12-06_opus-5.5_555/design/design.json --geometry runs/2026-12-06_opus-5.5_555/design/geometry-v2.json'],
   notes: [
-    '手动走线与 locks 逐字节受保护；详见 docs/route.md、docs/route-plan.md、docs/route-edit.md。'
+    '详见 docs/route.md、docs/route-review.md、docs/route-plan.md、docs/route-edit.md。'
   ],
   exit: '0 全部布通；1 有网络布不通或 edit/plan-check 冲突；2 输入错误',
   run: routeCmd

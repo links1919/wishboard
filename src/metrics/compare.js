@@ -1,18 +1,21 @@
-// 布线质量逐级比较（任务 04d1 第 2.1 节）：wish route compare 与 wish route edit 报告共用。
+// 布线质量逐级比较（任务 04d1 第 2.1 节 + 任务 04e 审核意见第 1 节）：wish route compare、route edit 与多方案/复查共用。
 // 优先级：
 //   1. 能不能用：DRC 错误、没布通的网络（无容差）；
-//   2. 电气：晶振和电感下方的其他网络（无容差）、地平面碎裂（最大占比容差 1 个百分点，岛数、死铜数/面积）；
-//   3. 美观和代价：非地过孔、短跳线、线长（容差 1%）、弯数、斜线例外。
+//   2. 电气：晶振和电感下方的其他网络（无容差）、地平面质量：
+//      - 底层（默认主地平面）：最大占比（±1 个百分点）、岛数（±1）、死铜数（±1）、死铜面积（±可铺面积 1%）；
+//      - 顶层：只看接到地的铜占可铺面积的比例（±1 个百分点）；最大占比、岛数、死铜数、死铜面积照常输出，标“参考，不参与判定”；
+//   3. 美观和代价：非地过孔、短跳线、线长（容差 1%）、弯数、小台阶+锯齿、斜线例外。
 import * as G from '../geom/index.js';
 
 export const COMPARE_DEFAULTS = {
-  planeMaxShareTol: 0.01,      // 1 个百分点（WishBoard 默认值，待校准）
-  planeIslandsTol: 1,          // ±1 个（WishBoard 默认值，待校准）
-  planeDeadCountTol: 1,        // ±1 个（WishBoard 默认值，待校准）
-  planeDeadAreaShareTol: 0.01, // 该层可铺面积的 1%（WishBoard 默认值，待校准）
-  lengthRelTol: 0.01,          // ±1%（WishBoard 默认值，待校准）
-  bendsRelTol: 0.02,           // ±2%（WishBoard 默认值，待校准）
-  bendsAbsTol: 2,              // 至少 ±2 个（WishBoard 默认值，待校准）
+  planeMaxShareTol: 0.01,      // 底层最大占比 ±1 个百分点（WishBoard 默认值，待校准）
+  planeLiveShareTol: 0.01,     // 顶层接地铜占比 ±1 个百分点（WishBoard 默认值，待校准；与死铜面积占比 ±1% 同口径，避免单条信号走线微小扰动触发误判）
+  planeIslandsTol: 1,          // 底层岛数 ±1 个（WishBoard 默认值，待校准）
+  planeDeadCountTol: 1,        // 死铜数 ±1 个（WishBoard 默认值，待校准）
+  planeDeadAreaShareTol: 0.01, // 死铜面积 ±该层可铺面积的 1%（WishBoard 默认值，待校准）
+  lengthRelTol: 0.01,          // 线长 ±1%（WishBoard 默认值，待校准）
+  bendsRelTol: 0.02,           // 弯数 ±2%（WishBoard 默认值，待校准）
+  bendsAbsTol: 2,              // 弯数至少 ±2 个（WishBoard 默认值，待校准）
   tolNote: 'WishBoard 默认值，待校准'
 };
 
@@ -25,6 +28,7 @@ export const VERDICT_CN = {
 
 const r3 = (v) => (v == null ? null : G.round(v, 3));
 const r4 = (v) => (v == null ? null : G.round(v, 4));
+const r5 = (v) => (v == null ? null : G.round(v, 5));
 
 /**
  * 单项指标比较：比较 b 相对 a 是 better / worse / same。
@@ -47,6 +51,7 @@ function summarizeTier(tier, name, items) {
   let better = 0;
   let worse = 0;
   for (const it of items) {
+    if (it.referenceOnly) continue;
     if (it.status === 'better') better += 1;
     else if (it.status === 'worse') worse += 1;
   }
@@ -59,17 +64,37 @@ function summarizeTier(tier, name, items) {
 
 function planeByLayer(metrics, layer) {
   const list = metrics.planes || [];
-  return list.find((p) => p.layer === layer) || { layer, islands: 0, maxShare: null, deadCount: 0, deadArea_mil2: 0 };
+  return list.find((p) => p.layer === layer) || { layer, islands: 0, maxShare: null, liveShare: null, deadCount: 0, deadArea_mil2: 0 };
+}
+
+function pourableAreaOf(p) {
+  if (!p) return null;
+  if (p.pourableArea_mil2 != null) return p.pourableArea_mil2;
+  if (p.totalCells != null) return p.totalCells * 100;
+  return null;
+}
+
+/** 计算某层“接到地的铜占可铺面积的比例”：优先读 liveShare，缺省时按 1 - deadArea/pourableArea 推算。 */
+function liveShareOf(p) {
+  if (!p) return null;
+  if (p.liveShare != null) return p.liveShare;
+  const pourable = pourableAreaOf(p);
+  if (pourable != null && pourable > 0 && p.deadArea_mil2 != null) {
+    return r5(Math.max(0, Math.min(1, (pourable - p.deadArea_mil2) / pourable)));
+  }
+  if (p.maxShare != null && (p.deadArea_mil2 || 0) === 0 && (p.deadCount || 0) === 0) return 1;
+  return null;
 }
 
 /**
  * 比较两份布线质量指标（b 相对 a）。
  * @param {object} a measureRouting 的返回值
  * @param {object} b measureRouting 的返回值
- * @param {{ planeMaxShareTol?: number, lengthRelTol?: number }} [opts]
+ * @param {{ planeMaxShareTol?: number, planeLiveShareTol?: number, lengthRelTol?: number }} [opts]
  */
 export function compareRouting(a, b, opts = {}) {
   const planeMaxShareTol = opts.planeMaxShareTol ?? COMPARE_DEFAULTS.planeMaxShareTol;
+  const planeLiveShareTol = opts.planeLiveShareTol ?? COMPARE_DEFAULTS.planeLiveShareTol;
   const planeIslandsTol = opts.planeIslandsTol ?? COMPARE_DEFAULTS.planeIslandsTol;
   const planeDeadCountTol = opts.planeDeadCountTol ?? COMPARE_DEFAULTS.planeDeadCountTol;
   const planeDeadAreaShareTol = opts.planeDeadAreaShareTol ?? COMPARE_DEFAULTS.planeDeadAreaShareTol;
@@ -79,7 +104,16 @@ export function compareRouting(a, b, opts = {}) {
 
   const item = (key, label, va, vb, cfg) => {
     const c = cmpMetric(va, vb, cfg);
-    return { key, label, a: va, b: vb, delta: c.delta, status: c.status, ...(cfg.tolLabel ? { tolerance: cfg.tolLabel } : {}) };
+    return {
+      key,
+      label,
+      a: va,
+      b: vb,
+      delta: c.delta,
+      status: cfg.referenceOnly ? 'info' : c.status,
+      ...(cfg.referenceOnly ? { referenceOnly: true, note: cfg.note || '参考，不参与判定' } : {}),
+      ...(cfg.tolLabel ? { tolerance: cfg.tolLabel } : {})
+    };
   };
 
   // 第 1 级：能不能用（无容差）
@@ -92,29 +126,61 @@ export function compareRouting(a, b, opts = {}) {
   const t2Items = [
     item('sensitiveForeign', '晶振/电感下方异网铜', a.sensitiveZones.count, b.sensitiveZones.count, { lowerIsBetter: true, absTol: 0 })
   ];
-  for (const layer of [1, 2]) {
-    const pa = planeByLayer(a, layer);
-    const pb = planeByLayer(b, layer);
-    const ln = layer === 1 ? '顶层' : '底层';
-    const pourable = pa.pourableArea_mil2 ?? (pa.totalCells != null ? pa.totalCells * 100 : null) ?? pb.pourableArea_mil2 ?? (pb.totalCells != null ? pb.totalCells * 100 : 0);
+  // 顶层（层 1）：只看“接到地的铜占可铺面积的比例”（±1 个百分点）；死铜数、死铜面积、最大占比与岛数照常输出，标“参考，不参与判定”
+  {
+    const pa = planeByLayer(a, 1);
+    const pb = planeByLayer(b, 1);
+    t2Items.push(
+      item('planeL1LiveShare', '顶层接地铜占比', liveShareOf(pa), liveShareOf(pb), {
+        lowerIsBetter: false,
+        absTol: planeLiveShareTol,
+        tolLabel: `±${r3(planeLiveShareTol * 100)} 个百分点（${COMPARE_DEFAULTS.tolNote}）`
+      }),
+      item('planeL1DeadCount', '顶层地平面死铜数', pa.deadCount, pb.deadCount, {
+        lowerIsBetter: true,
+        referenceOnly: true,
+        note: '参考，不参与判定'
+      }),
+      item('planeL1DeadArea', '顶层地平面死铜面积(mil²)', pa.deadArea_mil2, pb.deadArea_mil2, {
+        lowerIsBetter: true,
+        referenceOnly: true,
+        note: '参考，不参与判定'
+      }),
+      item('planeL1MaxShare', '顶层地平面最大占比', pa.maxShare, pb.maxShare, {
+        lowerIsBetter: false,
+        referenceOnly: true,
+        note: '参考，不参与判定'
+      }),
+      item('planeL1Islands', '顶层地平面岛数', pa.islands, pb.islands, {
+        lowerIsBetter: true,
+        referenceOnly: true,
+        note: '参考，不参与判定'
+      })
+    );
+  }
+  // 底层（层 2，默认主地平面）：维持原判定（最大占比、岛数、死铜数、死铜面积）
+  {
+    const pa = planeByLayer(a, 2);
+    const pb = planeByLayer(b, 2);
+    const pourable = pourableAreaOf(pa) ?? pourableAreaOf(pb) ?? 0;
     const deadAreaTol = pourable > 0 ? pourable * planeDeadAreaShareTol : 0;
     t2Items.push(
-      item(`planeL${layer}MaxShare`, `${ln}地平面最大占比`, pa.maxShare, pb.maxShare, {
+      item('planeL2MaxShare', '底层地平面最大占比', pa.maxShare, pb.maxShare, {
         lowerIsBetter: false,
         absTol: planeMaxShareTol,
         tolLabel: `±${r3(planeMaxShareTol * 100)} 个百分点（${COMPARE_DEFAULTS.tolNote}）`
       }),
-      item(`planeL${layer}Islands`, `${ln}地平面岛数`, pa.islands, pb.islands, {
+      item('planeL2Islands', '底层地平面岛数', pa.islands, pb.islands, {
         lowerIsBetter: true,
         absTol: planeIslandsTol,
         tolLabel: `±${planeIslandsTol}（${COMPARE_DEFAULTS.tolNote}）`
       }),
-      item(`planeL${layer}DeadCount`, `${ln}地平面死铜数`, pa.deadCount, pb.deadCount, {
+      item('planeL2DeadCount', '底层地平面死铜数', pa.deadCount, pb.deadCount, {
         lowerIsBetter: true,
         absTol: planeDeadCountTol,
         tolLabel: `±${planeDeadCountTol}（${COMPARE_DEFAULTS.tolNote}）`
       }),
-      item(`planeL${layer}DeadArea`, `${ln}地平面死铜面积(mil²)`, pa.deadArea_mil2, pb.deadArea_mil2, {
+      item('planeL2DeadArea', '底层地平面死铜面积(mil²)', pa.deadArea_mil2, pb.deadArea_mil2, {
         lowerIsBetter: true,
         absTol: deadAreaTol,
         tolLabel: `±${r3(planeDeadAreaShareTol * 100)}% 可铺面积（${Math.round(deadAreaTol)} mil²，${COMPARE_DEFAULTS.tolNote}）`
@@ -155,6 +221,7 @@ export function compareRouting(a, b, opts = {}) {
     decidedByName: deciding ? deciding.name : null,
     tolerances: {
       planeMaxShare: planeMaxShareTol,
+      planeLiveShare: planeLiveShareTol,
       planeIslands: planeIslandsTol,
       planeDeadCount: planeDeadCountTol,
       planeDeadAreaShare: planeDeadAreaShareTol,
@@ -169,7 +236,7 @@ export function compareRouting(a, b, opts = {}) {
 
 function fmtVal(key, v) {
   if (v == null) return '—';
-  if (key.endsWith('MaxShare')) return `${(v * 100).toFixed(1)}%`;
+  if (key.endsWith('Share')) return `${(v * 100).toFixed(1)}%`;
   return String(v);
 }
 
@@ -177,13 +244,14 @@ function fmtVal(key, v) {
 export function formatCompare(cmp, { labelA = 'A', labelB = 'B' } = {}) {
   const lines = [];
   lines.push(`结论（${labelB} 相对 ${labelA}）：${cmp.verdict_cn}${cmp.decidedByTier ? `（由第 ${cmp.decidedByTier} 级「${cmp.decidedByName}」决定）` : '（三级指标均在容差内持平）'}`);
-  lines.push(`容差说明：地平面最大占比 ±${(cmp.tolerances.planeMaxShare * 100).toFixed(1)} 个百分点、岛数/死铜数 ±${cmp.tolerances.planeIslands}、死铜面积 ±${(cmp.tolerances.planeDeadAreaShare * 100).toFixed(1)}% 可铺面积、线长 ±${(cmp.tolerances.lengthRel * 100).toFixed(1)}%、弯数 ±${(cmp.tolerances.bendsRel * 100).toFixed(0)}%（至少 ±${cmp.tolerances.bendsAbs}）（${cmp.tolerances.note}）；DRC、布通、晶振/电感下方异网铜、小台阶+锯齿无容差。`);
+  lines.push(`容差说明：底层最大占比 ±${(cmp.tolerances.planeMaxShare * 100).toFixed(1)} 个百分点、顶层接地铜占比 ±${(cmp.tolerances.planeLiveShare * 100).toFixed(1)} 个百分点（顶层死铜数/死铜面积/最大占比/岛数仅供参考，不参与判定）、底层岛数/底层死铜数 ±${cmp.tolerances.planeIslands}、底层死铜面积 ±${(cmp.tolerances.planeDeadAreaShare * 100).toFixed(1)}% 可铺面积、线长 ±${(cmp.tolerances.lengthRel * 100).toFixed(1)}%、弯数 ±${(cmp.tolerances.bendsRel * 100).toFixed(0)}%（至少 ±${cmp.tolerances.bendsAbs}）（${cmp.tolerances.note}）；DRC、布通、晶振/电感下方异网铜、小台阶+锯齿无容差。`);
   for (const t of cmp.tiers) {
     lines.push('');
     lines.push(`第 ${t.tier} 级 · ${t.name}：${t.verdict_cn}`);
     for (const it of t.items) {
-      const mark = it.status === 'better' ? '↑更好' : it.status === 'worse' ? '↓更差' : '·持平';
-      lines.push(`  [${mark}] ${it.label}：${fmtVal(it.key, it.a)} → ${fmtVal(it.key, it.b)}`);
+      const mark = it.referenceOnly ? '参考' : it.status === 'better' ? '↑更好' : it.status === 'worse' ? '↓更差' : '·持平';
+      const note = it.referenceOnly ? `（${it.note || '参考，不参与判定'}）` : '';
+      lines.push(`  [${mark}] ${it.label}：${fmtVal(it.key, it.a)} → ${fmtVal(it.key, it.b)}${note}`);
     }
   }
   return lines.join('\n');

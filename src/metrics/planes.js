@@ -37,7 +37,7 @@ function evalLayer(layer, obstacles, { W, H, r }, rules, isGround, opts = {}) {
       }
     }
   }
-  let count = 0; let max = 0; let total = 0; let dead = 0; let area = 0;
+  let count = 0; let max = 0; let total = 0; let dead = 0; let area = 0; let liveCells = 0;
   for (let i = 0; i < cells.length; i += 1) {
     if (cells[i] === 1) continue;
     const queue = [i];
@@ -56,15 +56,20 @@ function evalLayer(layer, obstacles, { W, H, r }, rules, isGround, opts = {}) {
     count += 1;
     total += n;
     max = Math.max(max, n);
-    if (!live) { dead += 1; area += n * step * step; }
+    if (live) liveCells += n;
+    else { dead += 1; area += n * step * step; }
   }
+  const pourableArea = total * step * step;
+  const liveArea = liveCells * step * step;
   return {
     layer,
     islands: count,
     maxShare: total ? G.round(max / total, 5) : null,
+    liveShare: total ? G.round(liveCells / total, 5) : null,
     deadCount: dead,
     deadArea_mil2: area,
-    pourableArea_mil2: total * step * step,
+    liveArea_mil2: liveArea,
+    pourableArea_mil2: pourableArea,
     totalCells: total
   };
 }

@@ -5,16 +5,17 @@
 - 流水线第 7 步：L1 保留板模板 `routes.json` 中显式声明的少量人工走线（如有，当前模板为 0 条）并由它生成其余块间网络；L2 由它布全部块间网络；L3 先保留模型在 `routes.json` 里写的走线，再由它补齐其余网络（[pipeline.md](pipeline.md) 第 2.1 节）；
 - 单独运行：给任意 design.json 布线，用于基准测试和调试，输出新文件，不修改输入。
 
-代码在 `src/route/`：`grid.js` 栅格，`space.js` 障碍/端点/规划掩码，`astar.js` 寻路（含 PathFinder 拥挤代价），`plan.js` 布线规划（`route-plan.json` 校验、编译与链拓扑检查），`post.js` 后处理，`optimize.js` 布完再优化，`via-elim.js` 消除过孔，`stitch.js` 见缝补地过孔，`explain.js` 代价解释与草图对比，`fanout.js` GND 扇出，`hotspots.js` 最差位置分析，`preview.js` 预览图与规划叠层，`router.js` 总流程（PathFinder 协商、局部重布、兜底拆线重布与复核），`diagnose.js` 失败诊断，`report.js` 文字输出，`params.js` 参数。规划接口见 [route-plan.md](route-plan.md)，基准见 [route-bench.md](route-bench.md)。
+代码在 `src/route/`：`grid.js` 栅格，`space.js` 障碍/端点/规划掩码，`astar.js` 寻路（含 PathFinder 拥挤代价），`plan.js` 布线规划（`route-plan.json` 校验、编译与链拓扑检查），`post.js` 后处理，`optimize.js` 布完再优化，`via-elim.js` 消除过孔，`stitch.js` 见缝补地过孔，`explain.js` 代价解释与草图对比，`fanout.js` GND 扇出，`hotspots.js` 最差位置分析，`preview.js` 预览图与规划叠层，`variants.js` / `variant-worker.js` 多方案并行布线，`review.js` 看图改线复查回路，`router.js` 总流程（PathFinder 协商、局部重布、兜底拆线重布与复核），`diagnose.js` 失败诊断，`report.js` 文字输出，`params.js` 参数与多方案清单。规划接口见 [route-plan.md](route-plan.md)，看图复查见 [route-review.md](route-review.md)，改线见 [route-edit.md](route-edit.md)，基准见 [route-bench.md](route-bench.md)。
 
 ## 1. 命令
 
 ```bash
 node bin/wish.js route --design <design.json> --geometry <geometry.json> [--out <routed.json>]
-    [--plan <route-plan.json>] [--only <网络列表|区域>]
+    [--variants 1..6] [--plan <route-plan.json>] [--only <网络列表|区域>]
     [--strip-tracks] [--nets VBAT,VSYS] [--grid 5] [--max-ripup 20] [--report <report.json>] [--json] [--no-fanout] [--no-stitch]
     [--release <网络列表|all>] [--preview <目录>] [--explain <网络名>] [--sketch "x1,y1;x2,y2;..."]
 
+node bin/wish.js route review <start|show|try|pick|done> [--dir <目录> | --work <工作目录>] [...]
 node bin/wish.js route plan-check --design <design.json> --geometry <geometry.json> --plan <route-plan.json> [--json]
 node bin/wish.js route preview    --design <design.json> --geometry <geometry.json> [--plan <route-plan.json>] --out <preview.svg>
 ```
@@ -22,6 +23,7 @@ node bin/wish.js route preview    --design <design.json> --geometry <geometry.js
 | 选项 | 作用 |
 |---|---|
 | `--out` | 布好的 design.json。不给就只报告。不能和输入文件相同 |
+| `--variants <1..6>` | 多方案并行布线数量，默认 `1`（保持单方案行为与 `routesHash`）；> 1 时用 `worker_threads` 并行跑固定参数清单并按 `compare` 确定性择优（见第 3.12 节） |
 | `--plan <file>` | 读取意图级布线规划 `route-plan.json`（层分工、走廊、经过点、焊盘连接顺序 `chains`、避让区、锁定，详见 [route-plan.md](route-plan.md)）；先校验格式与引用，有输入错误返回退出码 2 |
 | `--only <目标>` | 局部重布：接受逗号分隔的网络名（如 `3V3,VIN`）或区域（如 `@C3:F4`、`edge:top/150`、`200,100,800,400`），只重布目标网络并在冲突时自动挤动挡路工具网，其余网络与锁定/手画走线逐字节不动 |
 | `--strip-tracks` | 先删掉全部走线和过孔，只保留器件位置，从头布（基准 B3 用）。完全落在同网络焊盘里的过孔（导热过孔）以及 `route-plan.json` 里 `locks` 锁定的网络走线与过孔保留 |
@@ -218,6 +220,21 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 - **`--explain <网络>`**：使用与 A* 搜索及优化轮完全一致的规则罚分口径（`cellPenalties`、`viaBodyPenalty`），输出该网络最终路线的每段长度、层、方向、各项罚分（底层、板边近边/平行、连接器固定脚/本体/本体打孔、别的块、本块、转角、斜走、收窄）以及总代价；
 - **`--sketch "x1,y1;x2,y2;..."`**：在相邻拐点之间的局部走廊内用同一套 A* 规则生成草图路线（允许局部微调，支持 `@1`/`@2` 指定层），逐段做真实几何合法性检查（间距、板边、禁布区；不合法时标出具体段号和原因），并与实际路线（多端网络自动提取起止点对应的最短子路径）并排对比逐项代价。
 
+### 3.12 多方案并行布线（`--variants 1..6`，`variants.js`）与复查回路（`review.js`）
+
+单次布线受参数权衡与拥挤协商顺序影响带有一定波动，多跑几组通用参数方案择优比继续微调单一参数更划算：
+
+- **固定方案清单（`ROUTE_VARIANTS`，`src/route/params.js`）**：按固定顺序写死 6 套通用方案，第 1 个固定为默认参数（`--variants 1` 与单方案完全等价且保持原 `routesHash`）；其余 5 套通过公开基准与高密度双层板实验筛选确定，只保留至少在一块板上胜出或与胜者互为“需要判断”的方案：
+  1. `default`（`{}`）：默认平衡参数（在 B1、B2 与高密度双层板上胜出）；
+  2. `clean-bend`（`cost: { turn: 35, diagonal: 1.48 }`）：严控拐弯与斜线（在 B3、S1 胜出）；
+  3. `avoid-tee`（`presentGrowth: 2.0, historyInc: 1.4, cost: { tee: 220, teePower: 140, turn: 28 }`）：少 T 接头串珠连接（在 T1 胜出，在高密度双层板上与胜者互为“需要判断”）；
+  4. `fast-neg`（`presentGrowth: 2.0, historyInc: 1.4`）：快收敛协商，探索更少超限斜线与顶层死铜的替代通道；
+  5. `strict-gnd`（`presentGrowth: 2.0, historyInc: 1.4, cost: { gndLayerEntry: 900, wrongDir: 2.5 }`）：强保底层地平面、压低非地过孔；
+  6. `neg-present`（`presentGrowth: 2.3, historyInc: 1.2`）：强即时拥挤避让，促使拥挤走廊内尽早分流以减少总弯数。
+- **确定性并行**：通过 `worker_threads` 并行运行，并行度由 CPU 核数与可用内存自动决定（每 worker 预留 ~300 MB），但按固定索引顺序汇总，并行度 1 与最大并行度输出**逐字节相同**；
+- **择优与备选版**：从第 1 个方案开始按序调用 `compareRouting`，仅当后一个相对当前最优为“更好”（`better`）时替换（“持平”和“需要判断”均不替换）；在与最终选中版互为“需要判断”的去重方案里，按「非地过孔 + 短跳线」从少到多取前 2 个（数量相同按清单顺序）作为备选版供 `wish route review` 挑选；
+- **看图改线复查回路（`wish route review`）**：由多方案结果初始化 `v0` 与备选版，支持 `start` / `show` / `try` / `pick` / `done` 逐轮试改与回退，详细用法与看图 8 条原则见 [route-review.md](route-review.md)；流水线 L1/L2/L3 接入与走线保护规则见 [pipeline.md](pipeline.md)。
+
 ## 4. 参数和默认值
 
 参数在 `src/route/params.js`。代价单位是“折合多少 mil 顶层直线走线”：一格直走的代价 = 格长 ×（1 + 各项罚分）。未提供 `route-plan.json` 时，默认层分工为：**层 1 `signal / any`，层 2 `gnd-priority` 且优先走向沿板长轴（板宽 ≥ 板高为 `"h"`，否则 `"v"`）**。
@@ -381,9 +398,10 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 - **为什么用“PathFinder 协商 + 意图规划”替代粗网格两阶段布线**：
   - 早期小板基准（B1～B3）一次布通不需要全局粗布线，但后续真实密板（B5）暴露了“先布的电源线横穿通道、把后续大量信号逼成短跳线换层”的顺序依赖问题；
   - 04d2 升级改为采用 **PathFinder 协商式布线**（第 3.3 节）直接按真实 5 mil 细网格迭代协商拥挤代价，再辅以 **意图级规划 `route-plan.json`**（层分工、通道、`chains` 连接顺序、避让与锁定）、**按次计价的地平面入口代价**、**双 `compare` 门控消除过孔**与**见缝补地过孔**，在无需维护两套粗/细模型的前提下大幅降低过孔数并恢复两层地平面连续性；
-- **留给后续任务（04e）的工作**：
-  - 放开 L3 流水线让模型在布线前读预览图与热点、主动编写并迭代 `<work>/route-plan.json`（及用 `--only` 做局部迭代改线）；当前第 7 步与状态机已就绪（[pipeline.md](pipeline.md) 第 2.1 节），L1/L2 继续默认不生成规划文件；
-  - 大电流换层自动双过孔阵列、多锚点功能块（05b）与自动清理死头后的二次拉直。
+- **04e 新增能力与演进**：
+  - 引入多方案并行布线（`--variants 1..6`、`worker_threads` 确定性择优 + 按「非地过孔 + 短跳线」升序挑最多 2 个备选版）与看图改线复查回路（`wish route review`，[route-review.md](route-review.md)），并接入流水线 L2（可选复查，默认 3 轮）与 L3（`routes.json` 可选、强制看图复查 + `review done --reason`，默认 8 轮）及考试方式 C（[exam.md](exam.md)）；
+  - 修正 `compare` 顶层地平面口径（顶层仅按接地铜占比 ±1 个百分点判定，死铜数/死铜面积/最大占比/岛数均标参考）、`hotspots` `plane_cut`（底层保持第 2 级，顶层死铜移至第 3 级末尾且需 ≥ 0.5 个百分点门槛）与内存真实校验 `simplifiable_bend`、`edit` 工具地过孔让位与补回（守 WL-RTE-007 扇出过孔）；并对 `astar.js` 状态标记与方向展开做了纯性能重构（不改任何输出哈希）；
+  - 后续留待处理：大电流换层自动双过孔阵列、多锚点功能块（05b）、局部重布 `--only` 的工具地缝合过孔自动让位、跨轮 `edits` 走线编号 `tN` 重排提示/稳定引用，以及自动清理死头后的二次拉直。
 
 ## 9. 思路来源
 

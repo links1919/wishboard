@@ -1311,6 +1311,7 @@ export function routeDesign(design, geometry, opts = {}) {
   if (onlySpec) {
     // 1. 确定要局部重布的目标网络
     let targetNets;
+    let tooBroadWarning = null;
     if (onlySpec.mode === 'nets') {
       targetNets = onlySpec.nets.filter((n) => {
         if (lockSet.has(n)) { notes.push(`网络 ${n} 已在 locks 中锁定，--only 跳过`); return false; }
@@ -1321,6 +1322,11 @@ export function routeDesign(design, geometry, opts = {}) {
         const cu = movableToolOrig.get(n);
         return cu && netCopperTouchesRect(cu, onlySpec.rect);
       });
+      if (orderedAll.length > 0 && targetNets.length / orderedAll.length > 0.4) {
+        const pct = Math.round((targetNets.length / orderedAll.length) * 100);
+        tooBroadWarning = `按区域重布选中 ${targetNets.length}/${orderedAll.length} 个网络（${pct}% > 40%）：范围太大，比整板重布还慢，建议缩小范围或整板重布`;
+        notes.push(tooBroadWarning);
+      }
     }
     const targetSet = new Set(targetNets);
     const expandedToWholeNet = [];
@@ -1739,6 +1745,7 @@ export function routeDesign(design, geometry, opts = {}) {
       targetNets: [...targetNets].sort(byName),
       pushedNets,
       expandedToWholeNet: [...expandedToWholeNet].sort(byName),
+      ...(tooBroadWarning ? { tooBroadWarning } : {}),
       compare: null // 最终组装完成后填入
     };
   } else if (effectiveMaxNeg > 0 && ordered.length > 0) {

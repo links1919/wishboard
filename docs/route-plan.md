@@ -89,7 +89,7 @@
 ### 3.5 `locks`：锁定网络
 
 ```json
-{ "locks": [{ "nets": ["XTAL_IN", "XTAL_OUT"], "reason": "晶振走线已人工确认，后续重布不得改动" }] }
+{ "version": 1, "locks": [{ "nets": ["XTAL_IN", "XTAL_OUT"], "reason": "晶振走线已人工确认，后续重布不得改动" }] }
 ```
 
 被锁定的网络现有的走线与过孔（无论来源是 `tool`、`model` 还是 `author`）在全量布线（含 `--strip-tracks`）、优化轮、消除过孔及 `--only` 局部重布中均保持**逐字节不动**。若被锁定的网络本身在输入中尚未连通，`plan-check` 会提前给出 `LOCKED_NET_UNCONNECTED` 提醒，布线时该网络记为未布通（`ok: false`、退出码 1）并在 `report.plan.unmet` 中注明“锁定的网络本身没有连通”。
@@ -137,13 +137,14 @@ node bin/wish.js route preview --design routed.json --geometry geom.json --plan 
 
 ---
 
-## 5. 流水线集成
+## 5. 流水线集成与局部重布提醒
 
 在 WishBoard 流水线（[pipeline.md](pipeline.md)）的第 7 步（`route`）中：
 - 如果工作目录 `<work>/route-plan.json` 存在，第 7 步会自动读取它：先执行 `plan-check`（有错误时返回 `RTE-P01` 并停止），再传入 `wish route --plan` 执行布线；
 - 如果 `<work>/route-plan.json` 不存在，第 7 步按默认参数运行（与旧行为一致）；
+- 在看图复查回路（`wish route review --work <w>`，见 [route-review.md](route-review.md)）中采用带规划的版本并运行 `review done` 时，`<work>/route-plan.json` 会自动同步到该规划；
 - `state.json` 会跟踪 `route-plan.json` 的存在性与内容哈希：**新增、修改或删除 `route-plan.json`** 都会使第 7 步及后续步骤和 `verified`（已校验）状态失效，强制重新布线与校验；
-- 当前 L1/L2 流水线默认不生成 `route-plan.json`；在 L3 档位让模型自动编写规划文件将在后续任务（04e）中开放。
+- 按区域局部重布（`--only @C3:F4` 等）时，如果选中的网络数超过全板的 40%，工具会提示“范围太大，比整板重布还慢，建议缩小范围或整板重布”，并照常执行。
 
 ---
 

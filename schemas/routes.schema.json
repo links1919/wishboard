@@ -69,6 +69,14 @@
           "auto": {
             "type": "boolean",
             "description": "true 表示由 wish route 生成（模型不要写这个字段）；重新布线时会被替换"
+          },
+          "source": {
+            "enum": [
+              "model",
+              "tool",
+              "author"
+            ],
+            "description": "来源标记（由 wish route review 写回时记录；model 在输入变化重布后若仍合法会保留）"
           }
         }
       }
@@ -110,6 +118,22 @@
           "auto": {
             "type": "boolean",
             "description": "true 表示由 wish route 生成（换层过孔或 GND 扇出过孔）；重新布线时会被替换"
+          },
+          "source": {
+            "enum": [
+              "model",
+              "tool",
+              "author"
+            ],
+            "description": "来源标记（由 wish route review 写回时记录）"
+          },
+          "kind": {
+            "enum": [
+              "route",
+              "fanout",
+              "stitch"
+            ],
+            "description": "过孔用途（换层、地扇出或地缝合）"
           }
         }
       }
@@ -167,6 +191,24 @@
             "description": "true 表示由 wish route 生成；重新布线时会被替换"
           }
         }
+      }
+    },
+    "review": {
+      "type": "object",
+      "description": "由 wish route review done --work 写回的复查采用元数据；输入哈希未变时第 7 步直接恢复此版本不重布",
+      "additionalProperties": false,
+      "properties": {
+        "inputHash": { "type": "string" },
+        "routesContentHash": { "type": "string" },
+        "designRoutesHash": { "type": "string" },
+        "adoptedSnapshotSha256": { "type": ["string", "null"] },
+        "version": { "type": "string" },
+        "reason": { "type": "string" },
+        "planHash": { "type": ["string", "null"] },
+        "routerVersion": { "type": "string" },
+        "variants": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "worseThanBase": { "type": ["string", "null"] },
+        "adoptedAt": { "type": "string" }
       }
     }
   },
