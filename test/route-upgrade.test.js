@@ -824,7 +824,7 @@ test('04d2-审核2.1：--strip-tracks 保留 locks 走线与过孔；锁定未�
 });
 
 // ---------------------------------------------------------------- 审核意见 2.2：按区域局部重布多网一起协商 + “比重布前更差”首行提示
-test('04d2-审核2.2：区域内多根互相争位置的线一起进协商且过孔不增加；结果更差时首行写明', () => {
+test('04d2-审核2.2：区域内多根线先接回边界且过孔不增加；结果更差时首行写明', () => {
   // 合成板：4 根竖向信号 S1..S4 与 1 根 24 mil 粗电源线 PWR 在区域 @A1:D3 内交叉竞争
   const parts = [
     { id: 'P1', fp: 'TP', at: [80, 300, 0], pins: { 1: 'PWR' } },
@@ -859,7 +859,8 @@ test('04d2-审核2.2：区域内多根互相争位置的线一起进协商且过
   assert.equal(runDrcLite(rReg.design, b.geometry).errors.length, 0);
   assert.equal(rReg.report.localReroute.mode, 'region');
   assert.ok(rReg.report.localReroute.targetNets.length >= 4, `区域内应命中多根竞争线：${JSON.stringify(rReg.report.localReroute.targetNets)}`);
-  assert.equal(rReg.report.negotiation.enabled, true, '目标网络不止一个时必须一起进协商');
+  const expanded = rReg.report.localReroute.expandedToWholeNet;
+  assert.equal(rReg.report.negotiation.enabled, expanded.length > 1, '只有放宽为整网的多个目标一起进协商');
   const viasAfter = nonGndVias(rReg.design).length;
   assert.ok(viasAfter <= viasBefore, `区域重布后过孔不应增加（重布前 ${viasBefore}，重布后 ${viasAfter}）`);
   assert.notEqual(rReg.report.localReroute.compare.verdict, 'worse', JSON.stringify(rReg.report.localReroute.compare));

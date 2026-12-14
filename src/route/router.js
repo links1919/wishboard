@@ -1,3 +1,4 @@
+import { inspectPowerPins, describePin } from '../lint/power-pins.js';
 // wish route 的总流程（任务 04d2 升级）：
 //   1. 解析可选 route-plan.json（layers / nets / chains / avoid / locks），锁定网络与手动走线逐字节不动；
 //   2. 可选 --only <网络列表或区域> 局部重布（区域模式先只剪开区域内走线在边界接回，接不上再扩到整网；挡路的工具走线通过局部协商让位）；
@@ -26,7 +27,7 @@ import { stitchVias } from '../floorplan/expand.js';
 import { resolveProvenance, buildProvenance, isManualSource, routesHash } from './provenance.js';
 import { trackId, viaId, parseRegion } from './ref.js';
 import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
-import { compareRouting } from '../metrics/compare.js';
+import { COMPARE_DEFAULTS, compareRouting } from '../metrics/compare.js';
 import { findHotspots } from './hotspots.js';
 import { checkRoutePlan, verifyChainTopology, evaluatePlanCompliance, clipSegmentOutsideRect, segmentRectClipParam } from './plan.js';
 
@@ -52,7 +53,7 @@ export function setPath(obj, dotted, value) {
  * 把同一网络的铜分成岛（只保留含焊盘的岛），按焊盘数从多到少、再按第一个焊盘名排序。
  * @param {object[]} copper drc-lite 障碍物格式
  */
-export function islandsOf(copper) {
+export function islandsOf(copper, includeStubs = false) {
   const parent = copper.map((_, i) => i);
   const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   for (let i = 0; i < copper.length; i += 1) {
@@ -63,9 +64,9 @@ export function islandsOf(copper) {
   }
   const groups = new Map();
   copper.forEach((o, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(o); });
-  const list = [...groups.values()].filter((g) => g.some((o) => o.kind === 'pad'));
+  const list = [...groups.values()].filter((g) => includeStubs || g.some((o) => o.kind === 'pad'));
   const key = (g) => g.filter((o) => o.kind === 'pad').map(padLabel).sort(byName);
-  list.sort((a, b) => key(b).length - key(a).length || byName(key(a)[0], key(b)[0]));
+  list.sort((a, b) => key(b).length - key(a).length || byName(key(a)[0] || '', key(b)[0] || ''));
   return list;
 }
 
@@ -256,7 +257,7 @@ function connectExplicit(S, info, copper, sourceGroup, targetGroups, mode, neckA
   const arms = S.arms(copper);
   const base = {
     net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll, teeCost: info.teeCost,
-    useFixed, padOnly,
+    useFixed, padOnly, allowBusy: info.allowBusy,
     hardAvoidTrack: masks.hardAvoidTrack || null,
     avoidTrack: avoid && avoid.track ? avoid.track : null,
     layerEntryCost: info.layerEntryCost || null
@@ -367,7 +368,7 @@ function connectExplicit(S, info, copper, sourceGroup, targetGroups, mode, neckA
 function connect(S, info, pending, mode, neckAll, avoid = null, opts = {}) {
   const net = info.net;
   const copper = S.netCopper(net, S.copperObs(net, pending));
-  const groups = islandsOf(copper);
+  const groups = islandsOf(copper, info.region);
   if (groups.length < 2) return { done: true };
   let tree = groups[0];
   let rest = groups.slice(1);
@@ -478,6 +479,11 @@ function routeNet(S, info, mode, avoid = null, routeMeta = null) {
     if (!r.ok && (info.wn || mode === 'strict')) {
       expanded += r.expanded || 0;
       r = connect(S, info, pending, mode, true, avoid, { waypoints: wps });
+    }
+    // 只有常规引出和收窄都接不上，才放开已接线的窄焊盘。
+    if (!r.ok && info.wn && [...r.tree, ...r.rest.flat()].some((x) => x.kind === 'pad' && Math.min(x.w, x.h) < info.w)) {
+      expanded += r.expanded || 0;
+      r = connect(S, { ...info, allowBusy: true }, pending, mode, true, avoid, { waypoints: wps });
     }
     expanded += r.expanded || 0;
     if (wps.length) {
@@ -641,13 +647,16 @@ function standaloneTry(design, geometry, opts) {
 function clipNetCopperOutsideRect(cu, rect) {
   const keptTracks = [];
   for (const t of cu.tracks) {
-    const pts = t.points || [];
-    for (let i = 1; i < pts.length; i += 1) {
-      const a = pts[i - 1]; const b = pts[i];
-      if (G.dist(a, b) < 1e-6) continue;
-      for (const [ca, cb] of clipSegmentOutsideRect(a, b, rect)) {
-        if (G.dist(ca, cb) < 2) continue;
-        keptTracks.push({ layer: t.layer, width: t.width, points: [[r3(ca[0]), r3(ca[1])], [r3(cb[0]), r3(cb[1])]], kind: t.kind || 'route' });
+    if (!netCopperTouchesRect({ tracks: [t], vias: [] }, rect)) { keptTracks.push(t); continue; }
+    let run;
+    for (let i = 1; i < t.points.length; i++) {
+      for (const [a, b] of clipSegmentOutsideRect(t.points[i - 1], t.points[i], rect)) {
+        if (G.dist(a, b) < 1e-6) continue;
+        if (!run || G.dist(run.at(-1), a) > 1e-6) {
+          run = [a.map(r3)];
+          keptTracks.push({ ...t, points: run });
+        }
+        run.push(b.map(r3));
       }
     }
   }
@@ -669,6 +678,9 @@ function netCopperTouchesRect(cu, rect) {
 function copperSignature(tracks, vias) {
   return JSON.stringify({ tracks, vias });
 }
+
+// 仅在一次内部试算的协商阶段使用；不放开后处理、优化或局部重布的端点限制。
+const probeHistory = Symbol('probeHistory');
 
 /**
  * 给设计布线。不修改输入。
@@ -737,6 +749,8 @@ export function routeDesign(design, geometry, opts = {}) {
       d.pcb.vias.filter((v) => v.net === lkNet)
     ));
   }
+
+  if (onlySpec?.mode === 'region') opts = { ...opts, fanout: false, stitch: false };
 
   // 逐条核对来源指纹（任务 04d1 第 4 节）：
   //   - 手动走线（model / author）是固定障碍，除非 --release 或 --strip-tracks 放开；
@@ -890,9 +904,11 @@ export function routeDesign(design, geometry, opts = {}) {
     d.pcb.tracks = keepT; d.pcb.vias = keepV;
     keptTrackSources = keepTSrc;
     keptViaSources = keepVSrc;
-    if (d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) delete d.meta.layout.teardrops;
   }
 
+  const fromScratch = !onlySpec && !d.pcb.tracks.length && !d.pcb.vias.length;
+  // 旧走线已移除时，它的泪滴声明也失效，按新接头重新生成。
+  if ((opts.stripTracks || fromScratch) && Array.isArray(d.meta?.layout?.teardrops)) delete d.meta.layout.teardrops;
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
   if (d.pcb.tracks.length || d.pcb.vias.length) {
     d.meta = d.meta || {};
@@ -1092,7 +1108,7 @@ export function routeDesign(design, geometry, opts = {}) {
     for (let li = 0; li < activeList.length; li += 1) {
       const net = activeList[li];
       const inf = { ...info.get(net), ...(respectLive ? { respectLive: true } : {}), limit: S.p.maxExpansions };
-      const r = routeNet(S, inf, 'negotiate', null, routeMeta);
+      const r = routeNet(S, opts[probeHistory] ? { ...inf, allowBusy: true } : inf, 'negotiate', null, routeMeta);
       expanded += r.expanded;
       if (r.ok) {
         if (r.pending.tracks.length || r.pending.vias.length) S.negCommit(net, r.pending);
@@ -1155,7 +1171,7 @@ export function routeDesign(design, geometry, opts = {}) {
         if (!netStillConflicting(S, net)) continue;
         S.negUncommit(net);
         const inf = respectLive ? { ...info.get(net), respectLive: true } : info.get(net);
-        const r = routeNet(S, inf, 'negotiate', null, routeMeta);
+        const r = routeNet(S, opts[probeHistory] ? { ...inf, allowBusy: true } : inf, 'negotiate', null, routeMeta);
         expanded += r.expanded;
         if (r.ok) {
           if (r.pending.tracks.length || r.pending.vias.length) S.negCommit(net, r.pending);
@@ -1287,8 +1303,8 @@ export function routeDesign(design, geometry, opts = {}) {
       }
       const cu = S.auto.get(net);
       if (!cu) continue;
-      for (const t of cu.tracks) autoT.push({ net, layer: t.layer, width: t.width, points: t.points.map((q) => [r3(q[0]), r3(q[1])]), kind: t.kind });
-      for (const v of cu.vias) autoV.push({ net, at: [r3(v.at[0]), r3(v.at[1])], diameter: S.via.D, drill: S.via.drill, kind: v.kind });
+      for (const t of cu.tracks) autoT.push(t.net ? { ...t, kind: 'route' } : { net, layer: t.layer, width: t.width, points: t.points.map((q) => [r3(q[0]), r3(q[1])]), kind: t.kind });
+      for (const v of cu.vias) autoV.push(v.net ? { ...v, kind: 'route' } : { net, at: [r3(v.at[0]), r3(v.at[1])], diameter: S.via.D, drill: S.via.drill, kind: v.kind });
     }
     out.pcb.tracks.push(...autoT.map(({ kind, ...t }) => t));
     out.pcb.vias.push(...autoV.map(({ kind, ...v }) => v));
@@ -1335,7 +1351,11 @@ export function routeDesign(design, geometry, opts = {}) {
     const frozenNets = new Set();
     for (const [mNet, mCu] of movableToolOrig.entries()) {
       if (targetSet.has(mNet)) continue;
-      if (!ordered.includes(mNet)) continue;
+      if (!ordered.includes(mNet)) {
+        untouchedToolNets.add(mNet);
+        S.auto.set(mNet, mCu);
+        continue;
+      }
       frozenNets.add(mNet);
       S.auto.set(mNet, { tracks: mCu.tracks.map((t) => ({ layer: t.layer, width: t.width, points: t.points.map((q) => q.slice()), kind: 'route' })), vias: mCu.vias.map((v) => ({ at: v.at.slice(), kind: 'route' })) });
       results.set(mNet, { status: 'routed', conns: [], necks: [], diagExceptions: [] });
@@ -1468,14 +1488,14 @@ export function routeDesign(design, geometry, opts = {}) {
       for (const [k, v] of S.auto) {
         if (S.isGround(k)) savedGnd.push([k, { tracks: [...v.tracks], vias: [...v.vias] }]);
       }
-      if (opts.fanout !== false) fanoutGround(S);
+      if (onlySpec.mode !== 'region' && opts.fanout !== false) fanoutGround(S);
       const b = assemble(curFrozen);
       for (const k of [...S.auto.keys()]) {
         if (S.isGround(k)) { S.auto.delete(k); S._paintCache.delete(k); }
       }
       for (const [k, v] of savedGnd) S.auto.set(k, v);
       if (opts.fanout !== false) { S.invalidateObs(); S.rebuildLive(); }
-      if (opts.stitch && groundPour) {
+      if (onlySpec.mode !== 'region' && opts.stitch && groundPour) {
         const beforeV = b.out.pcb.vias.length;
         stitchVias(b.out, geometry);
         const drcC = runDrcLite(b.out, geometry);
@@ -1536,69 +1556,64 @@ export function routeDesign(design, geometry, opts = {}) {
 
     const activeSet = new Set(targetNets);
 
-    // 2. 第一版局部重布：
-    //    - 目标网络不止一个时直接一起进 PathFinder 协商（不再逐根按顺序布，防止先布逼远后布）
-    //    - 单网络时保持快速路径：区域单网先试边界接回，否则先 strict，受阻或规划不满足再探测挡路网进协商
-    if (targetNets.length === 1) {
-      const net = targetNets[0];
-      let handledSingle = false;
-      if (onlySpec.mode === 'region') {
-        const origCu = movableToolOrig.get(net);
-        const clipped = origCu ? clipNetCopperOutsideRect(origCu, onlySpec.rect) : { tracks: [], vias: [] };
-        if (clipped.tracks.length > 0 || clipped.vias.length > 0) {
-          const clipObs = S.copperObs(net, clipped);
-          const fixedStart = S.fixedObs.length;
-          for (const o of clipObs) { o.auto = false; o._tempClip = true; S.fixedObs.push(o); }
-          S.invalidateObs();
-          const r = routeNet(S, info.get(net), 'strict', null, routeMeta);
-          expanded += r.expanded;
-          S.fixedObs.length = fixedStart;
-          S.invalidateObs();
-          if (r.ok) {
-            const combined = { tracks: [...clipped.tracks, ...r.pending.tracks], vias: [...clipped.vias, ...r.pending.vias] };
-            S.commit(net, combined);
-            const bad = verifyNet(S, net);
-            const connOk = islandsOf(S.netCopper(net)).length <= 1;
-            if (!bad.length && connOk) {
-              handledSingle = true;
-              results.set(net, { status: 'routed', conns: r.conns, necks: r.necks, diagExceptions: r.diagExceptions || [] });
-            } else {
-              S.uncommit(net);
-            }
+    const ripped = new Set(targetNets.filter((net) => movableToolOrig.has(net)));
+    // 先一次性装入所有区外残段，避免先布的网络侵占后布网络的铜。
+    if (onlySpec.mode === 'region') {
+      const rect = onlySpec.rect;
+      const outside = { size: 1, has: (k) => !G.pointInRect(S.grid.xy(k % S.grid.N), rect, 0.01) };
+      for (const net of targetNets) S.commit(net, clipNetCopperOutsideRect(movableToolOrig.get(net), rect));
+      // 边界接点不可挪动，无明确规划时先恢复短通道，再绕行较长的干线。
+      const lengths = new Map(targetNets.map(net => [net, movableToolOrig.get(net).tracks.reduce((sum,t) =>
+        sum + G.polylineLength(t.points), 0)]));
+      const reconnect = compiledPlan ? targetNets : [...targetNets].sort((a,b) => lengths.get(a) - lengths.get(b));
+      for (const net of reconnect) {
+        const rule = info.get(net);
+        const r = routeNet(S, { ...rule, region: true }, 'strict', { track: outside, via: outside }, routeMeta);
+        expanded += r.expanded;
+        if (r.ok && r.pending.tracks.every(t => t.points.every(q => G.pointInRect(q, rect, 0.01))) &&
+            r.pending.vias.every(v => G.pointInRect(v.at, rect, 0.01))) {
+          S.commit(net, r.pending);
+          if (!verifyNet(S, net).length && islandsOf(S.netCopper(net), true).length <= 1) {
+            results.set(net, { status: 'routed', conns: r.conns, necks: r.necks, diagExceptions: r.diagExceptions });
+            activeSet.delete(net);
+            continue;
           }
-          if (!handledSingle) expandedToWholeNet.push(net);
         }
+        S.uncommit(net);
+        expandedToWholeNet.push(net);
       }
-      if (!handledSingle) {
-        const r = tryStrict(net);
-        if (!r.ok || needsPushProbe(net, r)) {
-          S.uncommit(net);
-          results.delete(net);
-          const extra = probeFrozenBlockers([net]);
-          for (const b of extra) { activeSet.add(b); frozenNets.delete(b); }
-          const localActiveList = [...activeSet].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9));
-          for (const n of localActiveList) { S.auto.delete(n); S._paintCache.delete(n); }
-          S.invalidateObs();
-          S.rebuildLive();
-          negotiation = runNegotiation(localActiveList, {
-            respectLive: frozenNets.size > 0,
-            priorityNets: targetNets,
-            maxRounds: Math.max(1, p.maxNegotiate)
-          });
-        }
+    }
+    const whole = [...activeSet];
+    if (whole.length === 1) {
+      const net = whole[0];
+      const r = tryStrict(net);
+      if (!r.ok || needsPushProbe(net, r)) {
+        S.uncommit(net);
+        results.delete(net);
+        const extra = probeFrozenBlockers([net]);
+        for (const b of extra) { ripped.add(b); activeSet.add(b); frozenNets.delete(b); }
+        const localActiveList = [...activeSet].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9));
+        for (const n of localActiveList) { S.auto.delete(n); S._paintCache.delete(n); }
+        S.invalidateObs();
+        S.rebuildLive();
+        negotiation = runNegotiation(localActiveList, {
+          respectLive: S.auto.size > 0,
+          priorityNets: whole,
+          maxRounds: Math.max(1, p.maxNegotiate)
+        });
       }
-    } else if (targetNets.length > 1) {
+    } else if (whole.length > 1) {
       const localActiveList = [...activeSet].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9));
       for (const n of localActiveList) { S.auto.delete(n); S._paintCache.delete(n); }
       S.invalidateObs();
       S.rebuildLive();
       negotiation = runNegotiation(localActiveList, {
-        respectLive: frozenNets.size > 0,
-        priorityNets: targetNets,
+        respectLive: S.auto.size > 0,
+        priorityNets: whole,
         maxRounds: Math.max(1, p.maxNegotiate)
       });
       // 若有目标网因冻结网阻挡而布不通或规划未满足，探测挡路冻结网一起拉入协商
-      const needPush = targetNets.filter((n) => {
+      const needPush = whole.filter((n) => {
         const r = results.get(n);
         if (!r || r.status === 'failed') return true;
         const cu = S.auto.get(n);
@@ -1611,14 +1626,14 @@ export function routeDesign(design, geometry, opts = {}) {
         S.rebuildLive();
         const extra = probeFrozenBlockers(needPush);
         if (extra.length > 0) {
-          for (const b of extra) { activeSet.add(b); frozenNets.delete(b); }
+          for (const b of extra) { ripped.add(b); activeSet.add(b); frozenNets.delete(b); }
           const nextActiveList = [...activeSet].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9));
           for (const n of nextActiveList) { S.auto.delete(n); S._paintCache.delete(n); }
           S.invalidateObs();
           S.rebuildLive();
           negotiation = runNegotiation(nextActiveList, {
-            respectLive: frozenNets.size > 0,
-            priorityNets: targetNets,
+            respectLive: S.auto.size > 0,
+            priorityNets: whole,
             maxRounds: Math.max(1, p.maxNegotiate)
           });
         } else {
@@ -1635,7 +1650,18 @@ export function routeDesign(design, geometry, opts = {}) {
     ranLocalPost = true;
 
     const allOk1 = ordered.every((n) => results.get(n) && results.get(n).status !== 'failed');
-    if (targetNets.length > 0 && allOk1 && beforeLocalMetrics && opts.diagnose !== false) {
+    // 无规划的纯区内优化：原走法也是可行候选，不为重接边界白白增加换层。
+    if (onlySpec.mode === 'region' && !compiledPlan && !whole.length && allOk1 && targetNets.length &&
+        evalLocalCandidate(frozenNets).cmp?.verdict === 'worse') {
+      for (const net of targetNets) {
+        S.uncommit(net);
+        S.commit(net, movableToolOrig.get(net));
+        untouchedToolNets.add(net);
+        results.set(net, { status: 'already', conns: [], necks: [], diagExceptions: [] });
+      }
+      notes.push('区内接回的候选比原走法更差，保留原铜。');
+    }
+    if (whole.length > 0 && allOk1 && beforeLocalMetrics && opts.diagnose !== false) {
       const ev1 = evalLocalCandidate(frozenNets);
       if (ev1.cmp && ev1.cmp.verdict === 'worse') {
         const makeSnap = () => ({
@@ -1663,8 +1689,8 @@ export function routeDesign(design, geometry, opts = {}) {
           S.invalidateObs();
           S.rebuildLive();
           negotiation = runNegotiation(activeList1, {
-            respectLive: frozenNets.size > 0,
-            priorityNets: targetNets,
+            respectLive: S.auto.size > 0,
+            priorityNets: whole,
             maxRounds: Math.max(1, p.maxNegotiate),
             hWeightOverride: localNegHW
           });
@@ -1689,16 +1715,16 @@ export function routeDesign(design, geometry, opts = {}) {
           for (const n of curActive) { S.auto.delete(n); S._paintCache.delete(n); }
           S.invalidateObs();
           S.rebuildLive();
-          const extraBlockers = probeFrozenBlockers(targetNets, { includeRegionNeighbors: true, maxExtra: 6, maxHops: 1 });
+          const extraBlockers = probeFrozenBlockers(whole, { includeRegionNeighbors: true, maxExtra: 6, maxHops: 1 });
           if (extraBlockers.length > 0) {
-            for (const b of extraBlockers) { activeSet.add(b); frozenNets.delete(b); }
+            for (const b of extraBlockers) { ripped.add(b); activeSet.add(b); frozenNets.delete(b); }
             const activeList2 = [...activeSet].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9));
             for (const n of activeList2) { S.auto.delete(n); S._paintCache.delete(n); }
             S.invalidateObs();
             S.rebuildLive();
             negotiation = runNegotiation(activeList2, {
-              respectLive: frozenNets.size > 0,
-              priorityNets: targetNets,
+              respectLive: S.auto.size > 0,
+              priorityNets: whole,
               maxRounds: Math.max(1, p.maxNegotiate),
               hWeightOverride: localNegHW
             });
@@ -1740,6 +1766,7 @@ export function routeDesign(design, geometry, opts = {}) {
     pushedNets.sort(byName);
     activeForOptAndElim = [...new Set([...targetNets, ...pushedNets])];
     localReroute = {
+      rippedNets: [...ripped].sort(byName),
       mode: onlySpec.mode,
       spec: onlySpec.label,
       targetNets: [...targetNets].sort(byName),
@@ -1838,7 +1865,7 @@ export function routeDesign(design, geometry, opts = {}) {
       const isAuto = m[1] === 'track' ? idx >= baseTracks : idx >= baseVias;
       if (isAuto) nets2.push(m[1] === 'track' ? built.out.pcb.tracks[idx].net : built.out.pcb.vias[idx].net);
     }
-    return nets2;
+    return nets2.filter(n => !untouchedToolNets.has(n));
   };
   for (let guard = 0; guard < 20; guard += 1) {
     const hit = [...new Set(drc.errors.flatMap(autoErr))].sort(byName);
@@ -2339,5 +2366,89 @@ export function routeDesign(design, geometry, opts = {}) {
     ...(hotspots ? { hotspots } : {}),
     ...(explain ? { explain } : {})
   };
+  report.powerPins = fullM?.powerPins ?? inspectPowerPins(finalCtx);
+  for (const pin of report.powerPins.list) {
+    const chain = compiledPlan?.chainsByNet.get(pin.net)?.find(ch =>
+      ch.segments.filter(seg => seg.fromId === pin.pad || seg.toId === pin.pad).length >= 2);
+    notes.push(`WL-RTE-019 ${chain ? `规划 ${chain.id} 指定经过` : '窄焊盘退让或原有铜'}：${describePin(pin)}`);
+  }
+  if (localReroute) {
+    // 以最终输出为准（包括复核、地扇出及释放手动画线），不能只统计协商阶段。
+    const copper = (pcb, n) => copperSignature((pcb.tracks || []).filter(t => t.net === n), (pcb.vias || []).filter(v => v.net === n));
+    const all = [origDesign.pcb, out.pcb].flatMap(pcb => [...(pcb.tracks || []), ...(pcb.vias || [])].map(t => t.net).filter(Boolean));
+    const changed = [...new Set(all)].filter(n => copper(origDesign.pcb, n) !== copper(out.pcb, n)).sort(byName);
+    localReroute.changedNets = changed;
+    localReroute.pushedNets = changed.filter(n => !localReroute.targetNets.includes(n));
+    localReroute.rippedNets = [...new Set([...localReroute.rippedNets, ...releasedManual.map(t => t.net).filter(Boolean),
+      ...changed.filter(n => copper(origDesign.pcb, n) !== copperSignature([], []))])].sort(byName);
+    const lost = conn.unconnected.filter(n => !beforeLocalMetrics.connectivity.unconnected.includes(n));
+    if (lost.length) {
+      const blockers = [...rejected.flatMap(x => x.reasons), ...failures.flatMap(f => [
+        `${f.net}: ${f.reason}`, ...(f.planCauses || []).map(x => x.message || JSON.stringify(x)),
+        ...(f.blockages || []).slice(0, 3).map(x => x.text || JSON.stringify(x))])];
+      if (compiledPlan && !opts.hardRetry) {
+        const hard = hardPlan(compiledPlan.raw);
+        if (JSON.stringify(hard) !== JSON.stringify(compiledPlan.raw)) {
+          // 仅剩空数组时与完全不传规划等价（包括区域接回顺序）。
+          const keep = ['avoid', 'locks', 'nets', 'chains'].some(k => hard[k]?.length);
+          const retry = routeDesign(origDesign, geometry, { ...opts, plan: keep ? hard : null, hardRetry: true });
+          const lr = retry.report.localReroute;
+          lr.softRetry = { lost, blockers, rippedNets: localReroute.rippedNets, expandedToWholeNet: localReroute.expandedToWholeNet };
+          lr.expandedToWholeNet = [...new Set([...lr.expandedToWholeNet, ...localReroute.expandedToWholeNet])].sort(byName);
+          lr.rippedNets = [...new Set([...lr.rippedNets, ...localReroute.rippedNets])].sort(byName);
+          retry.report.plan = evaluatePlanCompliance(retry.design, geometry, compiledPlan);
+          retry.report.notes.push(`首次断开 ${lost.join('、')}，已去掉软条件重试；原规划未做到：${retry.report.plan.unmet.map(x => x.id + ' ' + x.detail).join('；') || '无'}`);
+          retry.report.elapsed_ms = Date.now() - t0;
+          return retry;
+        }
+      }
+      Object.assign(localReroute, { rolledBack: true, disconnected: lost, blockers, attemptedPushed: localReroute.pushedNets,
+        pushedNets: [], changedNets: [], attemptedCompare: localReroute.compare, compare: null });
+      notes.push(`局部重布已整体退回。尝试断开：${lost.join('、')}；阻挡：${blockers.join('；') || '未找到可达路径'}。以下诊断为退回前尝试。`);
+      report.ok = false;
+      report.routesHash = routesHash(origDesign);
+      report.metrics = compactRoutingMetrics(beforeLocalMetrics);
+      report.connectivity = { unconnected: beforeLocalMetrics.connectivity.unconnected };
+      report.powerPins = beforeLocalMetrics.powerPins;
+      return { ok: false, design: origDesign, autoTracks: [], autoVias: [], autoTeardrops: [], report };
+    }
+  }
+  // 只按清理后是否从零布线和本轮底层地判断；多方案仅默认方案补试一次。
+  // 临时冲突路径允许从窄脚探路，但成品必须无重复收窄、无穿脚且电气严格改善。
+  const bottom = fullM?.planes.find(p => p.layer === 2);
+  if (fromScratch && !compiledPlan && !opts.variantIndex && !opts[probeHistory] && negotiation.enabled && finalOk &&
+      report.powerPins.checked && bottom?.maxShare != null && bottom.maxShare < 1 - COMPARE_DEFAULTS.planeMaxShareTol) {
+    const alt = routeDesign(origDesign, geometry, { ...opts, [probeHistory]: true });
+    const pads = alt.report.necks.map(n => n.pad);
+    const cmp = compareRouting(fullM, alt.report.metrics);
+    if (alt.ok && !alt.report.powerPins.count && new Set(pads).size === pads.length &&
+        cmp.decidedByTier === 2 && cmp.verdict === 'better') {
+      alt.report.notes.push('底层地平面被分割，改用另一轮协商的结果；已复核无重复收窄、无穿脚，电气改善。');
+      alt.report.elapsed_ms = Date.now() - t0;
+      return alt;
+    }
+    report.notes.push('底层地平面被分割，补试一次协商后未满足采用条件，保留本轮结果。');
+    report.elapsed_ms = Date.now() - t0;
+  }
   return { ok: finalOk, design: out, autoTracks: built.autoT, autoVias: built.autoV, autoTeardrops, meta, report, space: S };
+}
+
+// 回退只放弃偏好，不解除锁定、硬避让、显式链拓扑或硬层约束。
+function hardPlan(raw) {
+  const hard = clone(raw);
+  delete hard.layers;
+  if (hard.avoid) hard.avoid = hard.avoid.filter(a => a.mode === 'hard');
+  if (hard.nets) hard.nets = hard.nets.filter(n => n.strict).map(n => {
+    for (const k of ['order', 'waypoints', 'corridor', 'maxVias']) delete n[k];
+    return n;
+  });
+  for (const ch of hard.chains || []) {
+    for (const seg of [ch, ...(ch.segments || [])]) {
+      if (!(seg.strict ?? ch.strict)) delete seg.layer;
+      delete seg.waypoints;
+      delete seg.maxVias;
+      delete seg.corridor;
+    }
+  }
+  return hard;
 }

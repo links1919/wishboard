@@ -7,7 +7,7 @@
       "pass": 13,
       "fail": 23,
       "unknown": 3,
-      "na": 11,
+      "na": 12,
       "manual": 13
     },
     "passRate": "13 / 39"
@@ -64,6 +64,7 @@
     "WL-RTE-016": "fail",
     "WL-RTE-017": "fail",
     "WL-RTE-018": "fail",
+    "WL-RTE-019": "na",
     "WL-DFM-001": "fail",
     "WL-DFM-002": "fail",
     "WL-DFM-003": "fail",

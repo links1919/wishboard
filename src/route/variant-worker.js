@@ -34,7 +34,7 @@ try {
   const { index, variant, design, geometry, routeOpts } = workerData;
   const params = mergeParams(routeOpts.params, variant.params);
   const t0 = Date.now();
-  const r = routeDesign(design, geometry, { ...routeOpts, params });
+  const r = routeDesign(design, geometry, { ...routeOpts, params, variantIndex: index });
   const elapsed_ms = Date.now() - t0;
   const metrics = compactRoutingMetrics(measureRouting(r.design, geometry, { includeCongestion: false }));
   const hash = routesHash(r.design);

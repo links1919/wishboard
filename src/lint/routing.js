@@ -1,4 +1,5 @@
 // 布线类规则：WL-RTE-001～005、007～010、012～018（WL-RTE-006、WL-RTE-011 只能人工检查）。
+import { rte019 } from './power-pins.js';
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
@@ -955,7 +956,8 @@ export const rules = {
   'WL-RTE-015': rte015,
   'WL-RTE-016': rte016,
   'WL-RTE-017': rte017,
-  'WL-RTE-018': rte018
+  'WL-RTE-018': rte018,
+  'WL-RTE-019': rte019
 };
 
 export { inspectRouteBends, inspectTeeJunctions, logicalBends, inspectDeadEnds };

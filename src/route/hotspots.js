@@ -1,3 +1,4 @@
+import { describePin } from '../lint/power-pins.js';
 // 最差位置清单：wish route hotspots（任务 04d1 第 6 节）。
 // 按第 2.1 节优先级（1 能不能用 → 2 电气 → 3 美观和代价）列出板上最该改的位置，
 // 同一处的多个问题合并成一条；只指出问题与数字，不替模型决定怎么改。
@@ -23,6 +24,7 @@ export const HOTSPOT_KINDS = {
   unconnected: { tier: 1, label: '未布通网络' },
   sensitive_zone: { tier: 2, label: '晶振/电感下方异网铜' },
   plane_cut: { tier: 2, label: '切断地平面' },
+  power_pin: { tier: 2, label: '电源干线穿脚' },
   short_jumper: { tier: 3, label: '短跳线换层' },
   detour: { tier: 3, label: '走线绕远' },
   diagonal_exception: { tier: 3, label: '超限斜线段' },
@@ -614,6 +616,10 @@ export function findHotspots(design, geometry, opts = {}) {
     });
   }
 
+  for (const x of metrics.powerPins?.list || []) pushItem({
+    mergeKey: `power:${x.net}:${x.pad}`, tier: 2, score: 9000, kind: 'power_pin', title: '电源干线穿脚',
+    metric: x.pad, value: 1, detail: describePin(x), at: x.at, net: x.net
+  });
   // ---------------- Tier 2: 晶振/电感下方异网铜、切断地平面的线 ----------------
   for (const z of metrics.sensitiveZones.items || []) {
     for (const tr of z.tracks) {
@@ -1016,6 +1022,7 @@ export function findHotspots(design, geometry, opts = {}) {
     const groupedSlots = [
       { kind: 'sensitive_zone', tier: 2 },
       { kind: 'plane_cut', tier: 2 },
+      { kind: 'power_pin', tier: 2 },
       { kind: 'short_jumper', tier: 3 },
       { kind: 'detour', tier: 3 },
       { kind: 'diagonal_exception', tier: 3 },

@@ -1,5 +1,6 @@
 // 集中式布线质量指标模块（任务 04d1 第 2 节）。
 // wish route 报告、B 系列基准、04c exam place score、route compare、route hotspots 统一调用本模块，避免各算各的。
+import { inspectPowerPins } from '../lint/power-pins.js';
 import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
@@ -168,6 +169,7 @@ export function measureRouting(design, geometry, opts = {}) {
       list: jumpInfo.suspicious
     },
     planes: planeLayers,
+    powerPins: inspectPowerPins(ctx, obsData),
     sensitiveZones: sensitive,
     length: {
       nonGnd_mil: r2(nonGndLength),
@@ -219,6 +221,7 @@ export function compactRoutingMetrics(m) {
       byCode: m.drc.byCode
     },
     vias: m.vias,
+    powerPins: m.powerPins,
     shortJumpers: {
       count: m.shortJumpers.count,
       jumpMax: m.shortJumpers.jumpMax

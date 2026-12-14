@@ -242,6 +242,7 @@ export async function routeVariants(design, geometry, opts = {}) {
     const winVariant = chosen[picked.report.variants.winnerIndex];
     const retry = routeDesign(design, geometry, {
       ...opts,
+      variantIndex: picked.report.variants.winnerIndex,
       params: mergeParams(opts.params, winVariant.params)
     });
     return {
@@ -312,6 +313,7 @@ export function routeVariantsSync(design, geometry, opts = {}) {
     const winVariant = chosen[picked.report.variants.winnerIndex];
     const retry = routeDesign(design, geometry, {
       ...opts,
+      variantIndex: picked.report.variants.winnerIndex,
       params: mergeParams(opts.params, winVariant.params)
     });
     return {

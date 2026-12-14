@@ -18,7 +18,7 @@ description: WishBoard 的 PCB 布局质量子 Skill。用官方 easyeda-eprj3 S
 |---|---|---|
 | 目标 | 画对：工程能生成，连通、间距、钻孔等满足制造下限 | 画好：结构能装、电源回路合理、能生产、能看懂 |
 | 写入 | design.json → .eprj3 工程；客户端脚本 | 不写任何新格式，全部通过官方字段和脚本落地 |
-| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（62 条），其中 49 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
+| 检查 | D001–D014、E001–E008、W001–W003、I001–I006、netcheck | rules.json 中的 WL-* 规则（64 条），其中 51 条由 `wish lint-pcb` 自动检查；不重复官方检查，只在需要时引用 |
 
 规则到官方字段和脚本的对应关系见 [references/eprj3-mapping.md](references/eprj3-mapping.md)。
 
@@ -194,9 +194,9 @@ node scripts/netcheck.js --dir <project> --design design.json
 目前只用一块基线板（555 呼吸灯）校准过：lint 对它的通过率为 10 / 31（不计“不适用”和“人工检查”），
 与人工评审逐条对照的结果见 runs/2026-12-06_opus-5.5_555/review/lint-vs-manual.md。
 
-**已经自动检查的规则（49 条，`check.implemented = true`）**
+**已经自动检查的规则（51 条，`check.implemented = true`）**
 - 只需要 design.json 和 `--geometry`（19 条）：WL-MECH-004，WL-OUT-002，WL-PART-001、003，WL-PWR-001、004，WL-THM-001，
-  WL-SIG-002、003，WL-RTE-003、004、005、009、010、018，WL-DFM-001～004。
+  WL-SIG-002、003，WL-RTE-003、004、005、009、010、018、019（电源干线穿窄芯片焊盘），WL-DFM-001～004。
 - 还要用到 `meta.layout` 中的布局意图（30 条；没有声明时按网络名、位号推断，用默认值或给出“无法判断”）：
   WL-MECH-001、005、006、WL-OUT-003（连接器朝向），WL-MECH-002、003、007（安装孔规格和类型），
   WL-PWR-002、003，WL-RTE-001、002、008、013（电源路径和电流、铺铜），WL-PART-002（流向），
@@ -231,7 +231,7 @@ WL-RTE-006、WL-RTE-011、WL-SILK-001～007。lint 只把它们列为“人工�
 
 | 文件 | 内容 |
 |---|---|
-| [rules.json](rules.json) | 规则目录，共 62 条（49 条已由 `wish lint-pcb` 自动检查） |
+| [rules.json](rules.json) | 规则目录，共 64 条（51 条已由 `wish lint-pcb` 自动检查） |
 | [references/placement.md](references/placement.md) | 布局：机械与连接器 → 分区 → 电源与去耦 → 热 → 信号 → DFM → 对齐 |
 | [references/routing.md](references/routing.md) | 布线：按电流定线宽、回流路径、地过孔、过孔、铺铜、走线离板边的距离、走线形状、差分对、布线方法 |
 | [references/silkscreen.md](references/silkscreen.md) | 丝印：位号、极性、操作标识、接口名、板名、版本、日期 |

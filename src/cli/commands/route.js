@@ -416,7 +416,7 @@ async function routeCmd(argv, io) {
   const r = variants > 1
     ? await routeVariants(design, geometry, { ...routeOpts, variants, concurrency })
     : routeDesign(design, geometry, routeOpts);
-  if (a.out) writeOut(a.out, formatJson(r.design));
+  if (a.out) writeOut(a.out, r.report.localReroute?.rolledBack ? fs.readFileSync(a.design) : formatJson(r.design));
   if (a.preview) {
     const dir = path.resolve(a.preview);
     const png = !a['no-png'];

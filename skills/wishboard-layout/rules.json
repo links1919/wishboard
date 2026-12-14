@@ -919,6 +919,24 @@
       "baselineFinding": "基线走线中有端点悬空的走线段，本条不通过。"
     },
     {
+      "id": "WL-RTE-019",
+      "title": "电源干线不穿过窄芯片焊盘",
+      "category": "routing",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "未铺铜的非地电源网络，芯片焊盘窄边小于干线宽度",
+      "rationale": "避免下游供电依赖芯片引脚两侧的细颈。",
+      "howToApply": "主干在焊盘外分支，窄引脚仅接一支。",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "逐个移除窄芯片焊盘，检查原先同岛的其他焊盘是否断开，并列出下游。",
+        "limits": "需要焊盘几何；未声明源时按大芯片焊盘或最大岛推断方向，不估算电流。"
+      },
+      "source": "WishBoard 第 1 轮考试复核",
+      "baselineFinding": "按实际走线和焊盘几何判断。"
+    },
+    {
       "id": "WL-DFM-001",
       "title": "器件间距满足贴片和返修",
       "category": "dfm",

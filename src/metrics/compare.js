@@ -124,6 +124,7 @@ export function compareRouting(a, b, opts = {}) {
 
   // 第 2 级：电气
   const t2Items = [
+    item('powerPins', '电源干线穿芯片引脚', a.powerPins?.count, b.powerPins?.count, {}),
     item('sensitiveForeign', '晶振/电感下方异网铜', a.sensitiveZones.count, b.sensitiveZones.count, { lowerIsBetter: true, absTol: 0 })
   ];
   // 顶层（层 1）：只看“接到地的铜占可铺面积的比例”（±1 个百分点）；死铜数、死铜面积、最大占比与岛数照常输出，标“参考，不参与判定”

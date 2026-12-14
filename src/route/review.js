@@ -848,6 +848,12 @@ export async function reviewTry(opts = {}) {
       context: 'standalone'
     });
     routeReport = r.report;
+    if (routeReport.localReroute?.rolledBack) {
+      const failures = [{ op: '局部重布', errors: routeReport.notes.map(text => ({ text })) }];
+      review.history.push({ type: 'try_rejected', at: new Date().toISOString(), from: fromId, goal, consumedRound: false, failures });
+      saveReviewState(reviewDir, review);
+      return { ok: false, rejected: true, consumedRound: false, reviewDir, review, from: fromId, goal, failures, routeReport };
+    }
     newDesign = r.design;
     newMetrics = measureRouting(newDesign, geometry, { includeCongestion: false });
     if (r.report.localReroute && r.report.localReroute.tooBroadWarning) {
@@ -989,6 +995,7 @@ export async function reviewTry(opts = {}) {
     considerStopHint,
     beforePreview,
     afterPreview,
+    disconnected: newMetrics.connectivity.unconnected,
     editReport: editResult ? editResult.report : null,
     routeReport
   };
@@ -1000,6 +1007,8 @@ export function formatReviewTry(res) {
   const rem = Math.max(0, review.maxRounds - review.roundsUsed);
   const L = [];
 
+  const disconnected = res.routeReport?.localReroute?.disconnected || res.disconnected || res.routeReport?.connectivity?.unconnected;
+  if (disconnected?.length) L.push(`断开网络：${disconnected.join('、')}`);
   if (res.rejected) {
     L.push(`试改被拒（未执行、未计入轮数，仍剩 ${rem}/${review.maxRounds} 轮）| 出发 ${res.from} | 目标：${res.goal}`);
     for (const f of res.failures || []) {

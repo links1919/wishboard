@@ -752,7 +752,15 @@ export class Space {
    * @returns {Array<{L, c, mask, cost, stub: null|{T, P, d, len, width, pad}, pad?, isTee?: boolean, at}>}
    */
   terminals(copper, o) {
-    return this.terminalsOf(copper, o, new Set());
+    const busy = new Set();
+    if (!o.padOnly && !o.allowBusy && copper.some((x) => x.kind === 'pad' && Math.min(x.w, x.h) < o.w)) {
+      const attached = this.attachedPads(copper);
+      for (const x of copper) {
+        const id = `${x.ref}.${x.num}`;
+        if (x.kind === 'pad' && Math.min(x.w, x.h) < o.w && attached.has(id)) busy.add(id);
+      }
+    }
+    return this.terminalsOf(copper, o, busy);
   }
 
   /** copper 中已有同网络走线端点或过孔落在里面的焊盘（"位号.焊盘号"）。 */
