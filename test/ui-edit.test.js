@@ -300,7 +300,8 @@ test('AI 移动：碰撞、越界、锁定、功能块、安装孔、翻面均�
   d.parts[4].locked = true;
   await assert.rejects(attempt([800,520]),/锁定/);
   d.parts[4].locked = false;
-  d.meta = { wishboard:{ refMap:{ 'block.R1':'R5' } } };
+  // 05-4：只有含多个器件（或带模板走线）的功能块才受保护；单器件的“块”（考场展开的样子）可以挪。
+  d.meta = { wishboard:{ refMap:{ 'block.R1':'R5', 'block.R2':'R6' } } };
   await assert.rejects(attempt([800,520]),/功能块/);
   const hole = importProject(fs.readFileSync(new URL('./fixtures/import/mini.epro2', import.meta.url)));
   await assert.rejects(tryMoves(hole.design,hole.geometry,[{ ref:'MH1',at:[80,90] }]),/安装孔/);

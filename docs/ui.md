@@ -10,6 +10,15 @@
 
 第 7 步布线后，用户想看着板子说时，运行 `node bin/wish.js ui start --work work/demo`，把 `work/demo` 换成实际工作目录。没有复查记录时会把现有布线作为 v0，不重新布线。独立复查目录用 `--dir <复查目录>` 代替 `--work <工作目录>`，只想领取这块板的消息时给 `wait` 加同一个参数。两种方式都会把板子加入“我的板子”。
 
+### 摆放阶段
+
+用户先在看板上看摆放时，开板用 `node bin/wish.js ui start --place <摆放目录>`（要有 `器件.json`、`网络.json`、`板子.json`、`placement.json`；缺哪个会说）。板子在“我的板子”里标“摆放中”，有 `review/` 后同一张卡片变“布线中”。`wait` 的输出会写明 `--place`。
+
+1. `wait` 给出摆放问题后，按题号用 `node bin/wish.js place propose --place <摆放目录> --request r1 --issue 1 --file 新摆放.json` 出新摆放。合法才存成 `摆放历史/NNN.json` 并给出前后对比；不合法就拒绝并列原因，不计次数。同题最多 8 次，后一题默认从前一题的方案出发。
+2. 全部做完用 `ui reply --place <摆放目录> --request r1 --file reply.json`，每题写 `"placement": "003"`（不要写 `version`）。回复前自己看一眼 `ui/proposals/` 里的对比图。
+3. 用户在看板上点“摆放确认，开始布线”后，`wait` 会把排着的决定一次给出，每条一行、按发生顺序，“用户确认摆放（摆放历史/003），请运行 route review start”在最后。照做，页面会自己提示用户进入布线看板。
+4. 不要直接改 `placement.json`：那等于替用户采用。采用与否由用户在看板上决定。
+
 ## 给看板的人
 
 Windows 双击仓库根目录的 `打开看板.cmd`，在“我的板子”里点一块板。也可以把 `.epro2` 直接拖到这个文件上。其他系统在仓库运行 `node bin/wish.js ui`（装过命令行工具也可用 `wish ui`）。点看板左上角的“返回”就能换板。

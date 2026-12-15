@@ -1,4 +1,6 @@
-import { home, recentBoards, remember, importBoard, uploadLimit } from './library.js';
+import { parseJson } from '../util/json.js';
+import { home, recentBoards, remember, importBoard, uploadLimit, placeCtx } from './library.js';
+import { checkPlaceDir, readPlacement } from './place.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fork, spawn } from 'node:child_process';
@@ -31,7 +33,12 @@ function launch(ctx) {
   });
 }
 
-async function prepare({ workDir, reviewDir }) {
+async function prepare({ workDir, reviewDir, placeDir }) {
+  if (placeDir) {
+    checkPlaceDir(placeDir);
+    readPlacement(placeDir);
+    return;
+  }
   if (fs.existsSync(reviewDir) && !fs.lstatSync(reviewDir).isDirectory()) throw Error('不能使用复查目录链接');
   if (workDir && !fs.existsSync(path.join(reviewDir, 'review.json'))) {
     const design = read(path.join(workDir, 'design.json'));
@@ -48,6 +55,10 @@ export async function runUi(action, options, io) {
     if (!source || !fs.statSync(source).isFile()) throw Error('请指定 .epro2 文件');
     if (fs.statSync(source).size > uploadLimit) throw Error('工程文件不能超过 50 MB');
     ctx = importBoard(path.basename(source), fs.readFileSync(source), options.name);
+  } else if (options.place) {
+    if (options.work || options.dir) throw Error('--place 不能和 --work、--dir 同时使用');
+    ctx = placeCtx(options.place);
+    if (action === 'start') checkPlaceDir(ctx.placeDir);
   } else if (options.work || options.dir) {
     const { reviewDir, workDir } = resolveReviewDir(options);
     ctx = { dir: path.join(workDir || reviewDir, 'ui'), workDir, reviewDir };
@@ -55,10 +66,10 @@ export async function runUi(action, options, io) {
   const { dir, reviewDir, workDir } = ctx;
   const file = path.join(dir, 'server.json');
   if (action === 'reply' || action === 'ask') {
-    if (ctx.home || !options.request || !options.file) throw Error('请指定 --dir 或 --work、--request 和 --file');
+    if (ctx.home || !options.request || !options.file) throw Error('请指定 --dir、--work 或 --place、--request 和 --file');
     if (fs.statSync(options.file).size > 65536) throw Error('回复文件过大');
     const { respond } = await import('./responses.js');
-    await respond(ctx, action, options.request, JSON.parse(fs.readFileSync(options.file, 'utf8').replace(/^\uFEFF/, '')));
+    await respond(ctx, action, options.request, parseJson(fs.readFileSync(options.file, 'utf8')));
     io.stdout(options.request + ' 已送回看板，请等待用户决定');
     return 0;
   }
@@ -82,11 +93,12 @@ export async function runUi(action, options, io) {
     }
     return 0;
   }
-  if (!ctx.home && !fs.existsSync(workDir || reviewDir)) throw Error('工作目录或复查目录不存在');
+  if (!ctx.home && !fs.existsSync(ctx.placeDir || workDir || reviewDir)) throw Error('工作目录、复查目录或摆放目录不存在');
   if (action === 'wait') {
     const seconds = Number(options.timeout ?? 100);
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > 540) throw Error('--timeout 应为 0～540 秒');
-    if (!fs.existsSync(dir)) loadReviewState(reviewDir);
+    if (ctx.placeDir) checkPlaceDir(ctx.placeDir);
+    else if (!fs.existsSync(dir)) loadReviewState(reviewDir);
     ensureDir(dir);
     const result = await queue(dir, home()).wait(seconds, ctx.home ? recentBoards : undefined);
     io.stdout(formatMessage(result, ctx));

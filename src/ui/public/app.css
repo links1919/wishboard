@@ -168,3 +168,19 @@ body:not([data-mode=q]) #stage .marks { display: none; }
 dialog { width: min(440px,94vw); border: 1px solid var(--rule); border-radius: 12px; padding: 20px; }
 dialog::backdrop { background: #12293755; }
 dialog textarea { width: 100%; min-height: 90px; }
+
+/* 摆放阶段：没有布线、过孔、保存；多一条“摆放确认”。 */
+body[data-stage=place] #modes [data-tool=w], body[data-stage=place] #modes [data-tool=v], body[data-stage=place] #save,
+body[data-stage=place] #download, body[data-stage=place] #finish, body[data-stage=place] #connect { display: none !important; }
+body[data-stage=place] .board { grid-template-rows: auto auto auto 34px minmax(0,1fr) 40px; }
+#wires { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#wires .worse, #placebar .worse { color: #c2271c; font-weight: 600; }
+#wires .better, #placebar .better { color: var(--green); font-weight: 600; }
+#health.bad { color: #c2271c; font-weight: 600; }
+#placebar { gap: 12px; padding-top: 6px; padding-bottom: 6px; background: #f6faf8; font-size: 13px; }
+#placebar[data-phase=waiting], #placebar[data-phase=stale] { background: #fff6e5; }
+#placebar[data-phase=ready] { background: var(--mint); }
+#placebar #placeNote { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#placebar .primary { margin-left: auto; background: var(--green); color: white; font-weight: 600; padding: 6px 14px; }
+#placebar .primary:disabled { background: #cfd9dc; color: #70818a; }
+#placebar .primary:not(:disabled):hover { background: #066a56; }

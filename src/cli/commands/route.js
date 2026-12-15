@@ -5,7 +5,7 @@ import { parseArgs } from '../args.js';
 import { InputError, loadDesign, loadGeometry, displayPath } from '../../lint/load.js';
 import { writeOut } from '../common.js';
 import { locked } from '../../util/atomic.js';
-import { formatJson } from '../../util/json.js';
+import { formatJson, parseJson } from '../../util/json.js';
 
 function num(v, name, min, max) {
   const n = Number(v);
@@ -116,7 +116,7 @@ async function runEdit(argv, io) {
   const geometry = loadGeometry(a.geometry);
   let editsDoc;
   try {
-    editsDoc = JSON.parse(fs.readFileSync(path.resolve(a.edits), 'utf8'));
+    editsDoc = parseJson(fs.readFileSync(path.resolve(a.edits), 'utf8'));
   } catch (e) {
     throw new InputError(`读不到或无法解析 --edits 文件 ${a.edits}：${e.message}`);
   }
@@ -165,7 +165,7 @@ async function runPreview(argv, io) {
   const geometry = loadGeometry(a.geometry);
   let planDoc = null;
   if (a.plan) {
-    try { planDoc = JSON.parse(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
+    try { planDoc = parseJson(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
     catch (e) { throw new InputError(`读不到或无法解析 --plan 文件 ${a.plan}：${e.message}`); }
   }
   const { renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles, routesHash } = await import('../../route/index.js');
@@ -194,7 +194,7 @@ async function runPlanCheck(argv, io) {
   }
   let planDoc;
   try {
-    planDoc = JSON.parse(fs.readFileSync(path.resolve(planPath), 'utf8'));
+    planDoc = parseJson(fs.readFileSync(path.resolve(planPath), 'utf8'));
   } catch (e) {
     throw new InputError(`读不到或无法解析规划文件 ${planPath}：${e.message}`);
   }
@@ -405,7 +405,7 @@ async function routeCmd(argv, io) {
   const release = a.release ? a.release.split(',').map((s) => s.trim()).filter(Boolean) : [];
   let planDoc = null;
   if (a.plan) {
-    try { planDoc = JSON.parse(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
+    try { planDoc = parseJson(fs.readFileSync(path.resolve(a.plan), 'utf8')); }
     catch (e) { throw new InputError(`读不到或无法解析 --plan 文件 ${a.plan}：${e.message}`); }
   }
   const design = loadDesign(a.design);

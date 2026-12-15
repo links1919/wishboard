@@ -4,6 +4,9 @@
 
 const WIDTH = 120;
 
+/** 解析 JSON 文本；Windows PowerShell 5.1 写的 UTF-8 文件带 BOM，开头的 BOM 一律忽略。 */
+export const parseJson = (text) => JSON.parse(String(text).replace(/^\uFEFF/, ''));
+
 const isScalar = (v) => v === null || typeof v !== 'object';
 
 function inline(v) {

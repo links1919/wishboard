@@ -78,7 +78,7 @@ function syncActions() {
 }
 function setComparison(on) {
   $('tools').hidden = on; $('steps').hidden = !on;
-  for (const id of ['questions','health','connect','export','finish']) $(id).disabled = on;
+  for (const id of ['questions','health','connect','export','finish','confirm','enter']) $(id).disabled = on;
   stage.classList.toggle('comparing', on);
   document.querySelectorAll('.stats').forEach(el => el.remove());
   syncActions();
@@ -167,7 +167,7 @@ async function sendDecision(m, action, no) {
       await exitComparison(); await commit({ type }); continue;
     }
     if (result.conflict) {
-      const pick = await question(`这一版没有包含你后来做的改动。与当前 ${result.current} 相比：${result.conflict}`,
+      const pick = await question(page.place ? `你在 AI 改的期间自己动过摆放，这一版没有包含你的改动。${result.conflict}` : `这一版没有包含你后来做的改动。与当前 ${result.current} 相比：${result.conflict}`,
         { replace:'照样采用，以 AI 的版本为准', redo:'退回并请 AI 在最新版上重做' });
       if (!pick) return;
       if (pick === 'redo') body.action = 'redo'; else body.confirmVersion = result.current;

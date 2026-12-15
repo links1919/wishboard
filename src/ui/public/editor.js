@@ -40,7 +40,7 @@ function paintSelection(scope = '') {
     el.classList.toggle('dim', !!wire && kind === 'pad' && !same.has(id));
     el.classList.remove('collision');
   }
-  if (tool === 'm') hint(picked.length ? (scope ? scope + ' · ' : '') + picked.map(i => i.id).join('、') + '   ｜ 空格旋转 · F 翻面 · Shift 加选 · Delete 删线或过孔' : '拖动器件或框选多个器件 · 连点走线切换这一段 / 整根 / 整个网络');
+  if (tool === 'm') hint(picked.length ? (scope ? scope + ' · ' : '') + picked.map(i => i.id).join('、') + '   ｜ 空格旋转 · F 翻面 · Shift 加选' + (page.place ? '' : ' · Delete 删线或过孔') : page.place ? '拖动器件或框选多个器件，对齐格点；松手就写进摆放' : '拖动器件或框选多个器件 · 连点走线切换这一段 / 整根 / 整个网络');
   if (tool === 'w') {
     const width = page.info.nets.find(n => n.net === wire?.net)?.width;
     $('width').placeholder = width || '按网络';
@@ -69,8 +69,10 @@ function editorBoard(local) {
   const { lines, errors, unconnected, nets } = info;
   overlay = vector('g', { class: 'pcb-overlay' }); guide = vector('g', { class: 'pcb-overlay' });
   svg.append(overlay, guide);
+  if (page.place) return placeBoard(local);
   for (const line of lines) overlay.append(pathLine(line.pair, '#976006', 3, '11 6'));
   for (const err of errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
+  $('wires').hidden = true;
   $('version').textContent = page.board.version + (status.dirty ? ' · 草稿' : unconnected.length ? ' · 未布完' : '');
   $('undo').disabled = $('save').disabled = !status.dirty;
   $('redo').disabled = !status.redo;
@@ -87,8 +89,9 @@ function editorBoard(local) {
 }
 function jump() {
   const { errors, lines } = page.info;
-  const loc = [...errors, ...lines][issueIndex++ % (errors.length + lines.length)];
-  if (!loc) return notice('全部连好，没有间距错误');
+  const list = page.place ? errors : [...errors, ...lines];
+  const loc = list[issueIndex++ % list.length];
+  if (!loc) return notice(page.place ? '摆放合法，没有错误' : '全部连好，没有间距错误');
   const [a,b] = loc.pair || [loc.at,loc.at];
   if (a) focusSelection([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]);
   hint(loc.text || loc.net + ' 没连上', !!loc.text);
@@ -140,6 +143,7 @@ function editorMove(e) {
   guide.replaceChildren();
   for (const p of page.info.pads.filter(p => drag.refs.includes(p.ref))) {
     const pos = p.at.map((v,i) => v + drag.delta[i]);
+    if (page.place && !$('ground').checked && page.info.groundNets.includes(p.net)) continue;
     const target = nearest(pos, p.net, q => drag.refs.includes(q.ref));
     if (target) guide.append(pathLine([pos, target], '#007361', 3, '10 6'));
   }
@@ -243,7 +247,7 @@ function editorKey(e) {
   } else if (key === 'escape') {
     if (drag) stage.onpointercancel(); else setTool(tool);
   } else if (key === 'v' && wire) mutate(drawing(cursor || wire.at, true));
-  else if (['q','m','w','v'].includes(key)) setTool(key);
+  else if ((page.place ? ['q','m'] : ['q','m','w','v']).includes(key)) setTool(key);
   else if (key === 't' || key === 'b') chooseLayer(key === 't' ? 1 : 2);
   else if (key === '/' && wire) { diagonal = !diagonal; preview(); }
   else if (key === 'backspace' && wire) {
@@ -257,7 +261,7 @@ function editorKey(e) {
       paintSelection(); preview();
     });
   } else if (tool === 'm' && [' ', 'f'].includes(key)) mutate({ type: key === 'f' ? 'flip' : 'rotate', refs: selectedRefs() });
-  else if (tool === 'm' && key === 'delete') mutate({ type: 'delete', targets: picked.filter(i => ['track','via'].includes(i.kind)).map(i => i.id) });
+  else if (tool === 'm' && key === 'delete' && !page.place) mutate({ type: 'delete', targets: picked.filter(i => ['track','via'].includes(i.kind)).map(i => i.id) });
   else return;
   e.preventDefault();
 }
@@ -265,6 +269,13 @@ function editorInit() {
   for (const b of $('modes').children) b.onclick = () => setTool(b.dataset.tool);
   for (const type of ['undo','redo','save']) $(type).onclick = () => mutate({ type });
   $('connect').onclick = () => mutate({ type: 'reconnect' });
+  $('confirm').onclick = () => enqueue(async () => {
+    $('confirm').disabled = true;
+    await api('confirm', session());
+    await refresh();
+    notice('已告诉 AI：摆放确认，等它开始布线');
+  });
+  $('enter').onclick = () => enqueue(async () => { location.assign((await api('enter', session())).url); });
   $('health').onclick = jump;
   $('width').oninput = () => { if (wire) preview(); };
   $('export').onclick = () => enqueue(async () => {
@@ -279,4 +290,73 @@ function editorInit() {
       notice('已生成新工程，在嘉立创 EDA 里打开后，要自己重建一次铺铜');
     } finally { $('export').disabled = false; }
   });
+}
+
+// ---------------------------------------------------------------- 摆放阶段
+let lastStats = null, ratsnest = null, groundDefault = false;
+function change(label, now, before, unit = '') {
+  const span = element('span'), d = before == null ? 0 : now - before;
+  span.append(`${label} ${now}${unit}`);
+  if (before != null) {
+    const e = element('em', `（${d === 0 ? '没变' : (d > 0 ? '多了 ' : '少了 ') + +Math.abs(d).toFixed(2)}）`);
+    e.className = d > 0 ? 'worse' : d < 0 ? 'better' : '';
+    span.append(e);
+  }
+  return span;
+}
+// 飞线和错误框属于“图”，发给 AI 的图里也要有；其余编辑辅助图形在截图时去掉。
+function paintRatsnest() {
+  ratsnest?.remove();
+  if (!page?.place) return;
+  const { lines, ground, parts, bad } = page.info;
+  ratsnest = vector('g', { class: 'ratsnest', 'pointer-events': 'none' });
+  if ($('ground').checked) for (const line of ground) ratsnest.append(pathLine(line.pair, '#2f855a', 1.2, '6 5'));
+  for (const line of lines) ratsnest.append(pathLine(line.pair, line.power ? '#dc6900' : '#2165bc', line.power ? 2.6 : 1.3));
+  for (const ref of bad) {
+    const b = parts.find(p => p.ref === ref)?.bbox;
+    if (!b) continue;
+    const [x, y] = xy(b.x1, b.y2);
+    ratsnest.append(vector('rect', { x, y, width: b.x2 - b.x1, height: b.y2 - b.y1, fill: '#ed2016', 'fill-opacity': .1, stroke: '#ed2016', 'stroke-width': 4 }));
+  }
+  svg.insertBefore(ratsnest, overlay?.parentNode === svg ? overlay : null);
+}
+function placeBoard(local) {
+  const { info, status, stats } = page, before = lastStats;
+  lastStats = stats;
+  document.body.dataset.stage = 'place';
+  $('groundLabel').textContent = '地飞线';
+  if (!groundDefault) { $('ground').checked = false; groundDefault = true; }
+  paintRatsnest();
+  for (const err of info.errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
+  $('version').textContent = '摆放中' + (page.snapshot ? ' · ' + page.snapshot : '');
+  $('health').textContent = info.errors.length ? `错误 ${info.errors.length} 处` : '合法';
+  $('health').classList.toggle('bad', !!info.errors.length);
+  $('wires').hidden = false;
+  $('wires').replaceChildren('· ', change('非地飞线总长', stats.wire, before?.wire, ' mil'), '　', change('交叉', stats.cross, before?.cross));
+  $('undo').disabled = !status.dirty;
+  $('redo').disabled = !status.redo;
+  issueIndex = 0; cycle = null;
+  if (!local) setTool(tool); else paintSelection();
+  if (info.errors.length) hint(info.errors[0].text, true);
+  else if (page.missing.length) hint('还有 ' + page.missing.join('、') + ' 没摆', true);
+  placeBar(page.place);
+}
+function placeBar(info) {
+  if (!page?.place || !info) return;
+  const bar = $('placebar');
+  bar.hidden = false; bar.dataset.phase = info.phase;
+  const busy = !!comparing;
+  const text = {
+    edit: info.canConfirm ? '摆放合法，确认后 AI 开始布线' : info.reason || '摆放中',
+    waiting: '等 AI 开始布线……', ready: '布线好了，可以进入布线看板',
+    stale: info.canConfirm ? '摆放在布线开始之后改过：需要 AI 重新运行 route review start，本页不会自己重布' : '摆放在布线开始之后改过，需要重新布线；' + info.reason
+  }[info.phase];
+  $('placeState').textContent = { edit: '摆放中', waiting: '已确认摆放', ready: '布线好了', stale: '摆放改过了' }[info.phase];
+  $('placeNote').textContent = text;
+  $('confirm').hidden = info.phase === 'ready';
+  $('confirm').disabled = !info.canConfirm || busy;
+  $('confirm').textContent = info.phase === 'stale' ? '摆放确认，请 AI 重新布线' : info.phase === 'waiting' ? '等 AI 开始布线' : '摆放确认，开始布线';
+  $('confirm').title = info.canConfirm ? '' : info.reason || '';
+  $('enter').hidden = info.phase !== 'ready';
+  $('enter').disabled = busy;
 }

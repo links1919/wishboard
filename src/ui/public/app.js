@@ -202,6 +202,7 @@ function filter(edit = true) {
     const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
     el.setAttribute('display', hidden ? 'none' : 'inline');
   }
+  if (page.place && overlay?.parentNode === svg) paintRatsnest();
   if (edit && tool === 'q') select({ type: 'filter' });
 }
 function gestures() {
@@ -322,7 +323,7 @@ $('send').onclick = async () => {
   sending = true; $('editor').inert = true; updateForm();
   try {
     await pending;
-    if (page.status.dirty) {
+    if (page.status.dirty && !page.place) {
       if (!confirm('先把手动草稿保存成新版本，再告诉 AI？')) return;
       await commit({ type: 'save' });
     }
@@ -386,8 +387,9 @@ function card(message) {
 }
 async function refresh() {
   try {
-    const { messages, ai, since, board, done } = await api('state');
+    const { messages, ai, since, board, done, place } = await api('state');
     finishState(done);
+    if (place) placeBar(place);
     if (comparing && !messages.some(m => m.response?.token === comparing.token && !!m.decision === comparing.decided)) enqueue(exitComparison);
     if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash)) {
       loading = true;

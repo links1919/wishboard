@@ -21,7 +21,7 @@ export function plain(file) {
 }
 
 export function read(file, fallback = null) {
-  return plain(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback;
+  return plain(file) ? JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) : fallback;
 }
 
 export function save(file, data) {
@@ -54,4 +54,31 @@ export async function locked(file, fn) {
     }
   }
   try { return await fn(); } finally { fs.unlinkSync(lock); }
+}
+
+// 同步版：给只做几次小文件读写的同步代码用（摆放快照、记录），规则与 locked 相同。
+export function lockedSync(file, fn) {
+  const lock = file + '.lock';
+  const deadline = Date.now() + 10000;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid }), { flag: 'wx' });
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const st = fs.lstatSync(lock, { throwIfNoEntry: false });
+      if (!st) continue;
+      if (!st.isFile()) throw Error('无效锁文件');
+      let owner;
+      try { owner = read(lock); } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      if (owner ? !alive(owner.pid) : Date.now() - st.mtimeMs > 1000) {
+        if (fs.lstatSync(lock, { throwIfNoEntry: false })?.ino === st.ino) fs.rmSync(lock, { force: true });
+        continue;
+      }
+      if (Date.now() >= deadline) throw Error('记录正忙，请稍后重试');
+      Atomics.wait(nap, 0, 0, 16);
+    }
+  }
+  try { return fn(); } finally { fs.unlinkSync(lock); }
 }

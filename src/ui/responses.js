@@ -23,7 +23,7 @@ export function submitRequest(ctx, submit) {
     return result;
   });
 }
-function text(value, max = 2000) {
+export function text(value, max = 2000) {
   if (typeof value !== 'string' || !value.trim() || [...value].length > max) throw Error(`请输入 1 到 ${max} 字`);
   return value.trim();
 }
@@ -66,19 +66,20 @@ function normalize(dir, review, row, type, doc) {
   }
   return result;
 }
-export function respond(ctx, type, id, doc) {
+export async function respond(ctx, type, id, doc) {
+  if (ctx.placeDir) return (await import('./placeflow.js')).placeRespond(ctx, type, id, doc);
   return transaction(ctx, review => queue(ctx.dir).write((rows, append) => {
     const row = rows.find(r => r.id === id);
     if (!row || !['taken','reply','ask'].includes(row.status)) throw Error('消息不存在、尚未领取或用户已经决定');
     append({ type, id, response: normalize(ctx.reviewDir, review, row, type, doc) });
   }));
 }
-function latest(rows, { id, token }) {
+export function latest(rows, { id, token }) {
   const row = rows.find(r => r.id === id);
   if (!row?.response || row.response.token !== token) throw Error('消息不存在或回复已更新，请重新查看');
   return row;
 }
-function choice({ response }, no) {
+export function choice({ response }, no) {
   const options = response.options || response.issues || [];
   if (!Number.isInteger(no) || no < 1 || no > options.length) throw Error('请选择有效的问题或方案');
   return options[no-1];

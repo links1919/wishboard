@@ -7,6 +7,8 @@ import { importProject, ImportError } from '../import/index.js';
 import { initReviewFromRouted, loadReviewState, loadVersionGeometry } from '../route/review.js';
 import { renderRouteSvg } from '../route/preview.js';
 import { ensureDir, queue, read, save, deliverable } from './events.js';
+import { isPlaceDir, hasReview, reviewOf, placeName, readPlacement, evaluate, pageOf, historyOf } from './place.js';
+import { load } from '../exam/pack.js';
 
 export const uploadLimit = 50 * 1024 ** 2;
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -34,8 +36,25 @@ export function current(dir) {
   return { version, routesHash: versions[version].routesHash, boardHash: versions[version].boardHash };
 }
 
+export function placeCtx(placeDir) {
+  const dir = path.resolve(placeDir);
+  return { dir: path.join(dir, 'ui'), reviewDir: reviewOf(dir), workDir: null, placeDir: dir };
+}
+// 摆放目录里的 review/ 是同一块板的布线阶段，记在摆放目录名下，不另起一张卡片。
+export function placeOf(ctx) {
+  if (ctx.placeDir) return ctx.placeDir;
+  const parent = ctx.reviewDir && path.dirname(path.resolve(ctx.reviewDir));
+  return parent && path.basename(ctx.reviewDir) === 'review' && !ctx.workDir && isPlaceDir(parent) ? parent : null;
+}
 // 每块板独立原子写入，不让并发打开两块板的服务互相覆盖最近记录。
-export function remember({ dir, reviewDir, workDir }) {
+export function remember(ctx) {
+  const place = placeOf(ctx);
+  if (place) {
+    const target = placeCtx(place);
+    const id = createHash('sha256').update(fs.realpathSync(place)).digest('hex');
+    return save(path.join(catalog(), id + '.json'), { name: placeName(place), at: Date.now(), ctx: target });
+  }
+  const { dir, reviewDir, workDir } = ctx;
   const id = createHash('sha256').update(fs.realpathSync(dir)).digest('hex');
   const { version } = current(reviewDir);
   const name = read(path.join(reviewDir, version, 'design.json')).name || path.basename(workDir || reviewDir);
@@ -44,7 +63,7 @@ export function remember({ dir, reviewDir, workDir }) {
 function record(id) {
   if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw Error('板子编号无效');
   const entry = read(path.join(catalog(), id + '.json'));
-  if (!entry || !fs.lstatSync(entry.ctx.dir).isDirectory()) throw Error('找不到这块板子');
+  if (!entry || !fs.lstatSync(entry.ctx.placeDir || entry.ctx.dir).isDirectory()) throw Error('找不到这块板子');
   return entry;
 }
 export function recentBoards() {
@@ -55,14 +74,28 @@ export function recentBoards() {
     try {
       const { name, at, ctx } = record(id);
       const rows = queue(ctx.dir).list().filter(r => r.status === 'taken' || deliverable(r));
-      recent.push({ id, name, at, ctx, pending: rows.filter(r => !r.pending).length, first: rows.filter(deliverable).sort((a,b) => a.at-b.at)[0] });
+      const entry = { id, name, at, ctx, pending: rows.filter(r => !r.pending).length, first: rows.filter(deliverable).sort((a,b) => a.at-b.at)[0] };
+      recent.push(entry);
+      if (ctx.placeDir) {
+        entry.stage = hasReview(ctx.placeDir) ? '布线中' : '摆放中';
+        // 布线开始后，用户在布线看板里发的消息在 review/ui 里；同一块板两处都要能被 wait 领取。
+        if (hasReview(ctx.placeDir)) {
+          const route = { dir: path.join(reviewOf(ctx.placeDir), 'ui'), reviewDir: reviewOf(ctx.placeDir), workDir: null };
+          const more = queue(route.dir).list().filter(r => r.status === 'taken' || deliverable(r));
+          recent.push({ id, name, at, ctx: route, alias: true, stage: '布线中', pending: more.filter(r => !r.pending).length, first: more.filter(deliverable).sort((a,b) => a.at-b.at)[0] });
+        }
+      }
     } catch { /* 工作目录可能已移走，不阻塞其它板子 */ }
   }
   return recent.sort((a,b) => b.at - a.at);
 }
 export function library() {
   // 目录和请求只供本机 CLI 使用，不下发到起始页。
-  const recent = recentBoards().map(({ id, name, at, pending }) => ({ id, name, at, pending }));
+  const all = recentBoards(), recent = [];
+  for (const { id, name, at, pending, stage, alias } of all) {
+    if (alias) { recent.find(r => r.id === id).pending += pending; continue; }
+    recent.push({ id, name: stage ? `${name} · ${stage}` : name, at, pending });
+  }
   return { recent, samples: Array.from(samples, ([id, name]) => ({ id, name })) };
 }
 function sample(id) {
@@ -73,11 +106,17 @@ export function thumbnail(id) {
   let data;
   if (samples.has(id)) data = sample(id);
   else {
-    const { reviewDir } = record(id).ctx;
+    const { reviewDir, placeDir } = record(id).ctx;
+    if (placeDir && !hasReview(placeDir)) return placeThumbnail(placeDir);
     const { version } = current(reviewDir);
     data = { design: read(path.join(reviewDir, version, 'design.json')), geometry: loadVersionGeometry(reviewDir, version) };
   }
   return renderRouteSvg({ ...data, interactive: true, scale: 1, margin: 56 }).svg.replace('class="numbers"', 'display="none"');
+}
+function placeThumbnail(placeDir) {
+  const data = load(placeDir), { rows, raw, sha } = readPlacement(placeDir);
+  const page = pageOf(placeDir, data, evaluate(data, rows), { rawSha: sha, history: historyOf(placeDir, raw) });
+  return page.svg.replace('class="numbers"', 'display="none"');
 }
 function createBoard({ design, geometry }, name, bytes) {
   const folder = path.join(home(), randomUUID());
@@ -102,7 +141,12 @@ function previousSample(root, name) {
 }
 export function openBoard(id, restart = false) {
   if (typeof restart !== 'boolean' || (restart && !samples.has(id))) throw Error('只有示例可以重新开始');
-  if (!samples.has(id)) return record(id).ctx;
+  if (!samples.has(id)) {
+    const { ctx } = record(id);
+    // 摆放目录已经开始布线时，同一张卡片打开布线看板。
+    if (ctx.placeDir && hasReview(ctx.placeDir)) return { dir: path.join(reviewOf(ctx.placeDir), 'ui'), reviewDir: reviewOf(ctx.placeDir), workDir: null };
+    return ctx;
+  }
   const root = home(), file = path.join(root, 'sample-' + id + '.json');
   const name = samples.get(id);
   if (!restart) {

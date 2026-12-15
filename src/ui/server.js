@@ -14,6 +14,7 @@ import { read, plain, queue, formatMessage } from './events.js';
 
 import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
+import { createPlaceSession } from './placeui.js';
 
 const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
@@ -56,6 +57,7 @@ export async function listen(ctx) {
   const { dir, reviewDir } = ctx;
   const waitRoot = home();
   const messages = queue(dir, waitRoot);
+  const place = ctx.placeDir ? createPlaceSession(ctx, messages, startService) : null;
   const ticket = secret(), session = secret(), admin = secret();
   let draft, writing = false;
   let armed = true, last = Date.now(), origin, model;
@@ -112,7 +114,7 @@ export async function listen(ctx) {
         last = Date.now();
         return send(200, { url: await startService(target) });
       }
-      if (!post && route === 'state') return send(200, { ...messages.state(), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
+      if (!post && route === 'state') return send(200, place ? place.state() : { ...messages.state(), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -127,6 +129,7 @@ export async function listen(ctx) {
       last = Date.now();
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
+      if (place) return send(200, await place.post(route, body));
       let request;
       if (route === 'withdraw' || route === 'copy') {
         if (typeof body.id !== 'string' || !idPattern.test(body.id)) return deny();
@@ -208,7 +211,7 @@ export async function listen(ctx) {
       }
       return deny();
     } catch (e) {
-      send(400, { error: e.code || e instanceof SyntaxError ? '请求或本机记录无效' : e.message });
+      send(e.status || 400, { error: e.code || e instanceof SyntaxError ? '请求或本机记录无效' : e.message });
     }
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));

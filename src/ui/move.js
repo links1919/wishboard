@@ -118,10 +118,26 @@ function flipPart(design, geometry, ref, angle) {
   } else bottom[ref] = { side:'bottom', angle:G.normAngle(-angle), pcbRef:ref };
 }
 
+// 只有含多个器件、或者带模板走线的功能块才受保护。
+// 考场展开时每个器件各算一个功能块（refMap 的块名只对应一个位号），不应受保护。
+export function protectedRefs(design) {
+  const blocks = new Map();
+  for (const [key, ref] of Object.entries(design.meta?.wishboard?.refMap || {})) {
+    const id = key.slice(0, Math.max(0, key.indexOf('.')));
+    if (!blocks.has(id)) blocks.set(id, new Set());
+    blocks.get(id).add(ref);
+  }
+  const withTracks = new Set((design.meta?.wishboard?.blockTracks || []).map(t => t.block));
+  const result = new Set();
+  for (const [id, refs] of blocks) if (refs.size > 1 || withTracks.has(id)) for (const ref of refs) result.add(ref);
+  return result;
+}
+
 export function moveParts(model, action, targets = null) {
   const { space, work } = model;
   if (work) throw Error('这块板的器件位置由流水线管理，想挪的话请告诉 AI');
   const refs = new Set(action.refs);
+  const guarded = protectedRefs(model.design);
   if (!refs.size) throw Error('请先选中器件');
   const design = structuredClone(model.design);
   const geometry = action.type === 'flip' ? structuredClone(model.geometry) : model.geometry;
@@ -131,7 +147,7 @@ export function moveParts(model, action, targets = null) {
     if (p.kind === 'mountingHole') throw Error(ref + ' 是安装孔，不能移动');
     if (design.parts.find(part => part.id === ref)?.locked) throw Error(ref + ' 已锁定，不能移动');
     if (targets) {
-      if (Object.values(design.meta?.wishboard?.refMap || {}).includes(ref)) throw Error(ref + ' 属于功能块，不能移动');
+      if (guarded.has(ref)) throw Error(ref + ' 属于功能块，不能移动');
       const { at, angle } = targets.get(ref);
       [pos[0], pos[1]] = at;
       if (angle != null) pos[2] = G.normAngle(angle);

@@ -49,7 +49,14 @@ async function place([cmd,...args],io) {
       return 1;
     } finally { if (footer) io.stderr(footer); }
   }
-  if (cmd !== 'score') throw new InputError('需要 start、check、try 或 score');
+  if (cmd === 'propose') {
+    const a = parseArgs(args,{ values: ['place','request','issue','file'] });
+    if (!a.place || !a.request || !a.issue || !a.file) throw new InputError('需要 --place <摆放目录> --request rN --issue N --file <新摆放.json>');
+    const { propose } = await import('../../ui/place.js');
+    try { io.stdout(propose(path.resolve(a.place), { request: a.request, issue: a.issue, file: path.resolve(a.file) })); return 0; }
+    catch (e) { throw new InputError(e.message); }
+  }
+  if (cmd !== 'score') throw new InputError('需要 start、check、try、propose 或 score');
   const a = parseArgs(args,{ positional: 1, values: ['pack','ref','out','name','others','variants'] });
   if (!a._[0] || !a.pack) throw new InputError('需要 placement.json 和 --pack 考场目录');
   const { score } = await import('../../exam/score.js');
@@ -59,5 +66,5 @@ async function place([cmd,...args],io) {
 
 export const commands = [
   { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B|C] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], examples: ['node bin/wish.js exam pack --help'], run: exam },
-  { name: 'place', summary: '检查、试布或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--zoom @C3:F4]', 'node bin/wish.js place try', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
+  { name: 'place', summary: '检查、试布、给看板提新摆放或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--zoom @C3:F4]', 'node bin/wish.js place try', 'node bin/wish.js place propose --place <摆放目录> --request rN --issue N --file <新摆放.json>', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
 ];

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as G from '../geom/index.js';
 import { InputError, loadDesign, loadGeometry, displayPath } from '../lint/load.js';
-import { formatJson } from '../util/json.js';
+import { formatJson, parseJson } from '../util/json.js';
 import { ROUTER_VERSION, resolveDefaultMultiVariants } from './params.js';
 import { routeVariants, normalizeVariantCount } from './variants.js';
 import { routeDesign } from './router.js';
@@ -26,7 +26,7 @@ export const REVIEW_DEFAULTS = Object.freeze({
   maxRoundsNote: 'WishBoard 默认值，待校准'
 });
 
-const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const readJson = (f) => parseJson(fs.readFileSync(f, 'utf8'));
 const writeJson = (f, obj) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, formatJson(obj), 'utf8');
@@ -806,7 +806,8 @@ export async function reviewTry(opts = {}) {
   });
 }
 
-// review.json 的锁也保护每个问题独立的尝试次数。拒绝的试改也算一次。
+// review.json 的锁也保护每个问题独立的尝试次数。只有真正产生新版本的试改才计数：
+// 读不了文件、路径不对、被规则拒绝的都不计，与普通 review try 被拒不计轮数一致。
 async function requestTrial(opts, review, dir) {
   const { queue } = await import('../ui/events.js');
   const request = opts.request, issue = Number(opts.issue);
@@ -818,9 +819,7 @@ async function requestTrial(opts, review, dir) {
   if (attempts[key] >= 8) throw new InputError(`${request} 问题 ${issue} 已试 8 次，请先回复用户`);
   const prior = Object.values(review.versions).filter(v => v.request === request && v.issue < issue)
     .sort((a,b) => b.issue - a.issue || Number(b.id.slice(1)) - Number(a.id.slice(1)))[0];
-  attempts[key] = (attempts[key] || 0) + 1;
-  saveReviewState(dir, review);
-  return { request, issue, start: prior?.id || row.board.version };
+  return { request, issue, key, start: prior?.id || row.board.version };
 }
 
 async function runTry(opts) {
@@ -996,6 +995,7 @@ async function runTry(opts) {
   const verId = `v${review.nextTrySeq}`;
   review.nextTrySeq += 1;
   if (!trial) review.roundsUsed += 1;
+  else review.requestAttempts[trial.key] = (review.requestAttempts[trial.key] || 0) + 1;
 
   const cmpFrom = compareRouting(fromMetrics, newMetrics);
   const cmpCurrent = fromId === currentIdBefore ? cmpFrom : compareRouting(currentMetrics, newMetrics);

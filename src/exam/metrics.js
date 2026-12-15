@@ -12,7 +12,7 @@ export function wires(ctx) {
 }
 
 // 先建同一棵树，再按视图筛边；不改变评分的取边、顺序或交叉判定。
-export function wireDetails(ctx, { include, onCross } = {}) {
+export function wireDetails(ctx, { include, onCross, ground: groundLines } = {}) {
   const groups = new Map(), lines = [];
   let signal = 0, ground = 0, crossings = 0;
   for (const p of ctx.pads) if (p.net) {
@@ -31,7 +31,7 @@ export function wireDetails(ctx, { include, onCross } = {}) {
         if (!best || edge.d < best.d) best = edge;
       }
       if (!include || include(best)) {
-        if (ctx.isGround(net)) ground += best.d;
+        if (ctx.isGround(net)) { ground += best.d; groundLines?.push(best); }
         else { signal += best.d; lines.push(best); }
       }
       a = best.b; todo.delete(a);

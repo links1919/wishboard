@@ -210,12 +210,12 @@ export function assertPlainExamFile(dir, name) {
 }
 
 // 只比较有效摆放字段（同装配精度），快照仍保留原始字节，便于方式 C 恢复指纹。
-function placementKey(rows) {
+export function placementKey(rows) {
   return JSON.stringify(rows.map(({ ref, x, y, rot, side }) =>
     [ref, Math.round(x*1000), Math.round(y*1000), rot, side]).sort(([a],[b]) => a.localeCompare(b, 'en')));
 }
 
-function snapshot(dir, rows, raw) {
+export function snapshot(dir, rows, raw) {
   const history = path.join(dir, '摆放历史');
   if (!fs.existsSync(history)) fs.mkdirSync(history);
   if (!fs.lstatSync(history).isDirectory()) throw Error('摆放历史 必须是考场内的普通目录');
