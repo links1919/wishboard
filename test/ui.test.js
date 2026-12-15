@@ -160,6 +160,13 @@ test('ui：本机服务校验入口、会话、来源、版本、路径和大小
   assert.ok(copy.text.split('\n').length <= 40);
   assert.deepEqual(result.request.issues[0].selection.items[0].from, [10,100]);
   assert.equal((await post('withdraw', { id: 'r1' })).status, 400);
+  const tab = await (await post('board', {})).json();
+  const edit = { revision:tab.draft.revision, version:'v0', action:{ type:'delete', targets:['v1'] } };
+  const edited = await (await post('edit', edit)).json();
+  assert.equal(edited.status.dirty, true);
+  assert.equal((await post('edit', edit)).status, 409, '第二个标签页不能覆盖草稿');
+  assert.match((await (await post('send', { ...body, revision:edited.draft.revision })).json()).error, /先保存/);
+  assert.equal(edited.status.exportable, false);
 });
 
 test('ui：热点默认结果字节不变', () => {

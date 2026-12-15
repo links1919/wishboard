@@ -138,6 +138,7 @@ function enqueue(fn) {
 }
 function select(action) {
   if (sending || !draft) return;
+  if (['activate', 'add'].includes(action.type)) setTool('q');
   const args = { ...action, layer, ground: $('ground').checked };
   const switchIssue = ['activate','add','delete'].includes(action.type);
   if (switchIssue) text.readOnly = true;
@@ -199,7 +200,7 @@ function filter(edit = true) {
     const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
     el.setAttribute('display', hidden ? 'none' : 'inline');
   }
-  if (edit) select({ type: 'filter' });
+  if (edit && tool === 'q') select({ type: 'filter' });
 }
 function gestures() {
   $('fit').onclick = fit;
@@ -207,7 +208,7 @@ function gestures() {
   $('minus').onclick = () => scaleBy(1 / 1.4);
   $('clear').onclick = () => select({ type: 'clear' });
   $('ground').onchange = filter;
-  for (const b of $('layers').children) b.onclick = () => { layer = Number(b.dataset.layer); filter(); };
+  for (const b of $('layers').children) b.onclick = () => chooseLayer(Number(b.dataset.layer));
   stage.onwheel = e => { e.preventDefault(); scaleBy(e.deltaY < 0 ? 1.24 : 1 / 1.24, eventPoint(e)); };
   stage.onpointerdown = e => {
     if (drag || e.button > 2 || sending) return;
@@ -216,11 +217,16 @@ function gestures() {
     stage.setPointerCapture(e.pointerId);
     stage.classList.toggle('pan', e.button !== 0);
     drag = { x: e.clientX, y: e.clientY, start: eventPoint(e), view: { ...view }, pan: e.button !== 0 };
+    if (!drag.pan && tool === 'm') drag.part = partAt(boardPoint(drag.start));
   };
   stage.onpointermove = e => {
+    if (!drag?.pan && editorMove(e)) return;
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (drag.pan) {
+      // 右键轻点取消；一旦开始平移，即使拖回原处也不取消。
+      if (!drag.panned && Math.hypot(dx, dy) < 4) return;
+      drag.panned = true;
       const scale = svg.getScreenCTM().a;
       view.x = drag.view.x - dx / scale;
       view.y = drag.view.y - dy / scale;
@@ -230,27 +236,33 @@ function gestures() {
       drag.box = box(drag.start, eventPoint(e));
     }
   };
-  stage.onpointercancel = () => { stage.classList.remove('pan'); drag?.box?.remove(); drag = null; };
+  stage.onpointercancel = () => { resetDrag(); stage.classList.remove('pan'); drag?.box?.remove(); drag = null; };
   stage.onpointerup = e => {
     if (!drag) return;
-    const { pan, box: rubber, start } = drag;
+    const { x, y, pan, panned, box: rubber, start, delta, refs } = drag;
     stage.onpointercancel();
-    if (pan) return;
+    if (pan) {
+      if (e.button === 2 && !panned && Math.hypot(e.clientX - x, e.clientY - y) < 4) cancelDrawing();
+      return;
+    }
+    if (tool !== 'q') return editorUp(e, { start, rubber, delta, refs });
     if (rubber) select({ type: 'box', coords: [...boardPoint(start), ...boardPoint(eventPoint(e))] });
     else select({ type: 'point', coords: boardPoint(start), radius: 8 / svg.getScreenCTM().a });
   };
   // 捕获指针后双击目标可能是画布；等服务端确认确实点在空白处。
   stage.ondblclick = async () => {
+    if (tool !== 'q') return;
     await pending;
     if (!draft.issues[draft.active].selection.hit) fit();
   };
   stage.oncontextmenu = e => e.preventDefault();
-  window.onkeydown = e => { if (e.key === 'Escape') stage.onpointercancel(); };
+  window.onkeydown = editorKey;
   new ResizeObserver(showView).observe(stage);
 }
 
 async function screenshot(issues, focus = null) {
   const clone = svg.cloneNode(true);
+  clone.querySelectorAll('.pcb-overlay').forEach(el => el.remove());
   clone.querySelector('.numbers').remove();
   for (const node of clone.querySelectorAll('[display="none"]')) node.removeAttribute('display');
   let x = 0, y = 0, w = page.width + 2 * page.margin, h = page.height + 2 * page.margin;
@@ -304,6 +316,11 @@ $('send').onclick = async () => {
   sending = true; $('editor').inert = true; updateForm();
   try {
     await pending;
+    if (page.status.dirty) {
+      if (!confirm('先把手动草稿保存成新版本，再告诉 AI？')) return;
+      await commit({ type: 'save' });
+    }
+    setTool('q');
     const rows = [], errors = [];
     draft.issues.forEach((issue, i) => {
       if (issue.missing.length || issue.selection.bounds && !issue.text.trim()) {
@@ -360,7 +377,7 @@ function card(message) {
 async function refresh() {
   try {
     const { messages, ai, since, board } = await api('state');
-    if (!sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash)) {
+    if (!sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash)) {
       loading = true;
       enqueue(async () => { try { await loadBoard(true); } finally { loading = false; } });
     }
@@ -376,8 +393,8 @@ async function refresh() {
     $('history').scrollTop = $('history').scrollHeight;
   } catch { $('ai').textContent = '连接已断开，请重新打开看板'; }
 }
-async function loadBoard(updated = false) {
-  const next = await api('board', {});
+async function loadBoard(updated = false, payload = null) {
+  const next = payload || await api('board', {});
   const image = new DOMParser().parseFromString(next.svg, 'image/svg+xml').documentElement;
   if (image.localName !== 'svg') throw Error('布线图无效');
   page = next; svg = image; draft = next.draft;
@@ -388,10 +405,11 @@ async function loadBoard(updated = false) {
   if (!updated) fit(); else showView();
   filter(false); render(draft, !updated);
   const missing = draft.issues.flatMap((issue,i) => issue.missing.map(id => `问题 ${i+1} 的 ${id}`));
-  if (updated || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
+  editorBoard(!!payload);
+  if ((updated && !payload) || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
 }
 async function init() {
-  await loadBoard(); gestures();
+  editorInit(); await loadBoard(); gestures();
   let touched = Date.now();
   for (const event of ['wheel','keydown','pointerdown']) window.addEventListener(event, () => {
     if (Date.now() - touched > 30000) { touched = Date.now(); api('activity', {}).catch(() => {}); }

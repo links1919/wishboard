@@ -78,6 +78,11 @@ export class Space {
     this._paintCache = new Map(); // net → { obs, byWidth: Map<wKey, Int32Array>, viaCells: Int32Array }
     this._planMaskCache = new Map(); // cacheKey → { corridorMask, softAvoidMask, hardAvoidTrack, hardAvoidVia }
     this.neg = null; // PathFinder 协商状态（未启用协商时为 null）
+    // 交互检查只查真实铜的空间索引，不需要寻路用的整板代价场。
+    if (opts.checkOnly) {
+      this.via = { D: params.via.diameter, drill: params.via.drill };
+      return;
+    }
     this.buildVia();
     this.buildCostFields();
     this.initViaDensity();

@@ -1,0 +1,187 @@
+import './setup.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import vm from 'node:vm';
+import path from 'node:path';
+import { importProject } from '../src/import/index.js';
+import { buildEpro2 } from '../src/import/export.js';
+import { initReviewFromRouted, loadReviewState, reviewDone, reviewTry } from '../src/route/review.js';
+import { routesHash } from '../src/route/provenance.js';
+import { editRoutes } from '../src/route/edit.js';
+import { current } from '../src/ui/library.js';
+import { openChanges, change, exportBoard } from '../src/ui/changes.js';
+import { inspect, applyAction, draw } from '../src/ui/pcb.js';
+
+function sample() {
+  const place = { R1: [100,100,0], R2: [700,100,0], R3: [100,400,0], R4: [700,400,0], R5: [820,520,0] };
+  const parts = Object.keys(place).map((id,i) => ({ id, ic: 'R_0603', pins: { 1: ['SIG','SIG','B','B','GND'][i] } }));
+  const tracks = ['SIG','B'].map((net,i) => ({ net, layer: 1, width: 10, points: [[100,100+i*300],[700,100+i*300]] }));
+  const design = { board: { width: 900, height: 650, layers: 2 }, parts, pcb: { place, tracks, vias: [] } };
+  const geometry = { footprints: parts.map(({ id: ref }) => ({ ref, bbox: { x1:-20,y1:-20,x2:20,y2:20 },
+    pads: [{ num: '1', at: [0,0], width: 34, height: 34, layer: 1 }] })) };
+  return { design, geometry };
+}
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-edit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { design, geometry } = sample();
+  initReviewFromRouted({ reviewDir: dir, designObj: design, geometryObj: geometry });
+  const open = () => openChanges(dir, current(dir));
+  return { dir, open };
+}
+const line = { type:'draw', net:'SIG', layer:1, width:10, from:[100,100], at:[700,100] };
+const move = { type:'move', refs:['R1'], delta:[0,75] };
+const rip = { type:'delete', targets:['t1'] };
+const save = { type:'save' };
+const bytes = m => JSON.stringify([m.design, m.geometry]);
+
+test('网页编辑：所有动作可逐字节撤销重做，重开保留游标；移动只断开相连的线，补线全通', async t => {
+  const { dir, open } = setup(t);
+  let m = open();
+  async function step(action) {
+    const before = bytes(m);
+    const after = (await change(dir, m, action)).pcb;
+    assert.notEqual(bytes(after), before);
+    assert.equal(bytes(open()), bytes(after));
+    assert.equal(bytes((await change(dir, open(), { type:'undo' })).pcb), before);
+    m = (await change(dir, open(), { type:'redo' })).pcb;
+    assert.equal(bytes(m), bytes(after));
+  }
+  const untouched = JSON.stringify(m.design.pcb.tracks[1]);
+  await step(move);
+  assert.equal(JSON.stringify(m.design.pcb.tracks), '[' + untouched + ']');
+  assert.deepEqual(m.info.unconnected, ['SIG']);
+  await step({ type:'rotate', refs:['R1'] });
+  await step({ type:'flip', refs:['R5'] });
+  await step({ type:'reconnect' });
+  assert.deepEqual(m.info.unconnected, []);
+  assert.deepEqual(m.info.errors, []);
+  await step({ type:'via', at:[550,250], net:'GND' });
+  assert.throws(() => draw(m, { type:'via', at:[550,250], net:'GND' }), /重叠/);
+  await step({ type:'delete', targets:['v1'] });
+  await step({ type:'delete', targets:['t1.1'] });
+  await step({ ...line, net:'B', from:[100,400], at:[300,400], via:true });
+  await step({ ...line, net:'B', from:[300,400], at:[500,400], layer:2 });
+  await step({ ...move, refs:['R3','R4'] });
+});
+
+test('网页布线：与默认 editRoutes 同结果，作者画线不允许 AI 拆除', () => {
+  const { design, geometry } = sample();
+  design.pcb.tracks.shift();
+  const doc = { version:1, routesHash:routesHash(design), edits:[{ op:'draw', net:'SIG', layer:1, points:[line.from,line.at], reason:'补线' }] };
+  const normal = editRoutes(design, geometry, doc);
+  const quick = editRoutes(design, geometry, doc, { skipMetrics:true });
+  assert.ok(normal.ok && quick.ok, JSON.stringify(normal.report?.failures));
+  assert.equal(JSON.stringify(normal.design), JSON.stringify(quick.design));
+  const hand = draw(inspect(design, geometry), line).design;
+  const ai = editRoutes(hand, geometry, { version:1, routesHash:routesHash(hand), edits:[{ op:'rip', targets:['t2'], reason:'测试保护' }] });
+  assert.equal(ai.ok, false);
+  assert.match(JSON.stringify(ai), /protected_author/);
+});
+
+test('起点、线宽、跨网和碰撞在预览和落笔时都受约束；走线上放孔跟随网络', () => {
+  const { design, geometry } = sample(), m = inspect(design, geometry);
+  assert.throws(() => draw(m, { type:'start', at:[300,300] }), /空白/);
+  for (const [op, why] of [[{ at:[200,200], width:1 },/宽/],[{ at:[100,400] },/接到/],[{ at:[100,560] },/B/]]) {
+    assert.match(draw(m, { ...line,...op }, true).error, why);
+    assert.throws(() => draw(m, { ...line,...op }), why);
+  }
+  assert.equal(draw(m, { type:'via', at:[300,100], net:'GND' }).design.pcb.vias[0].net, 'SIG');
+  assert.throws(() => applyAction(m, { type:'delete', targets:['R1'] }), /原理图/);
+});
+
+test('剪到内部 T 点，保留分叉、干线；不能移动锁定器件', () => {
+  const { design, geometry } = sample();
+  design.pcb.tracks.push({ net:'SIG', layer:1, width:10, points:[[300,100],[300,250]] });
+  const moved = applyAction(inspect(design, geometry), move).design;
+  assert.deepEqual(moved.pcb.tracks[0].points, [[300,100],[700,100]]);
+  assert.deepEqual(moved.pcb.tracks.slice(1), design.pcb.tracks.slice(1));
+  design.parts[0].locked = true;
+  assert.throws(() => applyAction(inspect(design, geometry), move), /锁定/);
+});
+
+test('草稿拒绝并发写和复查试改；未布完可采用、不用轮数，但不可结束和导出', async t => {
+  const { dir, open } = setup(t), a = open(), b = open();
+  await change(dir, a, rip);
+  await assert.rejects(change(dir, b, move), /刷新/);
+  await assert.rejects(reviewTry({ dir, goal:'改线' }), /草稿/);
+  await change(dir, open(), save);
+  const review = loadReviewState(dir);
+  assert.equal(review.current, 'v1');
+  assert.equal(review.roundsUsed, 0);
+  assert.match(review.versions.v1.goal, /未布完/);
+  assert.equal(open().status.dirty, false);
+  await assert.rejects(reviewDone({ dir, reason:'检查' }), /未布通/);
+  assert.throws(() => exportBoard({ ...open(), original:path.join(dir,'review.json') }), /未布完/);
+});
+
+test('老复查目录兼容；碰撞仍落在新位置、禁止保存；只改位置也能区别版本', async t => {
+  const { dir, open } = setup(t), file = path.join(dir, 'review.json');
+  const review = loadReviewState(dir);
+  delete review.versions.v0.boardHash;
+  fs.writeFileSync(file, JSON.stringify(review));
+  const a = open();
+  const bad = (await change(dir, a, { ...move, delta:[0,300] })).pcb;
+  assert.deepEqual(bad.design.pcb.place.R1,[100,400,0]);
+  assert.ok(bad.info.errors.length);
+  await assert.rejects(change(dir, open(), save));
+  await change(dir, open(), { type:'undo' });
+  await change(dir, open(), { ...move, refs:['R5'] });
+  await change(dir, open(), save);
+  const b = open();
+  assert.equal(routesHash(b.design), routesHash(a.design));
+  assert.equal(b.head.base, 'v1');
+  assert.ok(current(dir).boardHash);
+  assert.deepEqual(b.design.pcb.place.R5,[820,595,0]);
+});
+
+test('翻面按版本读几何，不污染旧版；导出读回位置、角度、面别、焊盘和铜一致', async t => {
+  const input = fs.readFileSync(new URL('./fixtures/import/mini.epro2', import.meta.url));
+  const { design, geometry } = importProject(input);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-flip-'));
+  t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
+  initReviewFromRouted({ reviewDir:dir, designObj:design, geometryObj:geometry });
+  const open = () => openChanges(dir, current(dir));
+  assert.throws(() => applyAction(open(), { ...move, refs:['MH1'] }), /安装孔/);
+  await change(dir, open(), { type:'flip', refs:['C1','R2'] });
+  await change(dir, open(), { ...move, refs:['C1'] });
+  await change(dir, open(), { type:'rotate', refs:['C1'] });
+  await change(dir, open(), save);
+  const m = open();
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'geometry.json'))), geometry);
+  assert.ok(fs.existsSync(path.join(dir,'v1','geometry.json')));
+  assert.notDeepEqual(m.geometry, geometry);
+  const built = buildEpro2(input, m.design, m.geometry);
+  built.verify(built.bytes);
+  const back = importProject(built.bytes);
+  assert.deepEqual(back.geometry, m.geometry);
+  for (const key of ['place','tracks','vias']) assert.deepEqual(back.design.pcb[key], m.design.pcb[key]);
+  assert.deepEqual(back.design.meta.wishboard.bottomParts, m.design.meta.wishboard.bottomParts);
+});
+
+test('布线：两次普通点击跨过重绘或发生在请求中，都只在第一击端点打一个孔', async () => {
+  const source = fs.readFileSync(new URL('../src/ui/public/editor.js', import.meta.url), 'utf8');
+  for (const wait of [false, true]) {
+    const actions = [];
+    let pending = Promise.resolve();
+    const click = vm.runInNewContext(source + `
+      tool = 'w'; wire = { layer: 1, net: 'P3.7', at: [2350,250], history: [] };
+      (x, timeStamp) => editorUp({ clientX: x, clientY: 229, timeStamp }, {});
+    `, {
+      svg: { getScreenCTM: () => ({ a: 1 }) }, eventPoint: e => [e.clientX,e.clientY], boardPoint: p => p,
+      enqueue: fn => pending = pending.then(fn), $: () => ({ value: '10' }), session: () => ({}),
+      api: async (_, { action }) => { actions.push(action); return { result: { at: action.at } }; },
+      loadBoard: async () => {}, layer: 0
+    });
+    click(2509, 100);
+    if (wait) await pending; else await Promise.resolve();
+    click(2510, 310);
+    await pending;
+    assert.deepEqual(actions.map(a => [a.via, ...a.at]), [[false,2509,229], [true,2509,229]]);
+    click(2600, 400);
+    await pending;
+    assert.equal(actions[2].layer, 2);
+  }
+});

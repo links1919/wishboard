@@ -4,30 +4,28 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { renderRouteSvg } from '../route/preview.js';
 import { Worker } from 'node:worker_threads';
-import { routesHash } from '../route/provenance.js';
+import { openChanges, change, exportBoard } from './changes.js';
+import { draw } from './pcb.js';
 import { draftFor } from './draft.js';
 import { current, home, library, thumbnail, openBoard, importBoard, uploadLimit } from './library.js';
 import { startService } from './cli.js';
-import { makePicker } from './selection.js';
+import { makePicker, displaySelection } from './selection.js';
 import { read, plain, queue, formatMessage } from './events.js';
 
-const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
 
-function snapshot(dir, board) {
-  const versionDir = path.join(dir, board.version);
-  const design = read(path.join(versionDir, 'design.json'));
-  const geometry = read(path.join(dir, 'geometry.json'));
-  if (routesHash(design) !== board.routesHash) throw Error('布线与复查记录不一致，请检查版本');
+function snapshot(board, pcb) {
+  const { design, geometry, info, status } = pcb;
   const margin = 56;
   const { svg } = renderRouteSvg({ design, geometry, interactive: true, scale: 1, margin });
-  const worker = new Worker(new URL('./hotspots.js', import.meta.url), { workerData: { design, geometry }, execArgv: [] });
-  const model = { board, worker, pick: makePicker(design, geometry), hotspots: null,
-    page: { board, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
-  worker.once('message', data => { model.hotspots = data; });
-  worker.once('error', () => { model.hotspots = []; });
+  const worker = status.dirty ? null : new Worker(new URL('./hotspots.js', import.meta.url), { workerData: { design, geometry }, execArgv: [] });
+  const model = { board, pcb, worker, pick: makePicker(design, geometry), hotspots: null,
+    page: { board, info, status, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
+  worker?.once('message', data => { model.hotspots = data; });
+  worker?.once('error', () => { model.hotspots = []; });
   return model;
 }
 
@@ -137,20 +135,44 @@ export async function listen(ctx) {
         if (request.status !== 'request') throw Error('已经领取，不能撤回');
       }
       const board = current(reviewDir);
-      const changed = model?.board.version !== board.version || model.board.routesHash !== board.routesHash;
-      if (writing) return send(409, { error: '正在保存消息，请稍后再试' });
+      const changed = model?.board.version !== board.version || model.board.routesHash !== board.routesHash || model.board.boardHash !== board.boardHash;
+      if (writing) return send(409, { error: '正在处理其他修改，请稍后刷新' });
       if (route === 'board') {
         fields(body, []);
         if (changed) {
-          model?.worker.terminate();
-          model = snapshot(reviewDir, board);
+          model?.worker?.terminate();
+          model = snapshot(board, openChanges(reviewDir, board, ctx.workDir));
           draft = draftFor(dir, model);
         }
         return send(200, { ...model.page, draft: draft.view() });
       }
       if (!model || body.revision !== draft.revision || body.version !== model.board.version || (changed && !(route === 'select' && body.type === 'text'))) {
-        return send(409, { error: '板子或草稿已更新，请核对最新选区' });
+        return send(409, { error: '板子或草稿已更新，请刷新并核对最新选区' });
       }
+      if (route === 'pick') {
+        const { action, cycle } = body;
+        if (!['point', 'box'].includes(action.type)) return deny();
+        const selection = model.pick(action, { cycle: cycle && Number.isInteger(cycle.at) ? { ...cycle, base: [] } : null });
+        return send(200, { ...displaySelection(selection), cycle: selection.cycle });
+      }
+      if (route === 'preview') return send(200, draw(model.pcb, body.action, true));
+      if (route === 'edit') {
+        writing = true;
+        try {
+          const { pcb, note, result } = await change(reviewDir, model.pcb, body.action);
+          const next = current(reviewDir);
+          model?.worker?.terminate();
+          model = snapshot(next, pcb || openChanges(reviewDir, next, ctx.workDir));
+          draft = draftFor(dir, model);
+          return send(200, { ...model.page, draft: draft.view(), note, result });
+        } finally { writing = false; }
+      }
+      if (route === 'export') {
+        const bytes = exportBoard(model.pcb);
+        res.setHeader('Content-Disposition', 'attachment; filename="WishBoard-' + board.version + '.epro2"');
+        return send(200, bytes, 'application/octet-stream');
+      }
+      if (route === 'send' && model.pcb.status.dirty) throw Error('请先保存手动修改，再告诉 AI');
       if (route === 'select') {
         fields(body, ['revision', 'version', 'type', 'index', 'text', 'coords', 'radius', 'kind', 'id', 'layer', 'ground']);
         return send(200, draft.edit(body));
@@ -174,6 +196,6 @@ export async function listen(ctx) {
     if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > Date.now())) last = Date.now();
     if (Date.now() - last >= 7200000) server.close();
   }, 30000);
-  server.once('close', () => { clearInterval(timer); model?.worker.terminate(); });
+  server.once('close', () => { clearInterval(timer); model?.worker?.terminate(); });
   return { server, info: { pid: process.pid, port: server.address().port, admin } };
 }

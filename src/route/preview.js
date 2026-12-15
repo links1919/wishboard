@@ -326,7 +326,7 @@ export function renderRouteSvg(opts) {
   for (const p of ctx.partList) {
     if (!p.bbox || !rectsOverlap(p.bbox, viewRect)) continue;
     const b = p.bbox;
-    out.push(`<text x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fsPart / 3}" font-size="${fsPart}" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(p.id)}</text>`);
+    out.push(`<text${tag('label', p.id)} x="${X((b.x1 + b.x2) / 2)}" y="${Y((b.y1 + b.y2) / 2) + fsPart / 3}" font-size="${fsPart}" font-weight="600" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(p.id)}</text>`);
   }
 
   // 局部放大图专用：标出走线 tN、过孔 vN、焊盘 Ref.Pin 编号（整板图不标，免得看不清）

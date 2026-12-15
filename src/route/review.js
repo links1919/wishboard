@@ -1,5 +1,6 @@
 // 看图改线的复查回路（任务 04e 第 4 节）：wish route review start / show / try / pick / done。
 // 所有版本与过程均留在复查目录里（review.json + v0/、alt1/、alt2/、v1/…），随时可退回，不覆盖原输入。
+import { locked, read, save, plain } from '../util/atomic.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,11 +88,33 @@ export function loadReviewState(reviewDir, { mode = null } = {}) {
 
 export function saveReviewState(reviewDir, review) {
   review.updated_at = new Date().toISOString();
-  writeJson(path.join(reviewDir, 'review.json'), review);
+  save(path.join(reviewDir, 'review.json'), review);
 }
 
 function versionDir(reviewDir, verId) {
   return path.join(reviewDir, verId);
+}
+
+// routesHash 仍只标识铜，旧编辑文件和布线基准不变。
+export function boardHash(design) {
+  return sha256Obj([routesHash(design), design.pcb.place, design.meta?.wishboard?.bottomParts]).slice(0, 16);
+}
+
+export function loadVersionGeometry(dir, id) {
+  const local = path.join(dir, id, 'geometry.json');
+  return read(plain(local) ? local : path.join(dir, 'geometry.json'));
+}
+
+export function manualHead(dir, review = loadReviewState(dir)) {
+  const head = read(path.join(dir, 'manual.json'));
+  // 若写完 review.json 后中断，版本已经发布，不可再应用同一草稿。
+  return head && head.revision !== review.savedDraft ? head : null;
+}
+
+function guardDraft(dir) {
+  if (fs.existsSync(path.join(dir, 'manual.json')) && manualHead(dir)?.cursor) {
+    throw new InputError('看板还有未保存的手动草稿，请先保存或撤销到原版');
+  }
 }
 
 function loadVersionDesign(reviewDir, verId) {
@@ -106,7 +129,7 @@ function loadVersionMetrics(reviewDir, verId) {
   const m = readJson(f);
   // 旧复查包没有穿脚与斜线超长；只读重测，避免新旧口径混用。
   if (!m.powerPins || m.diagonals?.excess_mil == null) {
-    return measureRouting(loadVersionDesign(reviewDir, verId), readJson(path.join(reviewDir, 'geometry.json')), { includeCongestion: false });
+    return measureRouting(loadVersionDesign(reviewDir, verId), loadVersionGeometry(reviewDir, verId), { includeCongestion: false });
   }
   return m;
 }
@@ -139,10 +162,11 @@ function summarizeMetricsShort(m) {
   return `布通 ${m.connectivity.ratio}、DRC ${m.drc.errors}、非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}(台阶+锯齿${sz})、电源穿脚 ${m.powerPins?.count ?? "未知"}、斜线超长 ${m.diagonals.excess_mil ?? "未知"} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})`;
 }
 
-function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, editsDoc = null, planDoc = null }) {
+function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, geometry = null, editsDoc = null, planDoc = null }) {
   const dir = versionDir(reviewDir, verId);
   fs.mkdirSync(dir, { recursive: true });
   writeJson(path.join(dir, 'design.json'), design);
+  if (geometry) writeJson(path.join(dir, 'geometry.json'), geometry);
   writeJson(path.join(dir, 'metrics.json'), metrics);
   let editsFile = null;
   let planFile = null;
@@ -157,6 +181,39 @@ function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, editsDoc
   const fullMeta = { ...meta, editsFile, planFile };
   writeJson(path.join(dir, 'meta.json'), fullMeta);
   return { editsFile, planFile };
+}
+
+// 调用方持有 review.json 锁。只在显式保存时计算整板指标，最后原子发布版本索引。
+export function saveManualVersion(dir, head, { design, geometry, info }) {
+  const review = loadReviewState(dir);
+  const from = review.current;
+  if (review.done) throw new InputError('复查已经结束');
+  if (from !== head.base || !head.cursor || manualHead(dir, review)?.revision !== head.revision) throw new InputError('草稿已更新，请刷新');
+  if (info.errors.length) throw new InputError(info.errors[0].text);
+  const before = loadVersionMetrics(dir, from);
+  const metrics = measureRouting(design, geometry, { includeCongestion: false });
+  if (metrics.drc.errors) throw new InputError('还有间距错误，不能保存');
+  const cmp = compareRouting(before, metrics);
+  const base = compareRouting(loadVersionMetrics(dir, review.baseVersion || 'v0'), metrics);
+  const id = 'v' + review.nextTrySeq++;
+  const unconnected = metrics.connectivity.unconnected.length;
+  const goal = '用户手动修改' + (unconnected ? '（未布完）' : '');
+  const meta = { id, kind: 'manual', from, goal, routesHash: routesHash(design), boardHash: boardHash(design),
+    ok: !unconnected, unconnected, drcErrors: 0, vsFrom: compactCompare(cmp), vsBase: compactCompare(base) };
+  const plan = review.versions[from].planFile;
+  const files = saveVersionSnapshot(dir, id, { design, metrics, meta, planDoc: plan ? readJson(path.join(dir, plan)) : null,
+    geometry: JSON.stringify(geometry) === JSON.stringify(readJson(path.join(dir, 'geometry.json'))) ? null : geometry });
+  review.versions[id] = { ...meta, ...files, summary: summarizeMetricsShort(metrics) };
+  review.history.push({ type: 'manual', at: new Date().toISOString(), version: id, from, goal, consumedRound: false });
+  review.current = id;
+  review.currentPickReason = goal;
+  review.currentWorseNotice = base.verdict === 'worse' ? describeWorseItems(base) : null;
+  review.nonBetterStreak = 0;
+  review.savedDraft = head.revision;
+  saveReviewState(dir, review);
+  const worse = cmp.tiers.some(t => t.items.some(i => !i.referenceOnly && i.status === 'worse'));
+  return id + ' · ' + goal + '：过孔 ' + before.vias.total + ' → ' + metrics.vias.total + ' 个，线长 ' +
+    Math.round(before.length.total_mil) + ' → ' + Math.round(metrics.length.total_mil) + ' mil。' + (worse ? '变差：' + describeWorseItems(cmp) : '');
 }
 
 function compactCompare(cmp) {
@@ -316,6 +373,7 @@ export async function reviewStart(opts = {}) {
 
   // 若目录已存在且允许 reset（如考试 C 改摆放后重新 start / 流水线重布），清掉旧版本目录
   if (fs.existsSync(reviewDir) && opts.reset) {
+    guardDraft(reviewDir);
     fs.rmSync(reviewDir, { recursive: true, force: true });
   }
   fs.mkdirSync(reviewDir, { recursive: true });
@@ -397,6 +455,7 @@ export function initReviewFromRouted({
   const defaultMax = resolveDefaultMaxRounds(mode, level);
   const resolvedMax = maxRounds !== undefined && maxRounds !== null ? Number(maxRounds) : defaultMax;
   if (fs.existsSync(reviewDir) && reset) {
+    guardDraft(reviewDir);
     fs.rmSync(reviewDir, { recursive: true, force: true });
   }
   fs.mkdirSync(reviewDir, { recursive: true });
@@ -427,7 +486,7 @@ export function initReviewFromRouted({
       from: null,
       goal: keep ? '已有布线结果（--keep）' : (variantsReport ? `多方案选中 ${variantsReport.winnerId}` : '默认布线结果'),
       variantId: v0VariantId,
-      routesHash: v0Hash,
+      routesHash: v0Hash, boardHash: boardHash(designObj),
       ok: metrics0.drc.errors === 0 && metrics0.connectivity.unconnected.length === 0,
       drcErrors: metrics0.drc.errors,
       unconnected: metrics0.connectivity.unconnected.length,
@@ -468,7 +527,7 @@ export function initReviewFromRouted({
       goal: `备选版 #${alt.index + 1} ${alt.id}`,
       variantId: alt.id,
       variantName: alt.name || alt.id,
-      routesHash: altHash,
+      routesHash: altHash, boardHash: boardHash(alt.design),
       ok: altMetrics.drc.errors === 0 && altMetrics.connectivity.unconnected.length === 0,
       drcErrors: altMetrics.drc.errors,
       unconnected: altMetrics.connectivity.unconnected.length,
@@ -577,7 +636,7 @@ export function reviewShow(opts = {}) {
   if (!review.versions[verId]) {
     throw new InputError(`复查目录里没有版本 ${verId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
-  const geometry = readJson(path.join(reviewDir, 'geometry.json'));
+  const geometry = loadVersionGeometry(reviewDir, verId);
   const design = loadVersionDesign(reviewDir, verId);
   const rawMetrics = loadVersionMetrics(reviewDir, verId);
   const hasFull = rawMetrics?.powerPins
@@ -735,6 +794,15 @@ export function formatReviewShow(res) {
  * 试改一轮（--edits 或 --plan [--only]），自动判定采用规则，输出 ≤ 30 行。
  */
 export async function reviewTry(opts = {}) {
+  const { reviewDir } = resolveReviewDir(opts);
+  if (!fs.existsSync(reviewDir)) loadReviewState(reviewDir);
+  return locked(path.join(reviewDir, 'review.json'), () => {
+    guardDraft(reviewDir);
+    return runTry(opts);
+  });
+}
+
+async function runTry(opts) {
   const { reviewDir } = resolveReviewDir({ dir: opts.dir, work: opts.work });
   const review = loadReviewState(reviewDir);
   if (review.done) {
@@ -758,7 +826,7 @@ export async function reviewTry(opts = {}) {
     throw new InputError(`找不到出发版本 ${fromId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
 
-  const geometry = readJson(path.join(reviewDir, 'geometry.json'));
+  const geometry = loadVersionGeometry(reviewDir, fromId);
   const fromDesign = loadVersionDesign(reviewDir, fromId);
   const fromMetrics = loadVersionMetrics(reviewDir, fromId);
   const currentIdBefore = review.current;
@@ -913,6 +981,7 @@ export async function reviewTry(opts = {}) {
 
   const saved = saveVersionSnapshot(reviewDir, verId, {
     design: newDesign,
+    geometry: plain(path.join(reviewDir, fromId, 'geometry.json')) ? geometry : null,
     metrics: newMetrics,
     editsDoc,
     planDoc: effectivePlan,
@@ -960,7 +1029,7 @@ export async function reviewTry(opts = {}) {
     only: opts.only || null,
     from: fromId,
     goal,
-    routesHash: newHash,
+    routesHash: newHash, boardHash: boardHash(newDesign),
     ok: fullyLegal,
     drcErrors: newMetrics.drc.errors,
     unconnected: newMetrics.connectivity.unconnected.length,
@@ -1093,6 +1162,7 @@ export function formatReviewTry(res) {
  * 指定当前版。允许选任何全连通且 DRC = 0 的版本（包括比 v0 更差的，此时首行写明退化项和理由）。
  */
 export function reviewPick(opts = {}) {
+  guardDraft(resolveReviewDir(opts).reviewDir);
   const { reviewDir } = resolveReviewDir({ dir: opts.dir, work: opts.work });
   const review = loadReviewState(reviewDir);
   if (review.done) throw new InputError('本次复查已经结束（review done），不能再切换版本');
@@ -1160,6 +1230,15 @@ export function formatReviewPick(res) {
  * 结束复查，写出最终版（final.json + report.md）；若用 --work 则同步写回流水线 routes.json / design.json / route-plan.json。
  */
 export async function reviewDone(opts = {}) {
+  const { reviewDir } = resolveReviewDir(opts);
+  if (!fs.existsSync(reviewDir)) loadReviewState(reviewDir);
+  return locked(path.join(reviewDir, 'review.json'), () => {
+    guardDraft(reviewDir);
+    return runDone(opts);
+  });
+}
+
+async function runDone(opts) {
   const { reviewDir, workDir, isWork } = resolveReviewDir({ dir: opts.dir, work: opts.work });
   const review = loadReviewState(reviewDir);
   const reason = String(opts.reason || '').trim();
@@ -1175,7 +1254,7 @@ export async function reviewDone(opts = {}) {
   const finalDesign = loadVersionDesign(reviewDir, finalId);
   const finalMetrics = loadVersionMetrics(reviewDir, finalId);
   const baseMetrics = loadVersionMetrics(reviewDir, review.baseVersion || 'v0');
-  const geometry = readJson(path.join(reviewDir, 'geometry.json'));
+  const geometry = loadVersionGeometry(reviewDir, finalId);
 
   if (finalMetrics.drc.errors > 0 || finalMetrics.connectivity.unconnected.length > 0) {
     throw new InputError(

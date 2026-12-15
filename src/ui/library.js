@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { importProject, ImportError } from '../import/index.js';
-import { initReviewFromRouted, loadReviewState } from '../route/review.js';
+import { initReviewFromRouted, loadReviewState, loadVersionGeometry } from '../route/review.js';
 import { renderRouteSvg } from '../route/preview.js';
 import { ensureDir, queue, read, save } from './events.js';
 
@@ -31,7 +31,7 @@ export function current(dir) {
   const { current: version, versions } = loadReviewState(dir);
   if (!/^(v\d+|alt[12])$/.test(version) || !Object.hasOwn(versions, version)) throw Error('复查版本不存在');
   if (!fs.lstatSync(path.join(dir, version)).isDirectory()) throw Error('无效的版本目录');
-  return { version, routesHash: versions[version].routesHash };
+  return { version, routesHash: versions[version].routesHash, boardHash: versions[version].boardHash };
 }
 
 // 每块板独立原子写入，不让并发打开两块板的服务互相覆盖最近记录。
@@ -75,7 +75,7 @@ export function thumbnail(id) {
   else {
     const { reviewDir } = record(id).ctx;
     const { version } = current(reviewDir);
-    data = { design: read(path.join(reviewDir, version, 'design.json')), geometry: read(path.join(reviewDir, 'geometry.json')) };
+    data = { design: read(path.join(reviewDir, version, 'design.json')), geometry: loadVersionGeometry(reviewDir, version) };
   }
   return renderRouteSvg({ ...data, interactive: true, scale: 1, margin: 56 }).svg.replace('class="numbers"', 'display="none"');
 }

@@ -9,6 +9,11 @@ const BIG_KINDS = new Set(['connector', 'switch', 'ic']);
 /** 小件：两焊盘的电阻、电容、电感、磁珠、二极管，外框长边 ≤ 170 mil（0805 及以下，近似 0603 档）。 */
 const isSmall = (p) => SMALL_KINDS.has(p.kind) && p.pads.length === 2 && Math.max(G.rectWidth(p.bbox), G.rectHeight(p.bbox)) <= 170;
 
+export function partClearance(a, b) {
+  if (oppositeSides(a, b)) return 0;
+  return (isSmall(a) && BIG_KINDS.has(b.kind)) || (isSmall(b) && BIG_KINDS.has(a.kind)) ? 20 : 12;
+}
+
 /** WL-DFM-001 器件间距满足贴片和返修 */
 function dfm001(ctx) {
   const g = needGeometry(ctx);
@@ -25,7 +30,7 @@ function dfm001(ctx) {
       const gap = ov ? 0 : G.rectGap(a.bbox, b.bbox);
       const tag = ov ? '外框重叠（官方 D013）' : `${f1(gap)} mil`;
       if (gap < 12) general.push({ gap, t: `${a.id}–${b.id} ${tag}` });
-      else if (((isSmall(a) && BIG_KINDS.has(b.kind)) || (isSmall(b) && BIG_KINDS.has(a.kind))) && gap < 20) smallBig.push({ gap, t: `${a.id}–${b.id} ${tag}` });
+      else if (gap < partClearance(a, b)) smallBig.push({ gap, t: `${a.id}–${b.id} ${tag}` });
     }
   }
   const ev = [`检查 ${list.length} 个器件、${list.reduce((n, a, i) => n + list.slice(i + 1).filter((b) => !oppositeSides(a, b)).length, 0)} 对同面外框间隙（外框是 --geometry 的 bbox，可能包含丝印框，比真实本体略大；一面在顶、一面在底的不比较）`];

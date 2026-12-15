@@ -714,7 +714,7 @@ function syncTeardropsAfterEdit(outDesign, geometry) {
  * @param {object} design
  * @param {object} geometry
  * @param {object} editsDoc 符合 schemas/route-edits.schema.json 的对象
- * @param {{ release?: string[], designPath?: string, params?: object }} [opts]
+ * @param {{ release?: string[], designPath?: string, params?: object, author?: boolean, skipMetrics?: boolean, previewSpace?: Space, checkAngles?: boolean }} [opts]
  */
 export function editRoutes(design, geometry, editsDoc, opts = {}) {
   if (!geometry) throw new InputError('wish route edit 需要 --geometry <geometry.json>');
@@ -736,10 +736,13 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
   const blockOwners = resolveBlockTrackOwners(design, opts.blockTracks || null);
   const origTracks = (design.pcb && design.pcb.tracks) || [];
   const origVias = (design.pcb && design.pcb.vias) || [];
-  const ctxOrig = buildContext({ design, geometry });
-  const metricsBefore = opts.metricsBefore || measureRouting(design, geometry, { ctx: ctxOrig, includeCongestion: false });
-  const covBefore = groundPadCoverage(design, geometry);
-  const coveredBefore = covBefore.covered;
+  // 单笔只读预览：只允许一个 draw。几何沿用当前快照，不克隆整板或分析地扇出覆盖率。
+  const preview = opts.previewSpace;
+  if (preview && (editsDoc.edits.length !== 1 || editsDoc.edits[0].op !== 'draw')) throw new InputError('只能预览单笔画线');
+  const ctxOrig = preview?.ctx || buildContext({ design, geometry });
+  const drawSource = opts.author ? 'author' : 'model';
+  const metricsBefore = opts.skipMetrics ? null : opts.metricsBefore || measureRouting(design, geometry, { ctx: ctxOrig, includeCongestion: false });
+  const coveredBefore = preview ? null : groundPadCoverage(design, geometry).covered;
   const hasGroundPour = (ctxOrig.layout.pours || []).some((pr) => ctxOrig.isGround(pr.net));
   const prevAutoStitchSet = new Set(
     (design.meta && design.meta.wishboard && design.meta.wishboard.routing
@@ -861,7 +864,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
       });
       return false;
     }
-    if (slot.source === 'author' && !releaseSet.has(netOf)) {
+    if (!opts.author && slot.source === 'author' && !releaseSet.has(netOf)) {
       failures.push({
         opIndex: opIdx,
         op: 'rip',
@@ -1029,8 +1032,9 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     }
 
     // draw 和 route 都需要基于当前状态构建 Space 进行几何检查
-    let mat = materializeDesign(design, slots);
-    let S = new Space(mat.design, geometry, p);
+    let mat = preview ? { design, trackSlotMap: slots.tracks, viaSlotMap: slots.vias,
+      trackIdMap: slots.tracks.map(s => s.id), viaIdMap: slots.vias.map(s => s.id) } : materializeDesign(design, slots);
+    let S = preview || new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw' });
 
     if (op.op === 'draw') {
       if (!op.net) throw new InputError(`第 ${opIdx + 1} 条 draw 操作缺少 net`);
@@ -1114,8 +1118,16 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
             const rv = resolvedVias[vi];
             const origD = sp.via.D;
             sp.via.D = rv.diameter;
-            const vBad = sp.checkVia(op.net, rv.at);
-            sp.via.D = origD;
+            let vBad;
+            try { vBad = sp.checkVia(op.net, rv.at); }
+            finally { sp.via.D = origD; }
+            // 普通同网铜允许重叠，但不能在已有孔上重复钻孔。
+            if (opts.author) for (const other of sp.fixedObs) {
+              if (other.kind !== 'via' || other.net !== op.net) continue;
+              const gap = G.dist(other.shape.c, rv.at) - (other.drill + rv.drill) / 2;
+              if (gap < 0) hardErrs.push({ kind: 'via_overlap', obstacle: m.viaIdMap[other.via],
+                text: '与已有过孔 ' + m.viaIdMap[other.via] + ' 重叠 ' + r1(-gap) + ' mil' });
+            }
             for (const x of vBad) {
               const ob = x.obstacle || {};
               if (ob.kind === 'via' && ob.via != null && isYieldableGndVia(m.viaSlotMap[ob.via])) {
@@ -1135,36 +1147,38 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
         };
 
         const chk1 = checkDrawGeom(S, mat);
+        if (preview) return { ok: !chk1.hardErrs.length, error: chk1.hardErrs[0] };
         if (chk1.hardErrs.length) {
           errors.push(...chk1.hardErrs);
         } else if (chk1.hitVSlots.size || chk1.hitTSlots.size) {
           for (const vs of chk1.hitVSlots) yieldToolGndVia(vs);
           for (const ts of chk1.hitTSlots) yieldToolGndTrack(ts);
           mat = materializeDesign(design, slots);
-          S = new Space(mat.design, geometry, p);
+          S = new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw' });
           const chk2 = checkDrawGeom(S, mat);
           if (chk2.hardErrs.length) errors.push(...chk2.hardErrs);
         }
       }
 
       if (errors.length) {
+        if (preview) return { ok: false, error: errors[0] };
         failures.push({ opIndex: opIdx, op: 'draw', reason: op.reason, net: op.net, errors });
       } else {
         const added = [];
         if (hasPts) {
           const newTrack = { net: op.net, layer, width: w, points: resolvedPts };
           const id = `new_t${slots.tracks.length + 1}`;
-          slots.tracks.push(makeTrackSlot(id, -1, newTrack, 'model', false));
+          slots.tracks.push(makeTrackSlot(id, -1, newTrack, drawSource, false));
           recordTrackBox(newTrack);
           added.push(`track(层${layer}, ${w}mil, ${r1(G.polylineLength(resolvedPts))}mil)`);
         }
         for (const v of resolvedVias) {
           const id = `new_v${slots.vias.length + 1}`;
-          slots.vias.push({ id, origIndex: -1, item: v, source: 'model', isThermal: false, alive: true, touched: true });
+          slots.vias.push({ id, origIndex: -1, item: v, source: drawSource, isThermal: false, alive: true, touched: true });
           recordViaBox(v);
           added.push(`via(${v.at[0]},${v.at[1]})`);
         }
-        opLogs.push({ opIndex: opIdx, op: 'draw', reason: op.reason, net: op.net, source: 'model', added });
+        opLogs.push({ opIndex: opIdx, op: 'draw', reason: op.reason, net: op.net, source: drawSource, added });
       }
       continue;
     }
@@ -1234,7 +1248,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
 
   // 要么全做，要么不做
   if (failures.length) {
-    const suggestion = suggestEdit(opts.editsPath, editsDoc, failures, next => editRoutes(design, geometry, next, {
+    const suggestion = opts.skipMetrics ? null : suggestEdit(opts.editsPath, editsDoc, failures, next => editRoutes(design, geometry, next, {
       ...opts, editsPath: null, skipHotspots: true, metricsBefore, checkAngles: true
     }));
     return {
@@ -1372,6 +1386,10 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
   // 同步泪滴声明（第 1.7 节）
   const teardrops = syncTeardropsAfterEdit(outDesign, geometry);
   const hashAfter = routesHash(outDesign);
+  if (opts.skipMetrics) {
+    return { ok: true, design: outDesign, report: { ok: true, routesHash: hashAfter, routesHashBefore: actualHash,
+      routesHashAfter: hashAfter, ops: opLogs, touchedManual, groundVias: groundViasReport, teardrops } };
+  }
   const ctxAfter = buildContext({ design: outDesign, geometry });
   const metricsAfter = measureRouting(outDesign, geometry, { ctx: ctxAfter, includeCongestion: false });
   const comparison = compareRouting(metricsBefore, metricsAfter);

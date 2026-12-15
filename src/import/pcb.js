@@ -96,7 +96,7 @@ export function readPcb(project, lib) {
     const dev = lib.devices.get(at.Device);
     const devAttrs = dev ? (dev.meta.attributes || {}) : {};
     comps.push({
-      id: c.id, designator: String(at.Designator || ''), uid: c.body.attrs && c.body.attrs['Unique ID'] ? String(c.body.attrs['Unique ID']) : null,
+      id: c.id, locked: !!c.body.locked, designator: String(at.Designator || ''), uid: c.body.attrs && c.body.attrs['Unique ID'] ? String(c.body.attrs['Unique ID']) : null,
       x: num(c.body.x), y: num(c.body.y), angle: num(c.body.angle), side: num(c.body.layerId, 1) === 2 ? 'bottom' : 'top',
       footprintUuid: String(at.Footprint || devAttrs.Footprint || '') || null, deviceUuid: at.Device || null,
       value: c.body.attrs && c.body.attrs.Value ? String(c.body.attrs.Value) : null

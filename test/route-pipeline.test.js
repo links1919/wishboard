@@ -15,7 +15,9 @@ import { runCheck } from '../src/pipeline/runner.js';
 import { loadState } from '../src/pipeline/state.js';
 import { expandWork } from '../src/pipeline/impl/expand.js';
 import { run as routeStep } from '../src/pipeline/impl/route.js';
-import { reviewShow, reviewDone } from '../src/route/review.js';
+import { openChanges, change } from '../src/ui/changes.js';
+import { current } from '../src/ui/library.js';
+import { reviewShow, reviewDone, reviewStart } from '../src/route/review.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 import { setPath } from '../src/route/router.js';
 import { runDrcLite } from '../src/drc-lite/check.js';
@@ -68,6 +70,21 @@ test('L2：第 6 步的展开结果没有缝合过孔；第 7 步之后有，并
   assert.ok(stitched.every((v) => v.net === 'GND' && v.diameter === 24 && v.drill === 12));
   assert.equal(stitchVias(clone(d7), g7), 0, '缝合过孔已经补齐');
   assert.equal(runDrcLite(d7, g7).errors.length, 0);
+});
+
+test('网页编辑流水线：不能移器件，改孔并完成复查后 check 保留手改版', async () => {
+  const work = await copyOfL2(), dir = path.join(work, 'review');
+  await reviewStart({ work, keep:true, reset:true, level:'L2' });
+  const model = openChanges(dir, current(dir), work);
+  await assert.rejects(change(dir, model, { type:'move', refs:[model.info.parts[0].ref], delta:[5,0] }), /流水线管理/);
+  const count = model.design.pcb.vias.length;
+  const { pcb } = await change(dir, model, { type:'delete', targets:['v' + count] });
+  await change(dir, pcb, { type:'save' });
+  reviewShow({ work, noPng:true });
+  await reviewDone({ work, reason:'检查过手动调整的过孔' });
+  const check = await runCheck(work, { step:'route' });
+  assert.ok(check.ok, JSON.stringify(check.issues));
+  assert.deepEqual(readJson(path.join(work, 'design.json')).pcb.vias, pcb.design.pcb.vias);
 });
 
 // ---------------------------------------------------------------- 10. L3 保留模型走线 + 要求看图复查；布不通 → 回到第 5 步

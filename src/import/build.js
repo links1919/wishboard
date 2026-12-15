@@ -135,6 +135,7 @@ export function buildProject(model) {
       if (r === p.ref && pins[num] === undefined) pins[num] = net;
     }
     const part = { id: p.ref, ic: p.name || (fp ? fp.title : '') || '', pins };
+    if (comp?.locked) part.locked = true;
     if (p.lcsc) part.lcsc = p.lcsc;
     if (p.value) part.value = p.value;
     parts.push(part);

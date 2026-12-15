@@ -2,25 +2,35 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="app.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
   <button id="back">← 返回</button><img class="logo" src="icon.svg" alt="">
   <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开板子…</h1><span id="version"></span>
+  <button id="health" title="逐处定位"></button><button id="connect" hidden></button>
   <div id="ai" role="status">正在连接</div>
 </header>
 <main>
   <section class="board">
+    <nav id="tools" aria-label="编辑工具">
+      <div id="modes"><button data-tool="q" aria-pressed="true">提问题 <kbd>Q</kbd></button><button data-tool="m">移动 <kbd>M</kbd></button><button data-tool="w">布线 <kbd>W</kbd></button><button data-tool="v">过孔 <kbd>V</kbd></button></div>
+      <label id="gridLabel" hidden>格点 <select id="grid"><option>1</option><option selected>5</option><option>10</option><option>25</option></select> mil</label>
+      <label id="widthLabel" hidden>线宽 <input id="width" type="number" min="0.001" max="1000" step="any" placeholder="按网络"> mil</label>
+      <label id="netLabel" hidden>网络 <select id="net"></select></label>
+      <button id="undo" title="Ctrl+Z" disabled>撤销</button><button id="redo" title="Ctrl+Y" disabled>重做</button>
+      <button id="save" disabled>保存</button>
+    </nav>
     <nav aria-label="图层与视图">
       <div id="layers"><button data-layer="0" aria-pressed="true">全部图层</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
       <label><input type="checkbox" id="ground" checked>地过孔</label>
+      <div id="download" hidden><button id="export">导出 .epro2</button><small>在嘉立创 EDA 里打开后，要自己重建一次铺铜</small></div>
       <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
       <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
     </nav>
     <div id="hint"></div>
     <div id="stage" tabindex="-1" aria-label="布线图，单击选择，拖动框选"></div>
-    <footer><span>左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消画框</span><output id="size"></output></footer>
+    <footer><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span><output id="size"></output></footer>
   </section>
   <aside>
     <div class="row tabs"><button id="questions" aria-pressed="true">问题列表</button><button id="messages" aria-pressed="false">消息 <span id="total">0</span></button></div>
