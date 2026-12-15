@@ -108,7 +108,7 @@ export function drawKeepouts(out, { viewRect, X, Y, L }, ctx) {
   for (const hh of holes) out.push(`<circle cx="${X(hh.at[0])}" cy="${Y(hh.at[1])}" r="${L(hh.r)}" fill="none" stroke="#c80" stroke-dasharray="4 3"/>`);
 }
 
-export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fsAxis = 10) {
+export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fsAxis = 10, below = 14) {
   for (let c = 0; c < cols; c += 1) {
     const cx1 = c * cellSize;
     const cx2 = Math.min(W, (c + 1) * cellSize);
@@ -116,7 +116,7 @@ export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fs
     const midX = (Math.max(cx1, viewRect.x1) + Math.min(cx2, viewRect.x2)) / 2;
     const lbl = colToLetters(c);
     out.push(`<text x="${X(midX)}" y="${Y(viewRect.y2) - 6}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
-    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y1) + 14}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
+    out.push(`<text x="${X(midX)}" y="${Y(viewRect.y1) + below}" font-size="${fsAxis}" font-weight="600" text-anchor="middle" fill="#334">${lbl}</text>`);
   }
   for (let r = 0; r < rows; r += 1) {
     const ry1 = r * cellSize;
@@ -135,6 +135,7 @@ export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fs
  *   design: object,
  *   geometry: object,
  *   scale?: number,
+ *   interactive?: boolean,
  *   title?: string,
  *   zoom?: string|number[]|{x1,y1,x2,y2}|null,
  *   congestion?: boolean,
@@ -144,16 +145,19 @@ export function drawAxes(out, { W, H, cols, rows, cellSize, viewRect, X, Y }, fs
  * }} opts
  */
 export function renderRouteSvg(opts) {
-  const { design, geometry } = opts;
+  const { design, geometry, interactive } = opts;
+  // 只有交互图带数据属性；位号、焊盘号可能包含引号，不能原样插进属性。
+  const tag = (kind, id, layer = 0) => interactive
+    ? ` data-kind="${kind}" data-id="${esc(id).replaceAll('"', '&quot;')}" data-layer="${Number(layer) || 0}"` : '';
   const ctx = buildContext({ design, geometry });
   const prov = resolveProvenance(design);
-  const metrics = opts.metrics || measureRouting(design, geometry, { ctx, includeCongestion: !!opts.congestion });
-  const hotRes = opts.hotspots || findHotspots(design, geometry, { ctx, metrics });
+  const metrics = opts.metrics || (interactive ? { shortJumpers: { list: [] } } : measureRouting(design, geometry, { ctx, includeCongestion: !!opts.congestion }));
+  const hotRes = opts.hotspots || (interactive ? {} : findHotspots(design, geometry, { ctx, metrics }));
   const view = previewViewport(ctx.board, opts);
   const { cellSize, W, H, viewRect, isZoom, zoomLabel, vw, vh, X, Y, L, svgW, svgH } = view;
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" font-family="sans-serif">`);
-  out.push(`<rect width="${svgW}" height="${svgH}" fill="#ffffff"/>`);
+  if (!interactive) out.push(`<rect width="${svgW}" height="${svgH}" fill="#ffffff"/>`);
 
   // 裁剪区（局部放大时裁到视口）+ 规划箭头标记
   const clipId = 'board-clip';
@@ -200,7 +204,7 @@ export function renderRouteSvg(opts) {
     const isPassive = passiveKinds.has(p.kind) && p.pads.length === 2;
     const fill = isPassive ? ' fill="#fffbe8" fill-opacity="0.68"' : ' fill="none"';
     const stroke = isPassive ? '#4a5568' : '#777';
-    out.push(`<rect x="${X(b.x1)}" y="${Y(b.y2)}" width="${L(b.x2 - b.x1)}" height="${L(b.y2 - b.y1)}"${fill} stroke="${stroke}" stroke-width="${isPassive ? '1' : '0.8'}"/>`);
+    out.push(`<rect x="${X(b.x1)}" y="${Y(b.y2)}" width="${L(b.x2 - b.x1)}" height="${L(b.y2 - b.y1)}"${tag('part', p.id)}${fill} stroke="${stroke}" stroke-width="${isPassive ? '1' : '0.8'}"/>`);
   }
 
   // 短跳线高亮集合（底层/顶层过孔对及连线）
@@ -256,7 +260,14 @@ export function renderRouteSvg(opts) {
       if (pts.length < 2) return;
       const dStr = pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(' ');
       const sw = Math.max(1.2, L(Number(t.width) || 10));
-      if (src === 'author') {
+      if (interactive) {
+        out.push(`<g${tag('track', trackId(ti), layer)} fill="none" stroke="${baseColor}" stroke-linecap="round" stroke-width="${sw}">`);
+        for (let i = 1; i < pts.length; i++) {
+          const [a, b] = [pts[i - 1], pts[i]];
+          out.push(`<line data-segment="${segId(ti, i - 1)}" x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}"/>`);
+        }
+        out.push('</g>');
+      } else if (src === 'author') {
         // 作者手画线：深色外描边 + 实芯
         out.push(`<polyline points="${dStr}" fill="none" stroke="#1a202c" stroke-opacity="0.85" stroke-width="${n1(sw + 2.4)}" stroke-linecap="round" stroke-linejoin="round"/>`);
         out.push(`<polyline points="${dStr}" fill="none" stroke="${baseColor}" stroke-opacity="0.95" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`);
@@ -274,6 +285,7 @@ export function renderRouteSvg(opts) {
 
   // 短跳线连线高亮（醒目亮橙色虚线框出短跳线两个过孔之间的连线）
   for (const j of metrics.shortJumpers.list || []) {
+    if (interactive) continue;
     const r = G.rectOfPoints([j.v1.at, j.v2.at]);
     if (!rectsOverlap(r, viewRect, 20)) continue;
     out.push(`<line x1="${X(j.v1.at[0])}" y1="${Y(j.v1.at[1])}" x2="${X(j.v2.at[0])}" y2="${Y(j.v2.at[1])}" stroke="#ff5500" stroke-width="3" stroke-dasharray="5 3" stroke-opacity="0.9"/>`);
@@ -283,9 +295,11 @@ export function renderRouteSvg(opts) {
   for (const p of ctx.pads) {
     if (!rectsOverlap(p.rect, viewRect)) continue;
     const r = p.rect;
+    if (interactive) out.push(`<g${tag('pad', p.ref + '.' + p.num, p.layers.length === 1 ? p.layers[0] : 0)}>`);
     const fill = p.tht ? '#b8860b' : p.layers[0] === 2 ? '#4f86d6' : '#e8a33d';
     out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="0.88"/>`);
     if (p.hole) out.push(`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${L(p.hole / 2)}" fill="#fff"/>`);
+    if (interactive) out.push('</g>');
   }
 
   // 过孔（标出非地过孔，短跳线过孔加亮橙外环）
@@ -296,6 +310,7 @@ export function renderRouteSvg(opts) {
     if (!rectsOverlap(vr, viewRect, 15)) return;
     const isGnd = ctx.isGround(v.net);
     const isShort = shortViaSet.has(vi);
+    if (interactive) out.push(`<g${tag('via', viaId(vi))} data-ground="${isGnd}">`);
     if (isShort) {
       out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${n1(L(rad) + 4)}" fill="none" stroke="#ff5500" stroke-width="2.2"/>`);
     } else if (!isGnd) {
@@ -303,10 +318,11 @@ export function renderRouteSvg(opts) {
     }
     out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L(rad)}" fill="${isGnd ? '#2f855a' : '#9f7aea'}"/>`);
     out.push(`<circle cx="${X(v.at[0])}" cy="${Y(v.at[1])}" r="${L((Number(v.drill) || 12) / 2)}" fill="#fff"/>`);
+    if (interactive) out.push('</g>');
   });
 
   // 器件位号
-  const fsPart = Math.max(8, Math.min(14, L(32)));
+  const fsPart = interactive ? 25 : Math.max(8, Math.min(14, L(32)));
   for (const p of ctx.partList) {
     if (!p.bbox || !rectsOverlap(p.bbox, viewRect)) continue;
     const b = p.bbox;
@@ -314,7 +330,8 @@ export function renderRouteSvg(opts) {
   }
 
   // 局部放大图专用：标出走线 tN、过孔 vN、焊盘 Ref.Pin 编号（整板图不标，免得看不清）
-  if (isZoom) {
+  if (isZoom || interactive) {
+    if (interactive) out.push('<g class="numbers">');
     const fsLabel = Math.max(8, Math.min(11, L(14)));
     tracks.forEach((t, ti) => {
       if (!trackIntersectsRect(t, viewRect)) return;
@@ -327,16 +344,17 @@ export function renderRouteSvg(opts) {
         if (G.pointInRect(mid, viewRect, 5)) { anchor = mid; break; }
       }
       if (!anchor) anchor = pts[0];
-      out.push(`<text x="${X(anchor[0])}" y="${Y(anchor[1]) - 3}" font-size="${fsLabel}" font-weight="700" text-anchor="middle" fill="${t.layer === 2 ? '#1a365d' : '#9b2c2c'}" stroke="#fff" stroke-width="2.2" paint-order="stroke">${trackId(ti)}</text>`);
+      out.push(`<text${tag('label', trackId(ti), t.layer)} x="${X(anchor[0])}" y="${Y(anchor[1]) - 3}" font-size="${fsLabel}" font-weight="700" text-anchor="middle" fill="${t.layer === 2 ? '#1a365d' : '#9b2c2c'}" stroke="#fff" stroke-width="2.2" paint-order="stroke">${trackId(ti)}</text>`);
     });
     vias.forEach((v, vi) => {
       if (!G.pointInRect(v.at, viewRect, 10)) return;
-      out.push(`<text x="${X(v.at[0]) + 7}" y="${Y(v.at[1]) - 5}" font-size="${fsLabel}" font-weight="700" fill="#553c9a" stroke="#fff" stroke-width="2.2" paint-order="stroke">${viaId(vi)}</text>`);
+      out.push(`<text${interactive ? ` data-ground="${ctx.isGround(v.net)}"` : ''} x="${X(v.at[0]) + 7}" y="${Y(v.at[1]) - 5}" font-size="${fsLabel}" font-weight="700" fill="#553c9a" stroke="#fff" stroke-width="2.2" paint-order="stroke">${viaId(vi)}</text>`);
     });
     for (const p of ctx.pads) {
       if (!G.pointInRect(p.at, viewRect, 5)) continue;
-      out.push(`<text x="${X(p.x)}" y="${Y(p.y) + fsLabel / 3}" font-size="${Math.max(7, fsLabel - 1)}" text-anchor="middle" fill="#4a3000" stroke="#fff" stroke-width="1.8" paint-order="stroke">${esc(`${p.ref}.${p.num}`)}</text>`);
+      out.push(`<text${tag('label', p.ref + '.' + p.num, p.layers.length === 1 ? p.layers[0] : 0)} x="${X(p.x)}" y="${Y(p.y) + fsLabel / 3}" font-size="${Math.max(7, fsLabel - 1)}" text-anchor="middle" fill="#4a3000" stroke="#fff" stroke-width="1.8" paint-order="stroke">${esc(`${p.ref}.${p.num}`)}</text>`);
     }
+    if (interactive) out.push('</g>');
   } else {
     // 整板图：最差位置排名徽章 #1..#10
     for (const h of hotRes.hotspots || []) {
@@ -381,13 +399,14 @@ export function renderRouteSvg(opts) {
 
   // 视口外框与网格行列坐标标签（A, B, C... / 1, 2, 3...）
   out.push(`<rect x="${X(viewRect.x1)}" y="${Y(viewRect.y2)}" width="${L(vw)}" height="${L(vh)}" fill="none" stroke="#444" stroke-width="1"/>`);
-  drawAxes(out, view);
+  if (interactive) drawAxes(out, view, 28, 32);
+  else drawAxes(out, view);
 
   // 图例
   const titleText = opts.title ? `${esc(opts.title)}　` : '';
   const zoomText = isZoom ? `局部 ${esc(zoomLabel)}　` : `整板 ${n1(W)}×${n1(H)} mil（网格 ${cellSize} mil）　`;
   const legend = `${titleText}${zoomText}红:顶层 蓝:底层 | 实线:tool 青边白虚芯:model 黑边:author | 紫圈:非地孔 橙虚线:短跳线${!isZoom ? ' 编号圆:最差位置' : ''}${compiledPlan ? ' | 青框:通道 红/橙框:避让 绿菱:经过点 紫箭:链顺序' : ''}${opts.congestion ? ' 热力格:拥挤度' : ''}`;
-  out.push(`<text x="8" y="${svgH - 9}" font-size="10.5" fill="#333">${legend}</text>`);
+  if (!interactive) out.push(`<text x="8" y="${svgH - 9}" font-size="10.5" fill="#333">${legend}</text>`);
   out.push('</svg>');
   return { svg: `${out.join('\n')}\n`, width: svgW, height: svgH, viewRect };
 }

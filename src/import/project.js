@@ -16,10 +16,10 @@ export class ImportError extends Error {
  * @param {Buffer|string} source 文件路径或 .epro2 的字节
  * @returns {{title: string, editorVersion: string|null, docs: object[], parseErrors: string[], files: Array<{name, size}>, epruName: string}}
  */
-export function openProject(source) {
+export function openProject(source, maxOutputLength) {
   const buf = Buffer.isBuffer(source) ? source : fs.readFileSync(source);
   let entries;
-  try { entries = readZipEntries(buf); } catch (e) { throw new ImportError(`不是有效的 .epro2（zip 读取失败）：${e.message}`, 'IMP-E01'); }
+  try { entries = readZipEntries(buf, { maxOutputLength }); } catch (e) { throw new ImportError(`不是有效的 .epro2（zip 读取失败）：${e.message}`, 'IMP-E01'); }
   const epru = entries.filter((e) => /\.epru$/i.test(e.name));
   if (epru.length === 0) throw new ImportError('.epro2 里没有 .epru 记录流文件', 'IMP-E02');
   if (epru.length > 1) throw new ImportError(`.epro2 里有 ${epru.length} 个 .epru 文件，暂只支持一个：${epru.map((e) => e.name).join('、')}`, 'IMP-E03');

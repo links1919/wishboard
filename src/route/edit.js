@@ -74,7 +74,7 @@ function groundPadCoverage(design, geometry) {
 }
 
 /** 从 design.meta.wishboard.blockTracks（或 opts.blockTracks）把功能块内部走线映射到对应轨道下标。 */
-function resolveBlockTrackOwners(design, explicitList = null) {
+export function resolveBlockTrackOwners(design, explicitList = null) {
   const tracks = (design && design.pcb && design.pcb.tracks) || [];
   const list = explicitList || (design && design.meta && design.meta.wishboard && design.meta.wishboard.blockTracks);
   const owners = new Array(tracks.length).fill(null);

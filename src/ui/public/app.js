@@ -1,0 +1,401 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const stage = $('stage'), text = $('text');
+let svg, page, zoom, view, layer = 0, drag, draft, loading = false, noticeTimer;
+let pending = Promise.resolve(), sending = false, lastHistory = '';
+
+async function api(route, data) {
+  const response = await fetch(route, data ? { method: 'POST', keepalive: route === 'select', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {});
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}
+function notice(message) {
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 4000);
+}
+function element(tag, label) {
+  const el = document.createElement(tag);
+  if (label != null) el.textContent = label;
+  return el;
+}
+function button(label, onClick) {
+  const b = element('button', label);
+  b.type = 'button';
+  b.onclick = onClick;
+  return b;
+}
+function session() { return { revision: draft.revision, version: page.board.version }; }
+function eventPoint(e) { return new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); }
+function boardPoint(p) { return [p.x - page.margin, page.height + page.margin - p.y].map(x => Math.round(x * 10) / 10); }
+function moveView() {
+  svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
+}
+function showView() {
+  moveView();
+  $('scale').value = `${Math.round(zoom * 100)}%`;
+  const pixels = svg.getScreenCTM().a;
+  if (draft) mark(svg, draft.issues, draft.active, pixels);
+  svg.querySelector('.numbers').setAttribute('display', pixels >= 1.1 ? 'inline' : 'none');
+}
+function fit() {
+  zoom = 1;
+  view = { x: 0, y: 0, w: page.width + page.margin * 2, h: page.height + page.margin * 2 };
+  showView();
+}
+function scaleBy(factor, at = { x: view.x + view.w / 2, y: view.y + view.h / 2 }) {
+  const next = Math.max(0.5, Math.min(24, zoom * factor));
+  const k = zoom / next;
+  view = { x: at.x - (at.x - view.x) * k, y: at.y - (at.y - view.y) * k, w: view.w * k, h: view.h * k };
+  zoom = next;
+  showView();
+}
+function box(a, b) {
+  const r = document.createElementNS(svg.namespaceURI, 'rect');
+  const attrs = { x: Math.min(a.x,b.x), y: Math.min(a.y,b.y), width: Math.abs(a.x-b.x), height: Math.abs(a.y-b.y),
+    fill: '#008a75', 'fill-opacity': 0.085, stroke: '#007765', 'stroke-width': 2, 'stroke-dasharray': '6 3', 'vector-effect': 'non-scaling-stroke' };
+  for (const [key, value] of Object.entries(attrs)) r.setAttribute(key, value);
+  svg.append(r);
+  return r;
+}
+const colors = ['#00735f','#8a3cb0','#b54912','#2655b4','#be2462','#496d12','#077791','#7a4632','#5042ae','#405369'];
+const xy = (x,y) => [page.margin + x, page.margin + page.height - y];
+function vector(name, attrs, content) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+  if (content != null) el.textContent = content;
+  return el;
+}
+function badge(no, color, x, y, radius) {
+  const g = vector('g', { transform: `translate(${x} ${y})` });
+  g.append(vector('circle', { r: radius, fill: color, stroke: 'white', 'stroke-width': radius * .14 }),
+    vector('text', { y: radius * .36, 'text-anchor': 'middle', 'font-size': radius * 1.08, 'font-weight': 700, fill: 'white' }, no));
+  return g;
+}
+// 重画独立的标注层，不改原图形。画布和发送图片共用此逻辑。
+function mark(root, issues, active, scale, focus = null) {
+  root.querySelector('.marks')?.remove();
+  const marks = vector('g', { class: 'marks' });
+  const nodes = new Map();
+  for (const node of root.querySelectorAll('[data-kind],[data-segment]')) {
+    const { kind, id, segment } = node.dataset;
+    nodes.set(segment ? 'track:' + segment : `${kind}:${id}`, node);
+  }
+  const labels = [], slots = new Map();
+  const order = issues.map((_,i) => i).sort((a,b) => Number(a === active) - Number(b === active));
+  for (const i of order) {
+    if (focus !== null && focus !== i) continue;
+    const { items, rect } = issues[i].selection, color = colors[i];
+    const group = vector('g', { opacity: active < 0 || i === active ? 1 : .52 });
+    marks.append(group);
+    const width = Math.max(2.5, 2.6 / scale);
+    if (rect) {
+      const [x,y] = xy(rect[0], rect[3]);
+      group.append(vector('rect', { x, y, width: rect[2]-rect[0], height: rect[3]-rect[1], fill: color, 'fill-opacity': .06,
+        stroke: color, 'stroke-width': width, 'stroke-dasharray': `${width*3} ${width*2}` }));
+    }
+    for (const item of items) {
+      const node = nodes.get(`${item.kind}:${item.id}`);
+      if (!node || node.closest('[display="none"]')) continue;
+      const outline = node.cloneNode(true);
+      outline.setAttribute('stroke', color);
+      outline.setAttribute('fill', 'none');
+      if (item.kind === 'track') {
+        const sw = Number((node.dataset.segment ? node.parentNode : node).getAttribute('stroke-width'));
+        outline.setAttribute('stroke-width', sw + 1.6 * width);
+        outline.setAttribute('stroke-linecap', 'round');
+      } else outline.setAttribute('stroke-width', width);
+      group.append(outline);
+    }
+    const radius = Math.min(35, (active < 0 ? 17 : 11) / scale);
+    for (const item of items.length ? items : rect ? [{ bounds: rect }] : []) {
+      const [a,b,c,d] = item.bounds;
+      const [x,y] = xy(item.kind === 'track' ? (a+c)/2 : a, item.kind === 'track' ? (b+d)/2 : d);
+      const key = `${Math.round(x/radius)},${Math.round(y/radius)}`;
+      const offset = slots.get(key) || 0;
+      slots.set(key, offset + 1);
+      const label = badge(i + 1, color, x + offset * radius * 2.2, y - radius * .6, radius);
+      if (active >= 0 && i !== active) label.setAttribute('opacity', .7);
+      labels.push(label);
+    }
+  }
+  marks.append(...labels); root.append(marks);
+}
+function focusSelection(bounds) {
+  fit();
+  if (!bounds) return;
+  const [a,b,c,d] = bounds;
+  const [x,y] = xy((a+c)/2, (b+d)/2);
+  const factor = Math.min(5, view.w/(c-a+300), view.h/(d-b+300));
+  view.x = x-view.w/2; view.y = y-view.h/2;
+  scaleBy(Math.max(1, factor), { x, y });
+}
+function enqueue(fn) {
+  pending = pending.then(fn).catch(e => notice(e.message));
+  return pending;
+}
+function select(action) {
+  if (sending || !draft) return;
+  const args = { ...action, layer, ground: $('ground').checked };
+  const switchIssue = ['activate','add','delete'].includes(action.type);
+  if (switchIssue) text.readOnly = true;
+  return enqueue(async () => {
+    try {
+      const result = await api('select', { ...session(), ...args });
+      if (action.type === 'text') draft = result;
+      else render(result, switchIssue);
+      if (action.type === 'activate') focusSelection(result.issues[result.active].selection.bounds);
+      if (action.type === 'add') { fit(); text.focus(); }
+    } finally { if (switchIssue) text.readOnly = false; }
+  });
+}
+function render(next, resetText = false) {
+  draft = next;
+  const { issues, active } = draft;
+  if (resetText) text.value = issues[active].text;
+  const { items, bounds, scope, region } = issues[active].selection;
+  $('editing').textContent = `问题 ${active + 1}`;
+  $('hint').textContent = `正在给问题 ${active + 1} 选东西：点一下加上，再点去掉`;
+  $('scope').textContent = scope || (region ? `区域 ${region.slice(1)}` : '整块板子');
+  $('clear').hidden = !bounds && !issues[active].missing.length;
+  $('counts').replaceChildren();
+  for (const [kind, label] of Object.entries({ part: '器件', track: '走线', pad: '焊盘', via: '过孔' })) {
+    const n = items.filter(i => i.kind === kind).length;
+    if (!n) continue;
+    $('counts').append(button(`${label} ${n} ×`, () => select({ type: 'remove', kind })));
+    if (n !== items.length && ['part','track'].includes(kind)) $('counts').append(button(`只留${label}`, () => select({ type: 'only', kind })));
+  }
+  $('items').replaceChildren(...items.map(i => {
+    const el = button((i.kind === 'track' ? i.id + ' · ' : '') + i.description, () => select({ type: 'remove', kind: i.kind, id: i.id }));
+    el.title = `移除 ${i.id}`;
+    return el;
+  }));
+  $('locked').hidden = !items.some(i => i.locked);
+  $('issues').replaceChildren(...issues.map((issue, i) => {
+    const row = element('div'); row.className = 'issue' + (i === active ? ' current' : '');
+    const choose = button('', () => select({ type: 'activate', index: i }));
+    const icon = vector('svg', { viewBox: '0 0 26 26' }); icon.append(badge(i+1, colors[i], 13, 13, 12));
+    const label = element('span'); label.append(element('b'), element('small'));
+    choose.append(icon, label);
+    row.append(choose, button('删除', () => select({ type: 'delete', index: i })));
+    if (issue.missing.length) {
+      row.classList.add('error');
+      row.title = `未找到 ${issue.missing.join('、')}，请重新圈选后确认，或清空`;
+      if (i === active) $('counts').prepend(button('确认现有选区', () => select({ type: 'confirm' })));
+    }
+    return row;
+  }));
+  $('add').disabled = issues.length >= 10;
+  if (resetText) $('issues').children[active].scrollIntoView({ block: 'nearest' });
+  mark(svg, issues, active, svg.getScreenCTM().a);
+  updateForm();
+}
+function filter(edit = true) {
+  for (const b of $('layers').children) b.setAttribute('aria-pressed', Number(b.dataset.layer) === layer);
+  for (const el of svg.querySelectorAll('[data-layer], [data-ground]')) {
+    const side = Number(el.dataset.layer);
+    const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
+    el.setAttribute('display', hidden ? 'none' : 'inline');
+  }
+  if (edit) select({ type: 'filter' });
+}
+function gestures() {
+  $('fit').onclick = fit;
+  $('plus').onclick = () => scaleBy(1.4);
+  $('minus').onclick = () => scaleBy(1 / 1.4);
+  $('clear').onclick = () => select({ type: 'clear' });
+  $('ground').onchange = filter;
+  for (const b of $('layers').children) b.onclick = () => { layer = Number(b.dataset.layer); filter(); };
+  stage.onwheel = e => { e.preventDefault(); scaleBy(e.deltaY < 0 ? 1.24 : 1 / 1.24, eventPoint(e)); };
+  stage.onpointerdown = e => {
+    if (drag || e.button > 2 || sending) return;
+    e.preventDefault();
+    stage.focus({ preventScroll: true });
+    stage.setPointerCapture(e.pointerId);
+    stage.classList.toggle('pan', e.button !== 0);
+    drag = { x: e.clientX, y: e.clientY, start: eventPoint(e), view: { ...view }, pan: e.button !== 0 };
+  };
+  stage.onpointermove = e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.pan) {
+      const scale = svg.getScreenCTM().a;
+      view.x = drag.view.x - dx / scale;
+      view.y = drag.view.y - dy / scale;
+      moveView();
+    } else if (drag.box || Math.hypot(dx,dy) >= 4) {
+      drag.box?.remove();
+      drag.box = box(drag.start, eventPoint(e));
+    }
+  };
+  stage.onpointercancel = () => { stage.classList.remove('pan'); drag?.box?.remove(); drag = null; };
+  stage.onpointerup = e => {
+    if (!drag) return;
+    const { pan, box: rubber, start } = drag;
+    stage.onpointercancel();
+    if (pan) return;
+    if (rubber) select({ type: 'box', coords: [...boardPoint(start), ...boardPoint(eventPoint(e))] });
+    else select({ type: 'point', coords: boardPoint(start), radius: 8 / svg.getScreenCTM().a });
+  };
+  // 捕获指针后双击目标可能是画布；等服务端确认确实点在空白处。
+  stage.ondblclick = async () => {
+    await pending;
+    if (!draft.issues[draft.active].selection.hit) fit();
+  };
+  stage.oncontextmenu = e => e.preventDefault();
+  window.onkeydown = e => { if (e.key === 'Escape') stage.onpointercancel(); };
+  new ResizeObserver(showView).observe(stage);
+}
+
+async function screenshot(issues, focus = null) {
+  const clone = svg.cloneNode(true);
+  clone.querySelector('.numbers').remove();
+  for (const node of clone.querySelectorAll('[display="none"]')) node.removeAttribute('display');
+  let x = 0, y = 0, w = page.width + 2 * page.margin, h = page.height + 2 * page.margin;
+  if (focus !== null) {
+    const [a,b,c,d] = issues[focus].selection.bounds;
+    [x,y] = xy(a-100,d+100); w = c-a+200; h = d-b+200;
+  }
+  const scale = (focus === null ? 2000 : 1400) / Math.max(w,h);
+  const canvas = element('canvas');
+  canvas.width = Math.round(scale*w); canvas.height = Math.round(scale*h);
+  clone.setAttribute('width', canvas.width); clone.setAttribute('height', canvas.height);
+  clone.setAttribute('viewBox', [x,y,w,h].join(' '));
+  mark(clone, issues, -1, scale, focus);
+  const img = new Image();
+  img.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+  try {
+    await img.decode();
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f2f5f6'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img, 0,0);
+    const png = canvas.toDataURL().split(',')[1];
+    if (png.length > 2 * 1024 ** 2) throw Error('图片超过 1.5 MB，请缩小选区');
+    return png;
+  } finally { URL.revokeObjectURL(img.src); }
+}
+function updateForm() {
+  let count = 0;
+  draft.issues.forEach(({ selection, missing, text: saved }, i) => {
+    const value = i === draft.active ? text.value : saved;
+    if (value.trim() || selection.bounds) count++;
+    const row = $('issues').children[i];
+    const summary = selection.items.map(item => item.id).join('、');
+    row.querySelector('b').textContent = `问题 ${i+1} · ${summary || (selection.bounds ? '框选区域' : '整块板子')}`;
+    row.querySelector('small').textContent = missing.length ? row.title : value || '还没写要求';
+    if (value.trim() && !missing.length) row.classList.remove('error');
+  });
+  $('counter').textContent = `${text.value.length} / 500`;
+  $('send').textContent = `告诉 AI（${count || 1} 个问题）`;
+  $('send').disabled = sending || !count;
+}
+for (const s of ['走直一点','少打过孔','离板边远一点','别从这里过','挪近一点']) {
+  $('phrases').append(button(s, () => {
+    if (text.value.length + s.length + 1 <= 500) text.value += (text.value ? '，' : '') + s;
+    text.oninput(); text.focus();
+  }));
+}
+text.oninput = () => { updateForm(); select({ type: 'text', text: text.value }); };
+text.onkeydown = e => { if (e.ctrlKey && e.key === 'Enter') $('send').click(); };
+$('add').onclick = () => select({ type: 'add' });
+$('send').onclick = async () => {
+  sending = true; $('editor').inert = true; updateForm();
+  try {
+    await pending;
+    const rows = [], errors = [];
+    draft.issues.forEach((issue, i) => {
+      if (issue.missing.length || issue.selection.bounds && !issue.text.trim()) {
+        $('issues').children[i].classList.add('error');
+        errors.push(`问题 ${i+1} ${issue.missing.length ? '请确认选区' : '还没写要求'}`);
+      }
+      if (issue.text.trim()) rows.push(issue);
+    });
+    if (errors.length) throw Error(errors.join('；'));
+    if (draft.issues[draft.active].text !== text.value) throw Error('要求尚未保存，请核对后重试');
+    const png = await screenshot(rows), crops = [];
+    for (const [index, row] of rows.entries()) crops.push(row.selection.bounds ? await screenshot(rows, index) : null);
+    const result = await api('send', { ...session(), png, crops });
+    render(result.draft, true);
+    await refresh(); historyMode(true);
+  } catch (err) { notice(err.message); }
+  finally { sending = false; $('editor').inert = false; updateForm(); }
+};
+function historyMode(show) {
+  $('editor').hidden = show;
+  $('history').hidden = !show;
+  $('empty').hidden = !show || !!$('history').childElementCount;
+  $('messages').setAttribute('aria-pressed', show);
+  $('questions').setAttribute('aria-pressed', !show);
+  if (show) $('history').scrollTop = $('history').scrollHeight;
+}
+$('messages').onclick = () => historyMode(true);
+$('questions').onclick = () => historyMode(false);
+$('back').onclick = () => enqueue(async () => location.assign((await api('home', {})).url));
+function card(message) {
+  const { id, status, count } = message;
+  const article = element('article');
+  const img = element('img'); img.src = `image/${id}`; img.alt = '发送的板子和选区';
+  const row = element('div'); row.className = 'row';
+  const state = { request: '已发送', taken: 'AI 已收到', reply: '已回复', withdraw: '已撤回' }[status];
+  row.append(element('span', `${state} · ${count} 个问题`));
+  if (status !== 'withdraw') {
+    const copy = button('复制给 AI', async () => {
+      try { await navigator.clipboard.writeText((await api('copy', { id })).text); notice('已复制原话、选区和图片路径'); }
+      catch { notice('复制失败，请允许访问剪贴板'); }
+    });
+    copy.className = 'copy'; row.append(copy);
+  }
+  if (status === 'request') row.append(button('撤回', async () => {
+    enqueue(async () => {
+      render(await api('withdraw', { ...session(), id }), true);
+      historyMode(false);
+      await refresh();
+    });
+  }));
+  article.append(img, element('p', message.text), row);
+  return article;
+}
+async function refresh() {
+  try {
+    const { messages, ai, since, board } = await api('state');
+    if (!sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash)) {
+      loading = true;
+      enqueue(async () => { try { await loadBoard(true); } finally { loading = false; } });
+    }
+    const sec = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    document.body.classList.toggle('away', ai === 'away');
+    $('ai').textContent = ai === 'waiting' ? 'AI 在等你说话' : ai === 'busy' ? `AI 正在改（${Math.floor(sec / 60)} 分 ${sec % 60} 秒）` : 'AI 不在，消息会先存着';
+    const signature = JSON.stringify(messages);
+    if (signature === lastHistory) return;
+    lastHistory = signature;
+    $('total').textContent = messages.length;
+    $('empty').hidden = $('history').hidden || !!messages.length;
+    $('history').replaceChildren(...messages.map(card));
+    $('history').scrollTop = $('history').scrollHeight;
+  } catch { $('ai').textContent = '连接已断开，请重新打开看板'; }
+}
+async function loadBoard(updated = false) {
+  const next = await api('board', {});
+  const image = new DOMParser().parseFromString(next.svg, 'image/svg+xml').documentElement;
+  if (image.localName !== 'svg') throw Error('布线图无效');
+  page = next; svg = image; draft = next.draft;
+  $('title').textContent = page.name;
+  $('version').textContent = page.board.version;
+  $('size').textContent = `${(page.width * 0.0254).toFixed(1)} × ${(page.height * 0.0254).toFixed(1)} mm`;
+  stage.replaceChildren(svg);
+  if (!updated) fit(); else showView();
+  filter(false); render(draft, !updated);
+  const missing = draft.issues.flatMap((issue,i) => issue.missing.map(id => `问题 ${i+1} 的 ${id}`));
+  if (updated || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
+}
+async function init() {
+  await loadBoard(); gestures();
+  let touched = Date.now();
+  for (const event of ['wheel','keydown','pointerdown']) window.addEventListener(event, () => {
+    if (Date.now() - touched > 30000) { touched = Date.now(); api('activity', {}).catch(() => {}); }
+  });
+  await refresh(); setInterval(refresh, 1200);
+}
+init().catch(e => { $('title').textContent = '无法打开板子'; notice(e.message); });

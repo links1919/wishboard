@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <button id="back">← 返回</button><img class="logo" src="icon.svg" alt="">
+  <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开板子…</h1><span id="version"></span>
+  <div id="ai" role="status">正在连接</div>
+</header>
+<main>
+  <section class="board">
+    <nav aria-label="图层与视图">
+      <div id="layers"><button data-layer="0" aria-pressed="true">全部图层</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
+      <label><input type="checkbox" id="ground" checked>地过孔</label>
+      <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
+      <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
+    </nav>
+    <div id="hint"></div>
+    <div id="stage" tabindex="-1" aria-label="布线图，单击选择，拖动框选"></div>
+    <footer><span>左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消画框</span><output id="size"></output></footer>
+  </section>
+  <aside>
+    <div class="row tabs"><button id="questions" aria-pressed="true">问题列表</button><button id="messages" aria-pressed="false">消息 <span id="total">0</span></button></div>
+    <div id="empty" hidden>还没有消息</div><div id="history" hidden aria-live="polite"></div>
+    <div id="editor">
+      <div id="scroll"><div id="issues"></div><button id="add">＋ 添加问题</button></div>
+      <div id="selection">
+        <div class="row"><b id="editing"></b><span id="scope"></span><button id="clear" hidden>清空</button></div>
+        <div id="counts"></div><div id="items"></div>
+        <div id="locked" hidden>这是功能块里验证过的线，AI 不能直接改。</div>
+        <div class="composer">
+          <textarea id="text" rows="3" placeholder="想让 AI 怎么改？" aria-label="修改要求" maxlength="500"></textarea>
+          <small id="counter">0 / 500</small>
+        </div>
+        <div id="phrases"></div>
+      </div>
+      <div class="sendbar"><button id="send" disabled>告诉 AI</button></div>
+    </div>
+  </aside>
+</main>
+<div id="notice" role="alert" hidden></div>
+</body></html>

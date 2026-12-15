@@ -17,3 +17,5 @@ tmp/
 
 # Third-party reference checkouts (keep outside this repository)
 refs/
+
+work/

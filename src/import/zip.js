@@ -9,11 +9,11 @@ const utf8 = new TextDecoder('utf-8');
 
 /**
  * @param {Buffer} buf
- * @param {{directories?: boolean}} [options] 默认跳过目录项；另存工程时保留。
+ * @param {{directories?: boolean, maxOutputLength?: number}} [options] 默认跳过目录项；另存工程时保留。
  * @returns {Array<{name: string, rawName: Buffer, utf8: boolean, method: number, size: number, data: () => Buffer}>}
  *   按中央目录顺序。data() 在需要时才解压。
  */
-export function readZipEntries(buf, { directories = false } = {}) {
+export function readZipEntries(buf, { directories = false, maxOutputLength } = {}) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i -= 1) {
@@ -45,7 +45,7 @@ export function readZipEntries(buf, { directories = false } = {}) {
       name, utf8: !!(flags & 0x800), rawName: Buffer.from(rawName), method, size: usize,
       data: () => {
         const raw = buf.subarray(start, start + csize);
-        return method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw);
+        return method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw, { maxOutputLength });
       }
     });
   }

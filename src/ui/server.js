@@ -1,0 +1,179 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { renderRouteSvg } from '../route/preview.js';
+import { Worker } from 'node:worker_threads';
+import { routesHash } from '../route/provenance.js';
+import { draftFor } from './draft.js';
+import { current, home, library, thumbnail, openBoard, importBoard, uploadLimit } from './library.js';
+import { startService } from './cli.js';
+import { makePicker } from './selection.js';
+import { read, plain, queue, formatMessage } from './events.js';
+
+const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const secret = () => randomBytes(24).toString('hex');
+const idPattern = /^r[1-9]\d*$/;
+const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
+
+function snapshot(dir, board) {
+  const versionDir = path.join(dir, board.version);
+  const design = read(path.join(versionDir, 'design.json'));
+  const geometry = read(path.join(dir, 'geometry.json'));
+  if (routesHash(design) !== board.routesHash) throw Error('布线与复查记录不一致，请检查版本');
+  const margin = 56;
+  const { svg } = renderRouteSvg({ design, geometry, interactive: true, scale: 1, margin });
+  const worker = new Worker(new URL('./hotspots.js', import.meta.url), { workerData: { design, geometry }, execArgv: [] });
+  const model = { board, worker, pick: makePicker(design, geometry), hotspots: null,
+    page: { board, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
+  worker.once('message', data => { model.hotspots = data; });
+  worker.once('error', () => { model.hotspots = []; });
+  return model;
+}
+
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    if ((size += chunk.length) > limit) throw Error('文件或消息过大');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+async function jsonBody(req, limit) {
+  if (req.headers['content-type'] !== 'application/json') throw Error('仅接受 JSON');
+  const body = JSON.parse((await readBody(req, limit)).toString());
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('无效请求');
+  return body;
+}
+
+function fields(body, names) {
+  if (Object.keys(body).some(k => !names.includes(k))) throw Error('不支持的参数');
+}
+
+export async function listen(ctx) {
+  const { dir, reviewDir } = ctx;
+  const waitRoot = home();
+  const messages = queue(dir, waitRoot);
+  const ticket = secret(), session = secret(), admin = secret();
+  let draft, writing = false;
+  let armed = true, last = Date.now(), origin, model;
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    const send = (status, body, type = 'application/json') => {
+      res.writeHead(status, { 'Content-Type': type + (type === 'image/png' ? '' : '; charset=utf-8') });
+      res.end(type === 'application/json' ? JSON.stringify(body) : body);
+    };
+    const deny = () => send(403, { error: '访问无效，请重新打开看板' });
+    try {
+      const post = req.method === 'POST';
+      if (`http://${req.headers.host}` !== origin || (req.headers.origin !== undefined || post) && req.headers.origin !== origin
+        || (!post && req.method !== 'GET')) return deny();
+      const prefix = `/${session}/`;
+      const route = req.url.startsWith(prefix) ? req.url.slice(prefix.length) : null;
+      const limit = post && ctx.home && route === 'upload' ? uploadLimit : post && !ctx.home && route === 'send' ? sendLimit : maxBytes;
+      if (Number(req.headers['content-length']) > limit) return send(413, { error: limit === uploadLimit ? '工程文件不能超过 50 MB' : '请求过大' });
+      // start 重用入口网址，每次只兑换一次。刷新与静态资源使用独立的进程会话令牌，不设跨端口 cookie。
+      if (!post && armed && req.url === `/open/${ticket}`) {
+        armed = false;
+        last = Date.now();
+        res.writeHead(303, { Location: `/${session}/` });
+        return res.end();
+      }
+      if (post && req.headers.authorization === `Bearer ${admin}`) {
+        if (req.url === '/open') { armed = true; last = Date.now(); }
+        else if (req.url === '/stop') server.close();
+        else if (req.url !== '/ping') return deny();
+        return send(200, { url: `${origin}/open/${ticket}` });
+      }
+      if (route === null) return deny();
+      if (!post && assets.has(route)) {
+        const file = new URL(`./public/${route || (ctx.home ? 'home.html' : 'index.html')}`, import.meta.url);
+        return send(200, fs.readFileSync(file), assets.get(route));
+      }
+      if (ctx.home) {
+        if (!post && route === 'list') return send(200, library());
+        if (!post && route.startsWith('thumb/')) return send(200, thumbnail(route.slice(6)), 'image/svg+xml');
+        if (!post) return deny();
+        let target;
+        if (route === 'upload') {
+          if (req.headers['content-type'] !== 'application/octet-stream') return deny();
+          const name = decodeURIComponent(req.headers['x-filename'] || '');
+          target = importBoard(name, await readBody(req, limit));
+        } else if (route === 'open') {
+          const body = await jsonBody(req, limit);
+          fields(body, ['id', 'restart']);
+          target = openBoard(body.id, body.restart);
+        } else return deny();
+        last = Date.now();
+        return send(200, { url: await startService(target) });
+      }
+      if (!post && route === 'state') return send(200, { ...messages.state(), board: current(reviewDir) });
+      if (!post && route.startsWith('image/')) {
+        const id = route.slice(6);
+        if (!idPattern.test(id) || !messages.list().some(r => r.id === id)) return deny();
+        const files = path.join(dir, 'requests');
+        const file = path.join(files, `${id}.png`);
+        if (!fs.lstatSync(files).isDirectory() || !plain(file)) return deny();
+        return send(200, fs.readFileSync(file), 'image/png');
+      }
+      if (!post) return deny();
+      const body = await jsonBody(req, limit);
+      last = Date.now();
+      if (route === 'activity') return send(200, {});
+      if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
+      let request;
+      if (route === 'withdraw' || route === 'copy') {
+        if (typeof body.id !== 'string' || !idPattern.test(body.id)) return deny();
+        request = messages.list().find(r => r.id === body.id);
+        if (!request) return deny();
+        if (route === 'copy') {
+          fields(body, ['id']);
+          return send(200, { text: formatMessage({ request }, ctx) });
+        }
+        if (request.status !== 'request') throw Error('已经领取，不能撤回');
+      }
+      const board = current(reviewDir);
+      const changed = model?.board.version !== board.version || model.board.routesHash !== board.routesHash;
+      if (writing) return send(409, { error: '正在保存消息，请稍后再试' });
+      if (route === 'board') {
+        fields(body, []);
+        if (changed) {
+          model?.worker.terminate();
+          model = snapshot(reviewDir, board);
+          draft = draftFor(dir, model);
+        }
+        return send(200, { ...model.page, draft: draft.view() });
+      }
+      if (!model || body.revision !== draft.revision || body.version !== model.board.version || (changed && !(route === 'select' && body.type === 'text'))) {
+        return send(409, { error: '板子或草稿已更新，请核对最新选区' });
+      }
+      if (route === 'select') {
+        fields(body, ['revision', 'version', 'type', 'index', 'text', 'coords', 'radius', 'kind', 'id', 'layer', 'ground']);
+        return send(200, draft.edit(body));
+      }
+      if (route === 'send' || route === 'withdraw') {
+        fields(body, ['revision', 'version', ...(request ? ['id'] : ['png', 'crops'])]);
+        writing = true;
+        try {
+          return send(200, request ? await draft.withdraw(request, messages) : await draft.submit(body, messages));
+        } finally { writing = false; }
+      }
+      return deny();
+    } catch (e) {
+      send(400, { error: e.code || e instanceof SyntaxError ? '请求或本机记录无效' : e.message });
+    }
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  const timer = setInterval(() => {
+    const wait = read(path.join(waitRoot, 'wait.json'));
+    if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > Date.now())) last = Date.now();
+    if (Date.now() - last >= 7200000) server.close();
+  }, 30000);
+  server.once('close', () => { clearInterval(timer); model?.worker.terminate(); });
+  return { server, info: { pid: process.pid, port: server.address().port, admin } };
+}

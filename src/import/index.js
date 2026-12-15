@@ -18,10 +18,10 @@ export { openProject, readSchematic, readPcb, ImportError, buildRefMap, pcbNetli
 
 /**
  * @param {string|Buffer} source .epro2 路径或字节
- * @param {{netlist?: 'sch'|'pcb', labelAlias?: 'none'|'slash', powerAlias?: 'none'|'flag', allowNetlistDiff?: boolean}} [options] labelAlias、powerAlias 默认都开（slash、flag）
+ * @param {{maxOutputLength?: number, netlist?: 'sch'|'pcb', labelAlias?: 'none'|'slash', powerAlias?: 'none'|'flag', allowNetlistDiff?: boolean}} [options] labelAlias、powerAlias 默认都开（slash、flag）
  */
 export function importProject(source, options = {}) {
-  const project = openProject(source);
+  const project = openProject(source, options.maxOutputLength);
   const sch = readSchematic(project, { labelAlias: options.labelAlias, powerAlias: options.powerAlias });
   if (!sch.parts.length) throw new ImportError('工程里没有带位号的原理图器件（SCH_PAGE 里没有 COMPONENT），无法导入', 'IMP-E04');
   const pcb = readPcb(project, sch.lib);

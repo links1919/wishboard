@@ -527,7 +527,7 @@ function parseDrcElement(label, design, prov) {
  * 扫描整板布线，返回按优先级排序的最差位置清单。
  * @param {object} design design.json
  * @param {object|null} geometry geometry.json
- * @param {{ top?: number, metrics?: object, ctx?: object, obsData?: object, checkPlaneCuts?: boolean }} [opts]
+ * @param {{ top?: number, metrics?: object, ctx?: object, obsData?: object, checkPlaneCuts?: boolean, verifyBends?: boolean }} [opts]
  */
 export function findHotspots(design, geometry, opts = {}) {
   const kind = opts.kind ? String(opts.kind).trim() : null;

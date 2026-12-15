@@ -3,6 +3,7 @@
 - L1（工具）：自动布块间网络并补缝合过孔（单方案，不复查）。运行 {{wish}} check --work {{work}}。
 - L2（工具）：运行 check，工具多方案并行布线，布通即通过；布不通时照卡片选项改一个。可选看图复查：运行 `{{wish}} route review start --work {{work}}`（默认 3 轮），详见 `docs/route-review.md`。
 - L3（模型 + 工具）：`routes.json` 与 `route-plan.json` 均可不写（想先定主干也可写）。运行 check 后工具先多方案布线，再要求你执行看图复查：`{{wish}} route review show --work {{work}}` → 按需 `review try` / `pick`（默认 8 轮）→ `{{wish}} route review done --work {{work}} --reason "<理由>"`（改 0 轮也可，须写理由）→ 再运行 `{{wish}} check --work {{work}}` 通过。
+- L2、L3：用户想看着板子提意见时，运行 `{{wish}} ui start --work {{work}}`，详见 `docs/ui.md`。
 
 {{route_options}}
 
