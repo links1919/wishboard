@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from '../args.js';
 import { InputError, loadDesign, loadGeometry, displayPath } from '../../lint/load.js';
 import { writeOut } from '../common.js';
+import { locked } from '../../util/atomic.js';
 import { formatJson } from '../../util/json.js';
 
 function num(v, name, min, max) {
@@ -252,14 +253,15 @@ async function runReview(argv, io) {
       values: ['dir', 'work', 'version', 'zoom'],
       flags: ['congestion', 'json', 'no-png']
     });
-    const res = mod.reviewShow({
+    const lock = path.join(mod.resolveReviewDir(a).reviewDir, 'review.json');
+    const res = await locked(lock, () => mod.reviewShow({
       dir: a.dir || null,
       work: a.work || null,
       version: a.version || null,
       zoom: a.zoom || null,
       congestion: !!a.congestion,
       noPng: !!a['no-png']
-    });
+    }));
     if (a.json) {
       io.stdout(JSON.stringify({
         ok: true,
@@ -280,12 +282,13 @@ async function runReview(argv, io) {
 
   if (action === 'try') {
     const a = parseArgs(rest, {
-      values: ['dir', 'work', 'goal', 'edits', 'plan', 'only', 'from', 'release'],
+      values: ['dir', 'work', 'goal', 'edits', 'plan', 'only', 'from', 'release', 'request', 'issue', 'moves'],
       flags: ['json', 'no-png']
     });
     const res = await mod.reviewTry({
       dir: a.dir || null,
       work: a.work || null,
+      request: a.request, issue: a.issue, moves: a.moves,
       goal: a.goal || '',
       edits: a.edits || null,
       plan: a.plan || null,
@@ -299,6 +302,7 @@ async function runReview(argv, io) {
         ok: res.ok,
         rejected: res.rejected,
         consumedRound: res.consumedRound,
+        ...(a.request ? { request:a.request, issue:Number(a.issue), from:res.from, moveReport:res.moveReport, disconnected:res.disconnected } : {}),
         version: res.version || null,
         current: res.review.current,
         autoAdopted: !!res.autoAdopted,
@@ -323,12 +327,13 @@ async function runReview(argv, io) {
       flags: ['json']
     });
     const version = a._[0] || a.version;
-    const res = mod.reviewPick({
+    const lock = path.join(mod.resolveReviewDir(a).reviewDir, 'review.json');
+    const res = await locked(lock, () => mod.reviewPick({
       dir: a.dir || null,
       work: a.work || null,
       version,
       reason: a.reason || ''
-    });
+    }));
     if (a.json) {
       io.stdout(JSON.stringify({
         ok: true,
@@ -459,6 +464,7 @@ export const command = {
     'node bin/wish.js route edit --design <d.json> --geometry <g.json> --edits <edits.json> --out <new.json> [--release A,B] [--preview <dir>]'
   ],
   options: [
+    'review try --request rN --issue N (--moves <文件> | --edits <文件> | --plan <文件>)  只送审，不采用',
     '--variants 1..6 / --out / --plan / --only  多方案并行布线、输出设计、规划与局部重布',
     '--strip-tracks / --release A,B / --nets / --grid / --no-fanout / --no-stitch  布线与保护选项',
     '--explain 网络 [--sketch "..."] / --preview 目录 [--zoom 区域] [--no-png] / --report / --json'

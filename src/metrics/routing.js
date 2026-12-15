@@ -133,7 +133,7 @@ export function measureRouting(design, geometry, opts = {}) {
   const planeLayers = opts.includePlanes === false ? [] : groundPlanes(ctx, { obsData });
   const sensitive = inspectSensitiveZones(ctx);
   const detours = inspectDetours(ctx);
-  const bendInfo = inspectRouteBends(ctx);
+  const bendInfo = inspectRouteBends(ctx, { checkSimplify: opts.checkSimplify });
   const diagMax = opts.diagMax || ctx.layout.diagMax || 50;
   const diaInfo = inspectDiagonals(ctx.tracks, ctx.pads, { diagMax });
   const deadInfo = inspectDeadEnds(ctx);

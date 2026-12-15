@@ -23,6 +23,12 @@ function stepFile(dir, id) {
 
 function state(dir, head, base, original, data) {
   const pcb = data ? inspect(data.design, data.geometry, base.baseline, base.work) : base;
+  if (data?.repair && pcb.info.unconnected.length) {
+    const widths = data.repair.widths.filter(([net]) => pcb.info.unconnected.includes(net));
+    const active = new Set(pcb.info.pads.filter(p => pcb.info.unconnected.includes(p.net)).map(p => p.id));
+    pcb.repair = { widths, ground: data.repair.ground.filter(id => active.has(id)),
+      landings: data.repair.landings.filter(([id]) => active.has(id)) };
+  }
   const status = { dirty: !!head.cursor, redo: head.cursor < head.steps.length, exportable: !!original };
   return { ...pcb, base, original, head, status };
 }
@@ -33,6 +39,7 @@ export function openChanges(dir, board, work) {
   const geometry = loadVersionGeometry(dir, board.version);
   const review = loadReviewState(dir);
   const base = inspect(design, geometry, null, !!work || review.mode === 'pipeline');
+  base.repair = review.versions[board.version].repair;
   let head = manualHead(dir, review);
   const hash = boardHash(design);
   if (head && (head.base !== board.version || head.baseHash && head.baseHash !== hash)) {
@@ -51,7 +58,7 @@ export async function change(dir, model, action) {
   const { base, original } = model;
   const head = { ...model.head };
   let result;
-  if (!['undo', 'redo', 'save'].includes(action.type)) result = await applyAction(model, action);
+  if (!['undo', 'redo', 'save', 'discard'].includes(action.type)) result = await applyAction(model, action);
   return locked(path.join(dir, 'review.json'), () => {
     const review = loadReviewState(dir), previous = manualHead(dir, review);
     if (review.done) throw Error('复查已经结束，不能继续编辑');
@@ -62,8 +69,10 @@ export async function change(dir, model, action) {
     if (result?.noop) return { pcb: model, result };
     head.revision = randomUUID();
     let data;
-    if (result) {
-      data = { design: result.design, geometry: result.geometry };
+    if (action.type === 'discard') {
+      head.cursor = 0; head.steps = [];
+    } else if (result) {
+      data = { design: result.design, geometry: result.geometry, repair: result.repair || model.repair };
       head.steps = [...head.steps.slice(0, head.cursor), head.revision];
       head.cursor++;
     } else {

@@ -117,13 +117,13 @@ function guardDraft(dir) {
   }
 }
 
-function loadVersionDesign(reviewDir, verId) {
+export function loadVersionDesign(reviewDir, verId) {
   const f = path.join(versionDir(reviewDir, verId), 'design.json');
   if (!fs.existsSync(f)) throw new InputError(`找不到版本 ${verId} 的设计文件（${displayPath(f)}）`);
   return readJson(f);
 }
 
-function loadVersionMetrics(reviewDir, verId) {
+export function loadVersionMetrics(reviewDir, verId) {
   const f = path.join(versionDir(reviewDir, verId), 'metrics.json');
   if (!fs.existsSync(f)) throw new InputError(`找不到版本 ${verId} 的指标文件（${displayPath(f)}）`);
   const m = readJson(f);
@@ -184,7 +184,7 @@ function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, geometry
 }
 
 // 调用方持有 review.json 锁。只在显式保存时计算整板指标，最后原子发布版本索引。
-export function saveManualVersion(dir, head, { design, geometry, info }) {
+export function saveManualVersion(dir, head, { design, geometry, info, repair }) {
   const review = loadReviewState(dir);
   const from = review.current;
   if (review.done) throw new InputError('复查已经结束');
@@ -200,6 +200,7 @@ export function saveManualVersion(dir, head, { design, geometry, info }) {
   const goal = '用户手动修改' + (unconnected ? '（未布完）' : '');
   const meta = { id, kind: 'manual', from, goal, routesHash: routesHash(design), boardHash: boardHash(design),
     ok: !unconnected, unconnected, drcErrors: 0, vsFrom: compactCompare(cmp), vsBase: compactCompare(base) };
+  if (unconnected && repair) meta.repair = repair;
   const plan = review.versions[from].planFile;
   const files = saveVersionSnapshot(dir, id, { design, metrics, meta, planDoc: plan ? readJson(path.join(dir, plan)) : null,
     geometry: JSON.stringify(geometry) === JSON.stringify(readJson(path.join(dir, 'geometry.json'))) ? null : geometry });
@@ -633,7 +634,7 @@ export function reviewShow(opts = {}) {
   const { reviewDir } = resolveReviewDir({ dir: opts.dir, work: opts.work });
   const review = loadReviewState(reviewDir);
   const verId = opts.version || review.current;
-  if (!review.versions[verId]) {
+  if (!Object.hasOwn(review.versions, verId)) {
     throw new InputError(`复查目录里没有版本 ${verId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
   const geometry = loadVersionGeometry(reviewDir, verId);
@@ -646,7 +647,7 @@ export function reviewShow(opts = {}) {
   const metrics = hasFull ? rawMetrics : measureRouting(design, geometry, { includeCongestion: false });
   const baseMetrics = verId === (review.baseVersion || 'v0') ? metrics : loadVersionMetrics(reviewDir, review.baseVersion || 'v0');
   const cmpBase = verId === (review.baseVersion || 'v0') ? null : compareRouting(baseMetrics, metrics);
-  const hotspots = findHotspots(design, geometry, { top: 8, perKind: 3, metrics });
+  const hotspots = findHotspots(design, geometry, { top: 8, perKind: 3, metrics, ...(review.versions[verId].request ? { verifyBends: false } : {}) });
   const png = !opts.noPng;
   const vDir = versionDir(reviewDir, verId);
 
@@ -797,9 +798,29 @@ export async function reviewTry(opts = {}) {
   const { reviewDir } = resolveReviewDir(opts);
   if (!fs.existsSync(reviewDir)) loadReviewState(reviewDir);
   return locked(path.join(reviewDir, 'review.json'), () => {
-    guardDraft(reviewDir);
+    if (!opts.request) {
+      if (opts.issue != null || opts.moves) throw new InputError('--moves 和 --issue 需要配合 --request 使用');
+      guardDraft(reviewDir);
+    }
     return runTry(opts);
   });
+}
+
+// review.json 的锁也保护每个问题独立的尝试次数。拒绝的试改也算一次。
+async function requestTrial(opts, review, dir) {
+  const { queue } = await import('../ui/events.js');
+  const request = opts.request, issue = Number(opts.issue);
+  const row = queue(path.join(opts.work || dir, 'ui')).list().find(r => r.id === request);
+  if (!row || !['taken','reply','ask'].includes(row.status)) throw new InputError('消息不存在、尚未领取或用户已经决定');
+  if (!row.issues.some(i => i.no === issue)) throw new InputError('请用 --issue 指定这条消息中的问题编号');
+  const attempts = review.requestAttempts ??= {};
+  const key = request + ':' + issue;
+  if (attempts[key] >= 8) throw new InputError(`${request} 问题 ${issue} 已试 8 次，请先回复用户`);
+  const prior = Object.values(review.versions).filter(v => v.request === request && v.issue < issue)
+    .sort((a,b) => b.issue - a.issue || Number(b.id.slice(1)) - Number(a.id.slice(1)))[0];
+  attempts[key] = (attempts[key] || 0) + 1;
+  saveReviewState(dir, review);
+  return { request, issue, start: prior?.id || row.board.version };
 }
 
 async function runTry(opts) {
@@ -808,21 +829,32 @@ async function runTry(opts) {
   if (review.done) {
     throw new InputError('本次复查已经结束（review done），不能再试改');
   }
-  const goal = String(opts.goal || '').trim();
+  if (opts.moves && (opts.work || review.mode === 'pipeline')) throw new InputError('这块板的器件位置由流水线管理，需要回到第 5 步');
+  const trial = opts.request ? await requestTrial(opts, review, reviewDir) : null;
+  const binding = trial ? { request: trial.request, issue: trial.issue } : {};
+  let moveDoc, moveReport;
+  if (opts.moves) {
+    if (opts.plan || opts.edits || opts.release) throw new InputError('--moves 不与 --plan、--edits、--release 合用');
+    try { moveDoc = typeof opts.moves === 'string' ? readJson(path.resolve(opts.moves)) : opts.moves; }
+    catch (e) { throw new InputError('无法读取 --moves：' + e.message); }
+    if (typeof moveDoc?.reason !== 'string' || !moveDoc.reason.trim()) throw new InputError('--moves 必须写明 reason');
+  }
+  const goal = String(opts.goal || moveDoc?.reason || (trial ? `${trial.request} 问题 ${trial.issue}` : '')).trim();
   const cmdLabel = review.mode === 'exam' ? 'route review try' : 'wish route review try';
   if (!goal) throw new InputError(`${cmdLabel} 必须写明 --goal "<想改善什么>"`);
-  if ((opts.edits && opts.plan) || (!opts.edits && !opts.plan)) {
+  if ((opts.edits && opts.plan) || (!opts.edits && !opts.plan && !moveDoc)) {
     throw new InputError(`${cmdLabel} 必须指定 --edits <e.json> 或 --plan <p.json>（二选一）`);
   }
   if (opts.only && !opts.plan) {
     throw new InputError('--only 只能配合 --plan 使用');
   }
-  if (review.roundsUsed >= review.maxRounds) {
+  if (!trial && review.roundsUsed >= review.maxRounds) {
     throw new InputError(`已达到轮数上限（${review.roundsUsed}/${review.maxRounds} 轮），请用 ${reviewHintCmd(review, reviewDir, 'pick <vN> --reason "..."')} 选定版本后运行 ${reviewHintCmd(review, reviewDir, 'done --reason "..."')}`);
   }
 
-  const fromId = opts.from || review.current;
-  if (!review.versions[fromId]) {
+  const fromId = opts.from || trial?.start || review.current;
+  if (!trial && review.versions[fromId]?.request && fromId !== review.current) throw new InputError('用户提出的修改只能在网页上采用');
+  if (!Object.hasOwn(review.versions, fromId)) {
     throw new InputError(`找不到出发版本 ${fromId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
 
@@ -846,7 +878,16 @@ async function runTry(opts) {
   let editResult = null;
   let routeReport = null;
 
-  if (opts.edits) {
+  if (moveDoc) {
+    const { tryMoves } = await import('../ui/pcb.js');
+    try {
+      const { design, ...counts } = await tryMoves(fromDesign, geometry, moveDoc.moves, review.versions[fromId].repair);
+      newDesign = design;
+      moveReport = { ...counts, moves: moveDoc.moves };
+    } catch (e) { throw new InputError(e.message); }
+    newMetrics = measureRouting(newDesign, geometry, { includeCongestion: false });
+    zoomRect = G.expandRect(G.rectOfPoints(moveDoc.moves.flatMap(m => [fromDesign.pcb.place[m.ref], m.at])), 160);
+  } else if (opts.edits) {
     if (typeof opts.edits === 'object') {
       editsDoc = opts.edits;
     } else {
@@ -954,7 +995,7 @@ async function runTry(opts) {
 
   const verId = `v${review.nextTrySeq}`;
   review.nextTrySeq += 1;
-  review.roundsUsed += 1;
+  if (!trial) review.roundsUsed += 1;
 
   const cmpFrom = compareRouting(fromMetrics, newMetrics);
   const cmpCurrent = fromId === currentIdBefore ? cmpFrom : compareRouting(currentMetrics, newMetrics);
@@ -963,16 +1004,16 @@ async function runTry(opts) {
   const fullyLegal = newMetrics.drc.errors === 0 && newMetrics.connectivity.unconnected.length === 0;
 
   // 自动采用规则（第 4.2 节）：相对当前版“更好”，并且相对 v0 不是“更差”，自动成为当前版
-  const autoAdopted = cmpCurrent.verdict === 'better' && cmpBase.verdict !== 'worse';
+  const autoAdopted = !trial && cmpCurrent.verdict === 'better' && cmpBase.verdict !== 'worse';
   if (autoAdopted) {
     review.current = verId;
     review.currentPickReason = null;
     review.currentWorseNotice = null;
     review.nonBetterStreak = 0;
-  } else {
+  } else if (!trial) {
     review.nonBetterStreak = (review.nonBetterStreak || 0) + 1;
   }
-  const considerStopHint = review.nonBetterStreak >= 2
+  const considerStopHint = !trial && review.nonBetterStreak >= 2
     ? `连续 ${review.nonBetterStreak} 轮没有变好，可以考虑结束（${reviewHintCmd(review, reviewDir, 'done --reason "..."')}）`
     : null;
 
@@ -988,7 +1029,7 @@ async function runTry(opts) {
     meta: {
       id: verId,
       kind: 'try',
-      mode: editsDoc ? 'edits' : 'plan',
+      ...binding, mode: moveDoc ? 'moves' : editsDoc ? 'edits' : 'plan',
       only: opts.only || null,
       from: fromId,
       goal,
@@ -997,7 +1038,7 @@ async function runTry(opts) {
       cmpFrom: compactCompare(cmpFrom),
       cmpCurrent: compactCompare(cmpCurrent),
       cmpBase: compactCompare(cmpBase),
-      groundVias: groundViasReport,
+      moveReport, groundVias: groundViasReport,
       tooBroadWarning,
       unmetPlan
     }
@@ -1009,6 +1050,7 @@ async function runTry(opts) {
     design: fromDesign,
     geometry,
     metrics: fromMetrics,
+    hotspots: trial ? {} : undefined,
     zoom: zoomRect,
     title: `${fromId}（改前）`
   });
@@ -1016,6 +1058,7 @@ async function runTry(opts) {
     design: newDesign,
     geometry,
     metrics: newMetrics,
+    hotspots: trial ? {} : undefined,
     zoom: zoomRect,
     title: `${verId}（改后：${goal.slice(0, 24)}）`
   });
@@ -1025,10 +1068,10 @@ async function runTry(opts) {
   review.versions[verId] = {
     id: verId,
     kind: 'try',
-    mode: editsDoc ? 'edits' : 'plan',
+    ...binding, mode: moveDoc ? 'moves' : editsDoc ? 'edits' : 'plan',
     only: opts.only || null,
     from: fromId,
-    goal,
+    goal: moveDoc && !fullyLegal ? goal + '（未布完）' : goal,
     routesHash: newHash, boardHash: boardHash(newDesign),
     ok: fullyLegal,
     drcErrors: newMetrics.drc.errors,
@@ -1044,13 +1087,13 @@ async function runTry(opts) {
   review.history.push({
     type: 'try',
     at: new Date().toISOString(),
-    round: review.roundsUsed,
+    round: trial ? null : review.roundsUsed,
     version: verId,
     from: fromId,
     goal,
-    mode: editsDoc ? 'edits' : 'plan',
+    ...binding, mode: moveDoc ? 'moves' : editsDoc ? 'edits' : 'plan',
     only: opts.only || null,
-    consumedRound: true,
+    consumedRound: !trial,
     autoAdopted,
     vsFrom: compactCompare(cmpFrom),
     vsCurrent: compactCompare(cmpCurrent),
@@ -1062,12 +1105,12 @@ async function runTry(opts) {
   return {
     ok: true,
     rejected: false,
-    consumedRound: true,
+    consumedRound: !trial,
     reviewDir,
     review,
     version: verId,
     from: fromId,
-    previousCurrent: currentIdBefore,
+    ...binding, moveReport, previousCurrent: currentIdBefore,
     goal,
     autoAdopted,
     routesHash: newHash,
@@ -1110,11 +1153,17 @@ export function formatReviewTry(res) {
   }
 
   const { version, from, previousCurrent, goal, autoAdopted, cmpFrom, cmpCurrent, cmpBase, groundVias, tooBroadWarning, unmetPlan, considerStopHint, beforePreview, afterPreview } = res;
-  L.push(`第 ${review.roundsUsed}/${review.maxRounds} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
+  if (res.request) {
+    L.push(`${res.request} 问题 ${res.issue} · ${from} → ${version}${disconnected?.length ? '（未布完）' : ''} · ${goal}`);
+    const m = res.moveReport;
+    if (m) L.push(`移动 ${m.moves.map(i => i.ref + ' → [' + i.at + ']' + (i.angle != null ? ' ' + i.angle + '°' : '')).join('、')}；断开 ${m.removed} 根，补回 ${m.restored} 根`);
+  } else L.push(`第 ${review.roundsUsed}/${review.maxRounds} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
   const cost = cmpCurrent.tiers.find(t => t.tier === 4);
   if (cost) L.push(`第 4 级代价（相对当前）：${cost.items.map(i => `${i.label} ${i.a}→${i.b}`).join('，')}`);
   if (cmpCurrent.overBudget?.length) L.push(`超预算：${cmpCurrent.overBudget.join('、')}`);
-  if (autoAdopted) {
+  if (res.request) {
+    L.push(`只供用户选择，未采用，不占轮数，当前仍为 ${review.current}。请看图后回复用户。`);
+  } else if (autoAdopted) {
     L.push(`结论：已自动采用 ${version}（相对当前版「更好」，相对 v0「${cmpBase.verdict_cn}」）`);
   } else if (cmpCurrent.verdict === 'same' || cmpCurrent.verdict === 'mixed') {
     L.push(`结论：未自动采用（相对当前版「${cmpCurrent.verdict_cn}」，相对 v0「${cmpBase.verdict_cn}」）；如认可请执行 ${reviewHintCmd(review, res.reviewDir, `pick ${version} --reason "..."`)}`);
@@ -1171,13 +1220,14 @@ export function reviewPick(opts = {}) {
   const pickLabel = review.mode === 'exam' ? 'route review pick' : 'wish route review pick';
   if (!verId) throw new InputError(`${pickLabel} 需要指定版本号（例如 v1、v0、alt1）`);
   if (!reason) throw new InputError(`${pickLabel} 必须写明 --reason "<理由>"`);
-  if (!review.versions[verId]) {
+  if (!Object.hasOwn(review.versions, verId)) {
     throw new InputError(`找不到版本 ${verId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
 
+  if (review.versions[verId].request && !opts.webDecision) throw new InputError('用户提出的修改只能在网页上采用');
   const verMetrics = loadVersionMetrics(reviewDir, verId);
   const baseMetrics = loadVersionMetrics(reviewDir, review.baseVersion || 'v0');
-  if (verMetrics.drc.errors > 0 || verMetrics.connectivity.unconnected.length > 0) {
+  if (verMetrics.drc.errors > 0 || verMetrics.connectivity.unconnected.length > (opts.webDecision?.maxUnconnected ?? 0)) {
     throw new InputError(
       `不能选用 ${verId}：存在 ${verMetrics.drc.errors} 个 DRC 错误、${verMetrics.connectivity.unconnected.length} 个未布通网络`
       + (verMetrics.connectivity.unconnected.length ? `（${verMetrics.connectivity.unconnected.join('、')}）` : '')
@@ -1245,6 +1295,11 @@ async function runDone(opts) {
   const doneLabel = review.mode === 'exam' ? 'route review done' : 'wish route review done';
   if (!reason) throw new InputError(`${doneLabel} 必须写明 --reason "<理由>"`);
 
+  if (opts.webVersion) {
+    if (!isWork || review.current !== opts.webVersion) throw new InputError('当前版本已更新，请刷新');
+    review.shown = true;
+    review.history.push({ type: 'show', at: new Date().toISOString(), version: review.current, web: true });
+  }
   // L3 档位要求先看过图（review show）才能 done
   if (review.mode === 'pipeline' && review.level === 'L3' && !review.shown) {
     throw new InputError('L3 要求先看图再结束复查：请先运行 wish route review show --work <工作目录>，再执行 review done');
@@ -1285,7 +1340,7 @@ async function runDone(opts) {
   reportLines.push('## 复查过程');
   for (const h of review.history) {
     if (h.type === 'try') {
-      reportLines.push(`- 第 ${h.round} 轮 ${h.version}（出发 ${h.from}，${h.mode}${h.only ? ` --only ${h.only}` : ''}）：目标「${h.goal}」→ 相对出发版 ${h.vsFrom?.verdict_cn}，相对 v0 ${h.vsBase?.verdict_cn}${h.autoAdopted ? '（自动采用）' : ''}`);
+      reportLines.push(`- ${h.request ? `${h.request} 问题 ${h.issue}` : `第 ${h.round} 轮`} ${h.version}（出发 ${h.from}，${h.mode}${h.only ? ` --only ${h.only}` : ''}）：目标「${h.goal}」→ 相对出发版 ${h.vsFrom?.verdict_cn}，相对 v0 ${h.vsBase?.verdict_cn}${h.autoAdopted ? '（自动采用）' : ''}`);
     } else if (h.type === 'try_rejected') {
       reportLines.push(`- 未计轮试改（出发 ${h.from}）：目标「${h.goal}」→ 被规则拒绝，未执行`);
     } else if (h.type === 'pick') {

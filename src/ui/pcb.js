@@ -8,7 +8,8 @@ import { declaredWidth } from '../metrics/widths.js';
 import { editRoutes } from '../route/edit.js';
 import { pointShapeDist } from '../route/grid.js';
 import { resolveParams } from '../route/params.js';
-import { routesHash } from '../route/provenance.js';
+import { islandsOf } from '../route/router.js';
+import { routesHash, trackFingerprint } from '../route/provenance.js';
 import { closestPointOnSegment } from '../route/ref.js';
 import { Space } from '../route/space.js';
 import { moveParts } from './move.js';
@@ -85,7 +86,7 @@ export function inspect(design, geometry, baseline = null, work = false) {
   const pads = space.padObs.map(p => ({ ref: p.ref, id: pin(p), net: p.net, at: p.center, layers: p.layers }));
   const parts = space.ctx.partList.filter(p => p.bbox).map(p => ({ ref: p.id, bbox: p.bbox, at: p.place }));
   const nets = [...space.code.keys()].map(net => ({ net, width: declaredWidth(design, net)?.width ?? Number(space.rules.trackWidth), ground: space.isGround(net) }));
-  return { design, geometry, work, space, baseline: baseline || gaps,
+  return { design, geometry, work, space, conn, baseline: baseline || gaps,
     info: { pads, parts, nets, errors, unconnected: conn.unconnected, lines: airwires(conn, space.padObs) } };
 }
 
@@ -162,8 +163,45 @@ export function draw(model, action, preview = false) {
   return { ...path, ...routeEdit(model, op, preview) };
 }
 
-function reconnect({ design, geometry, info }) {
+// 只把剪掉的线宽和原先直连过孔的地焊盘记入草稿，不改设计的网络规则。
+function rememberCuts(model, result, refs = []) {
+  if (result.noop) return result;
+  const widths = new Map(model.repair?.widths), ground = new Set(model.repair?.ground);
+  const landings = new Map(model.repair?.landings);
+  const kept = new Set((result.design.pcb.tracks || []).map(trackFingerprint));
+  for (const t of model.design.pcb.tracks || []) {
+    if (kept.has(trackFingerprint(t)) || !(t.width > 0) || declaredWidth(model.design, t.net)) continue;
+    widths.set(t.net, Math.max(widths.get(t.net) || 0, Number(t.width)));
+    // 导入板可能已有比焊盘宽的引出线。只允许原来的焊盘恢复原宽，不放宽其他焊盘。
+    for (const p of model.space.padObs) {
+      if (p.net !== t.net || !p.layers.includes(t.layer) || Math.min(p.w, p.h) >= t.width) continue;
+      if ([t.points[0], t.points.at(-1)].some(at => pointShapeDist(at, p.shape) <= 0.001)) {
+        landings.set(pin(p), Math.max(landings.get(pin(p)) || 0, Number(t.width)));
+      }
+    }
+  }
+  const { space } = model;
+  const nets = new Set(space.padObs.filter(p => p.net && refs.includes(p.ref) && space.isGround(p.net)).map(p => p.net));
+  for (const net of nets) {
+    for (const island of islandsOf(space.netCopper(net))) {
+      if (!island.some(o => o.kind === 'via')) continue;
+      for (const o of island) if (o.kind === 'pad' && refs.includes(o.ref)) ground.add(pin(o));
+    }
+  }
+  return { ...result, repair: { widths: [...widths], ground: [...ground], landings: [...landings] } };
+}
+
+function reconnect({ design, geometry, info, conn, space, repair }) {
   if (!info.unconnected.length) throw Error('已经全部连好');
+  const ground = new Set(repair?.ground);
+  const groups = [];
+  for (const net of conn.nets) {
+    if (net.connected || !space.isGround(net.net) || !ground.size) continue;
+    // 铺铜或其他焊盘已接住的岛，以及已手动接回过孔的焊盘，都不再打孔。
+    const wired = new Set(islandsOf(space.netCopper(net.net)).filter(g => g.some(o => o.kind === 'via'))
+      .flatMap(g => g.filter(o => o.kind === 'pad').map(pin)));
+    for (const ids of net.islands) if (ids.every(id => ground.has(id) && !wired.has(id))) groups.push(ids);
+  }
   return new Promise((resolve, reject) => {
     const child = fork(new URL('./reconnect.js', import.meta.url), [], {
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true, execArgv: []
@@ -171,20 +209,48 @@ function reconnect({ design, geometry, info }) {
     child.once('error', reject);
     child.once('exit', () => reject(Error('补线进程中断，草稿未改变')));
     child.once('message', msg => msg.error ? reject(Error(msg.error)) : resolve({ ...msg, geometry }));
-    child.send({ design, geometry, only: info.unconnected });
+    child.send({ design, geometry, only: info.unconnected, widths: repair?.widths, landings: repair?.landings, groups });
   });
 }
 
 export function applyAction(model, action) {
   switch (action.type) {
-    case 'move': case 'rotate': case 'flip': return moveParts(model, action);
+    case 'move': case 'rotate': case 'flip': return rememberCuts(model, moveParts(model, action), action.refs);
     case 'reconnect': return reconnect(model);
     case 'delete': {
       const targets = action.targets;
       if (!Array.isArray(targets) || !targets.length || targets.some(id => !/^(t[1-9]\d*(\.[1-9]\d*)?|v[1-9]\d*)$/.test(id))) throw Error('器件来自原理图，不能在这里删');
-      return routeEdit(model, { op: 'rip', targets });
+      return rememberCuts(model, routeEdit(model, { op: 'rip', targets }));
     }
     case 'via': case 'draw': return draw(model, action);
     default: throw Error('不支持的操作');
   }
+}
+
+// AI 只负责给出绝对位置；拆线、碰撞检查和补线与手动编辑共用。
+export async function tryMoves(design, geometry, moves, repair) {
+  if (!Array.isArray(moves) || !moves.length) throw Error('请指定要移动的器件');
+  const targets = new Map();
+  for (const m of moves) {
+    if (!m || typeof m.ref !== 'string' || targets.has(m.ref) || Object.keys(m).some(k => !['ref','at','angle'].includes(k))) {
+      throw Error('每个器件只能出现一次，只支持 ref、at 和 angle，不能翻面');
+    }
+    if ('angle' in m && (!Number.isFinite(m.angle) || m.angle % 90)) throw Error(m.ref + ' 的角度必须是 90° 的整数倍');
+    const at = point(m.at), pos = design.pcb.place[m.ref];
+    if (at.every((v,i) => v === pos?.[i]) && (m.angle == null || G.normAngle(m.angle) === (pos[2] || 0))) throw Error(m.ref + ' 位置没有变化');
+    targets.set(m.ref, { at, angle: m.angle });
+  }
+  const base = inspect(design, geometry);
+  base.repair = repair;
+  const refs = [...targets.keys()];
+  const moved = rememberCuts(base, moveParts(base, { refs }, targets), refs);
+  const check = d => {
+    const board = inspect(d, geometry, base.baseline);
+    if (board.info.errors.length) throw Error(board.info.errors[0].text);
+    return board;
+  };
+  const cut = check(moved.design);
+  const result = cut.info.unconnected.length ? check((await reconnect({ ...cut, repair: moved.repair })).design) : cut;
+  return { design: result.design, removed: cut.info.lines.length - base.info.lines.length,
+    restored: cut.info.lines.length - result.info.lines.length, remaining: result.info.lines.length };
 }

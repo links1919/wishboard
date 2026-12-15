@@ -118,7 +118,7 @@ function flipPart(design, geometry, ref, angle) {
   } else bottom[ref] = { side:'bottom', angle:G.normAngle(-angle), pcbRef:ref };
 }
 
-export function moveParts(model, action) {
+export function moveParts(model, action, targets = null) {
   const { space, work } = model;
   if (work) throw Error('这块板的器件位置由流水线管理，想挪的话请告诉 AI');
   const refs = new Set(action.refs);
@@ -130,7 +130,12 @@ export function moveParts(model, action) {
     if (!p?.bbox || !Array.isArray(pos)) throw Error('找不到已放置的器件');
     if (p.kind === 'mountingHole') throw Error(ref + ' 是安装孔，不能移动');
     if (design.parts.find(part => part.id === ref)?.locked) throw Error(ref + ' 已锁定，不能移动');
-    if (action.type === 'move') {
+    if (targets) {
+      if (Object.values(design.meta?.wishboard?.refMap || {}).includes(ref)) throw Error(ref + ' 属于功能块，不能移动');
+      const { at, angle } = targets.get(ref);
+      [pos[0], pos[1]] = at;
+      if (angle != null) pos[2] = G.normAngle(angle);
+    } else if (action.type === 'move') {
       if (!Array.isArray(action.delta) || action.delta.length !== 2 || !action.delta.every(x => Number.isFinite(x) && Math.abs(x) < 1e6)) throw Error('移动量无效');
       if (!action.delta.some(Boolean)) return { noop:true };
       for (let i = 0; i < 2; i++) pos[i] = +(pos[i] + action.delta[i]).toFixed(3);

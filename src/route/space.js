@@ -41,6 +41,7 @@ export class Space {
     this.geometry = geometry;
     this.p = params;
     this.plan = opts.plan || null;
+    this.repair = opts.repair;
     const { obstacles, board, rules } = buildObstacles(design, geometry);
     const prov = resolveProvenance(design);
     for (const o of obstacles) {
@@ -823,7 +824,9 @@ export class Space {
     // 1. 焊盘端点优先（焊盘向内缩进半个线宽的区域均可作为落点，偏差在范围内时直线进焊盘；无格点时退回 0.5 mil）
     for (const x of pads) {
       const narrow = Math.min(x.w, x.h);
-      if (o.w > narrow + 1e-9 || busy.has(`${x.ref}.${x.num}`)) continue;
+      const id = `${x.ref}.${x.num}`;
+      const restore = this.repair?.landings.get(id) === o.w && this.repair.widths.get(o.net) === o.w;
+      if ((o.w > narrow + 1e-9 && !restore) || busy.has(id)) continue;
       const b = shapeBBox(x.shape);
       const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
       const ctr = x.center || shapeCenterOf(x.shape);

@@ -91,7 +91,8 @@ function buildLayerEntryCost(S, net, prefLayer) {
 
 function netInfo(S, net, o) {
   const dw = declaredWidth(S.design, net);
-  const w = dw ? dw.width : Number(S.rules.trackWidth);
+  const inherited = !dw && S.repair?.widths.get(net);
+  const w = dw?.width || inherited || Number(S.rules.trackWidth);
   const cur = S.ctx.currentOf(net);
   const mA = cur ? cur.mA : 0;
   const need = mA ? Math.ceil(ipcWidthMil(mA / 1000) - 1e-9) : 0;
@@ -111,7 +112,7 @@ function netInfo(S, net, o) {
   const teeCost = isSens ? baseTee / S.p.cost.sensitiveWeight : baseTee;
   const waypoints = planRule ? planRule.waypoints : [];
   return {
-    net, w, wn: wn < w ? wn : null, mA, power: isPower, sensitive: isSens,
+    net, w, wn: !inherited && wn < w ? wn : null, mA, power: isPower, sensitive: isSens,
     layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
     prefLayer,
     strictLayer: Boolean(planRule && planRule.strict && prefLayer),
@@ -768,9 +769,11 @@ export function routeDesign(design, geometry, opts = {}) {
   const movableToolOrig = new Map(); // net -> { tracks: origObj[], vias: origObj[] }
   const origManualTracks = [];
   const origManualVias = [];
+  // 交互补线只做快速比较；保存版本和普通 --only 仍计算完整指标。
+  const metricOptions = { includeCongestion: false, checkSimplify: opts.repair ? false : undefined };
   let beforeLocalMetrics = null;
   if (onlySpec) {
-    beforeLocalMetrics = measureRouting(origDesign, geometry, { ctx: initCtx, includeCongestion: false });
+    beforeLocalMetrics = measureRouting(origDesign, geometry, { ctx: initCtx, ...metricOptions });
   }
 
   const prevStitchSet = new Set(
@@ -929,7 +932,7 @@ export function routeDesign(design, geometry, opts = {}) {
     optimize: opts.optimize !== false, eliminateVias: opts.eliminateVias !== false
   })).digest('hex').slice(0, 16);
 
-  const S = new Space(d, geometry, p, { plan: compiledPlan });
+  const S = new Space(d, geometry, p, { plan: compiledPlan, repair: opts.repair });
   const ctx = S.ctx;
   const baseTracks = d.pcb.tracks.length; const baseVias = d.pcb.vias.length;
   const pourNets = new Set(ctx.layout.pours.map((x) => x.net));
@@ -1503,7 +1506,7 @@ export function routeDesign(design, geometry, opts = {}) {
         for (const e of drcC.errors) for (const lab of [e.a, e.b]) { const m = /^via (\d+)/.exec(lab || ''); if (m && Number(m[1]) >= beforeV) badV.add(Number(m[1])); }
         if (badV.size) b.out.pcb.vias = b.out.pcb.vias.filter((_, i) => !badV.has(i));
       }
-      const metrics = measureRouting(b.out, geometry, { includeCongestion: false });
+      const metrics = measureRouting(b.out, geometry, metricOptions);
       const cmp = beforeLocalMetrics ? compareRouting(beforeLocalMetrics, metrics) : null;
       return { metrics, cmp };
     };
@@ -2327,14 +2330,14 @@ export function routeDesign(design, geometry, opts = {}) {
   let hotspots = null;
   let fullM = null;
   if (opts.diagnose !== false && opts.metrics !== false) {
-    fullM = measureRouting(out, geometry, { ctx: finalCtx, drc, conn, includePlanes: opts.includePlanes !== false, includeCongestion: false });
+    fullM = measureRouting(out, geometry, { ctx: finalCtx, drc, conn, includePlanes: opts.includePlanes !== false, ...metricOptions });
     qualityMetrics = compactRoutingMetrics(fullM);
     if (opts.hotspots !== false) {
       hotspots = findHotspots(out, geometry, { ctx: finalCtx, metrics: fullM }).hotspots;
     }
   }
   if (localReroute && beforeLocalMetrics) {
-    const afterLocalM = fullM || measureRouting(out, geometry, { ctx: finalCtx, drc, conn, includeCongestion: false });
+    const afterLocalM = fullM || measureRouting(out, geometry, { ctx: finalCtx, drc, conn, ...metricOptions });
     const cmp = compareRouting(beforeLocalMetrics, afterLocalM);
     const worseItems = extractWorseItems(cmp);
     localReroute.compare = {

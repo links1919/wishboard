@@ -8,11 +8,11 @@ import path from 'node:path';
 import { importProject } from '../src/import/index.js';
 import { buildEpro2 } from '../src/import/export.js';
 import { initReviewFromRouted, loadReviewState, reviewDone, reviewTry } from '../src/route/review.js';
-import { routesHash } from '../src/route/provenance.js';
+import { routesHash, writeProvenance } from '../src/route/provenance.js';
 import { editRoutes } from '../src/route/edit.js';
 import { current } from '../src/ui/library.js';
 import { openChanges, change, exportBoard } from '../src/ui/changes.js';
-import { inspect, applyAction, draw } from '../src/ui/pcb.js';
+import { inspect, applyAction, draw, tryMoves } from '../src/ui/pcb.js';
 
 function sample() {
   const place = { R1: [100,100,0], R2: [700,100,0], R3: [100,400,0], R4: [700,400,0], R5: [820,520,0] };
@@ -23,10 +23,10 @@ function sample() {
     pads: [{ num: '1', at: [0,0], width: 34, height: 34, layer: 1 }] })) };
   return { design, geometry };
 }
-function setup(t) {
+function setup(t, input = sample()) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-edit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const { design, geometry } = sample();
+  const { design, geometry } = input;
   initReviewFromRouted({ reviewDir: dir, designObj: design, geometryObj: geometry });
   const open = () => openChanges(dir, current(dir));
   return { dir, open };
@@ -65,6 +65,65 @@ test('网页编辑：所有动作可逐字节撤销重做，重开保留游标�
   await step({ ...line, net:'B', from:[100,400], at:[300,400], via:true });
   await step({ ...line, net:'B', from:[300,400], at:[500,400], layer:2 });
   await step({ ...move, refs:['R3','R4'] });
+});
+
+test('补线：取断线最宽值，保留未断的工具铜，不给别处的地焊盘打孔；跨步骤及保存仍记得线宽', async t => {
+  const input = sample(), { design, geometry } = input;
+  const [sig, b] = design.pcb.tracks;
+  const stub = { ...sig, width: 32, points: [[700,100],[780,100]] };
+  design.pcb.tracks = [{ ...sig, width: 27, points: [[100,100],[300,100]] },
+    { ...sig, points: [[300,100],[700,100]] }, b, stub];
+  writeProvenance(design, ['tool','tool','tool','tool'], []);
+  const { dir, open } = setup(t, input);
+  await change(dir, open(), move);
+  await change(dir, open(), { type:'rotate', refs:['R1'] });
+  await change(dir, open(), save);
+  const m = (await change(dir, open(), { type:'reconnect' })).pcb;
+  assert.deepEqual(m.info.unconnected, []);
+  assert.deepEqual(m.info.errors, []);
+  assert.deepEqual(m.design.pcb.vias, []);
+  assert.deepEqual(m.design.pcb.tracks.slice(0,2), [b,stub]);
+  const added = m.design.pcb.tracks.slice(2);
+  assert.ok(added.length && added.every(t => t.net === 'SIG' && t.width === 27));
+  assert.equal(m.design.nets, undefined);
+  const ai = await tryMoves(design, geometry, [{ ref:'R1', at:[100,175], angle:90 }]);
+  assert.deepEqual(ai.design.pcb,m.design.pcb);
+});
+
+test('补线：恢复原有窄焊盘的引线宽度；规定了线宽则优先用网络规则', async () => {
+  const { design, geometry } = sample();
+  design.pcb.tracks[0].width = 27;
+  geometry.footprints[1].pads[0].height = 17;
+  for (const width of [27, 12]) {
+    if (width === 12) {
+      design.nets = { SIG:{ class:'signal' } };
+      design.netClasses = { signal:{ width } };
+    }
+    const out = await tryMoves(design, geometry, [{ ref:'R1', at:[100,175] }]);
+    assert.equal(out.remaining,0);
+    assert.deepEqual([...new Set(out.design.pcb.tracks.filter(t => t.net === 'SIG').map(t => t.width))], [width]);
+  }
+});
+
+test('补地：底层铺铜，只给原先经过孔接地而移动后断开的顶层焊盘补孔', async t => {
+  const input = sample(), { design, geometry } = input;
+  design.meta = { layout:{ pours:[{ net:'GND', layers:[2], outline:[0,0,900,650] }] } };
+  design.parts[2].pins[1] = design.parts[3].pins[1] = 'GND';
+  for (const fp of geometry.footprints.slice(2,4)) fp.pads[0].layer = 2;
+  design.pcb.tracks[1] = { net:'GND', layer:1, width:18, points:[[820,520],[760,520]] };
+  design.pcb.vias = [{ net:'GND', at:[760,520], diameter:24, drill:12 }];
+  writeProvenance(design,['tool','tool'],['tool']);
+  const { dir, open } = setup(t, input);
+  assert.deepEqual(open().info.unconnected,[]);
+  await change(dir,open(),{ type:'move', refs:['R5'], delta:[-300,0] });
+  assert.deepEqual(open().info.unconnected,['GND']);
+  assert.deepEqual(open().design.pcb.vias,[]);
+  const m = (await change(dir,open(),{ type:'reconnect' })).pcb;
+  assert.deepEqual(m.info.unconnected,[]);
+  assert.deepEqual(m.info.errors,[]);
+  assert.equal(m.design.pcb.vias.length,1);
+  assert.equal(m.design.pcb.tracks.length,2);
+  assert.equal(m.design.pcb.tracks[1].width,18);
 });
 
 test('网页布线：与默认 editRoutes 同结果，作者画线不允许 AI 拆除', () => {

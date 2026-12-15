@@ -77,7 +77,7 @@ function placeFor(S, pad, net, w) {
     tries += 1;
     const tab = S.width(w).live;
     if (!passable(tab[(L - 1) * g.N + s.c], code, true)) continue;
-    const sources = S.terminals([padObs], { net, w, wn: Math.min(w, Number(S.rules.trackWidth)), layers: [L], role: 'source', neckAll: false, arms });
+    const sources = S.terminals([padObs], { net, w, wn: S.repair?.widths.has(net) ? null : Math.min(w, Number(S.rules.trackWidth)), layers: [L], role: 'source', neckAll: false, arms });
     if (!sources.length) return null;
     const targets = new Map([[`${L}:${s.c}`, { mask: 0xff, cost: 0, stub: null, island: 0 }]]);
     const [ti, tj] = g.ij(s.c);
@@ -98,14 +98,18 @@ function placeFor(S, pad, net, w) {
  * @returns {{added: Array<{net, pad, at, length}>, failed: Array<{pads: string[], why}>}}
  */
 export function fanoutGround(S) {
+  const { repair } = S;
+  // 补线按实际断开的地铜岛各补一次，不用整板的“附近是否已有过孔”启发式。
+  const pending = repair?.groups.map(ids => ({ pads: S.ctx.pads.filter(p => ids.includes(`${p.ref}.${p.num}`) && !p.tht) }))
+    .filter(group => group.pads.length);
   const added = [];
   const failed = [];
   const diagExceptions = [];
   const tried = new Map();
   const keyOf = (x) => x.pads.map((p) => `${p.ref}.${p.num}`).join('+');
   for (let guard = 0; guard < 400; guard += 1) {
-    const { list } = needy(S);
-    const next = list.find((x) => (tried.get(keyOf(x)) || 0) < 2);
+    const list = pending || needy(S).list;
+    const next = pending ? pending.shift() : list.find((x) => (tried.get(keyOf(x)) || 0) < 2);
     if (!next) {
       for (const x of list) failed.push({ pads: x.pads.map((p) => `${p.ref}.${p.num}`), why: x.why === 'none' ? '100 mil 内没有 GND 过孔，旁边也打不下' : '只能和别的焊盘共用过孔，旁边打不下自己的' });
       break;
@@ -113,7 +117,7 @@ export function fanoutGround(S) {
     tried.set(keyOf(next), (tried.get(keyOf(next)) || 0) + 1);
     const net = next.pads[0].net;
     const dw = declaredWidth(S.design, net);
-    const w = dw ? dw.width : Number(S.rules.trackWidth);
+    const w = dw?.width || repair?.widths.get(net) || Number(S.rules.trackWidth);
     let done = null;
     for (const pad of next.pads) {
       done = placeFor(S, pad, net, w);
@@ -124,6 +128,7 @@ export function fanoutGround(S) {
         break;
       }
     }
+    if (pending && !done) failed.push({ pads: next.pads.map(p => `${p.ref}.${p.num}`), why: '找不到可用的接地过孔位置' });
   }
   return { added, failed, diagExceptions };
 }
