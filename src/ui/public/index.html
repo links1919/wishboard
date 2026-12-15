@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="app.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
@@ -13,6 +13,7 @@
 </header>
 <main>
   <section class="board">
+    <nav id="steps" hidden aria-label="对比步骤"></nav>
     <nav id="tools" aria-label="编辑工具">
       <div id="modes"><button data-tool="q" aria-pressed="true">提问题 <kbd>Q</kbd></button><button data-tool="m">移动 <kbd>M</kbd></button><button data-tool="w">布线 <kbd>W</kbd></button><button data-tool="v">过孔 <kbd>V</kbd></button></div>
       <label id="gridLabel" hidden>格点 <select id="grid"><option>1</option><option selected>5</option><option>10</option><option>25</option></select> mil</label>
@@ -25,6 +26,7 @@
       <div id="layers"><button data-layer="0" aria-pressed="true">全部图层</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
       <label><input type="checkbox" id="ground" checked>地过孔</label>
       <div id="download" hidden><button id="export">导出 .epro2</button><small>在嘉立创 EDA 里打开后，要自己重建一次铺铜</small></div>
+      <button id="finish" hidden>完成</button>
       <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
       <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
     </nav>

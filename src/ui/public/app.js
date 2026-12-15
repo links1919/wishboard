@@ -31,11 +31,13 @@ function session() { return { revision: draft.revision, version: page.board.vers
 function eventPoint(e) { return new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); }
 function boardPoint(p) { return [p.x - page.margin, page.height + page.margin - p.y].map(x => Math.round(x * 10) / 10); }
 function moveView() {
+  comparing?.before.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
   svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
 }
 function showView() {
   moveView();
   $('scale').value = `${Math.round(zoom * 100)}%`;
+  if (comparing) return;
   const pixels = svg.getScreenCTM().a;
   if (draft) mark(svg, draft.issues, draft.active, pixels);
   svg.querySelector('.numbers').setAttribute('display', pixels >= 1.1 ? 'inline' : 'none');
@@ -137,7 +139,7 @@ function enqueue(fn) {
   return pending;
 }
 function select(action) {
-  if (sending || !draft) return;
+  if (comparing || sending || !draft) return;
   if (['activate', 'add'].includes(action.type)) setTool('q');
   const args = { ...action, layer, ground: $('ground').checked };
   const switchIssue = ['activate','add','delete'].includes(action.type);
@@ -195,7 +197,7 @@ function render(next, resetText = false) {
 }
 function filter(edit = true) {
   for (const b of $('layers').children) b.setAttribute('aria-pressed', Number(b.dataset.layer) === layer);
-  for (const el of svg.querySelectorAll('[data-layer], [data-ground]')) {
+  for (const el of stage.querySelectorAll('[data-layer], [data-ground]')) {
     const side = Number(el.dataset.layer);
     const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
     el.setAttribute('display', hidden ? 'none' : 'inline');
@@ -216,11 +218,11 @@ function gestures() {
     stage.focus({ preventScroll: true });
     stage.setPointerCapture(e.pointerId);
     stage.classList.toggle('pan', e.button !== 0);
-    drag = { x: e.clientX, y: e.clientY, start: eventPoint(e), view: { ...view }, pan: e.button !== 0 };
+    drag = { x: e.clientX, y: e.clientY, start: eventPoint(e), view: { ...view }, pan: !!comparing || e.button !== 0 };
     if (!drag.pan && tool === 'm') drag.part = partAt(boardPoint(drag.start));
   };
   stage.onpointermove = e => {
-    if (!drag?.pan && editorMove(e)) return;
+    if (!comparing && !drag?.pan && editorMove(e)) return;
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (drag.pan) {
@@ -256,7 +258,11 @@ function gestures() {
     if (!draft.issues[draft.active].selection.hit) fit();
   };
   stage.oncontextmenu = e => e.preventDefault();
-  window.onkeydown = editorKey;
+  window.onkeydown = e => {
+    if (document.querySelector('dialog[open]')) return;
+    if (!comparing) return editorKey(e);
+    if (e.key === 'Escape') enqueue(exitComparison);
+  };
   new ResizeObserver(showView).observe(stage);
 }
 
@@ -335,6 +341,7 @@ $('send').onclick = async () => {
     for (const [index, row] of rows.entries()) crops.push(row.selection.bounds ? await screenshot(rows, index) : null);
     const result = await api('send', { ...session(), png, crops });
     render(result.draft, true);
+    if (page.work) { page.done = false; finishState(false); }
     await refresh(); historyMode(true);
   } catch (err) { notice(err.message); }
   finally { sending = false; $('editor').inert = false; updateForm(); }
@@ -353,6 +360,8 @@ $('back').onclick = () => enqueue(async () => location.assign((await api('home',
 function card(message) {
   const { id, status, count } = message;
   const article = element('article');
+  if (message.comment) article.append(element('p', '补充说明：' + message.comment));
+  if (message.response) { article.dataset.token = message.response.token; return responseCard(message, article); }
   const img = element('img'); img.src = `image/${id}`; img.alt = '发送的板子和选区';
   const row = element('div'); row.className = 'row';
   const state = { request: '已发送', taken: 'AI 已收到', reply: '已回复', withdraw: '已撤回' }[status];
@@ -366,6 +375,7 @@ function card(message) {
   }
   if (status === 'request') row.append(button('撤回', async () => {
     enqueue(async () => {
+      await exitComparison();
       render(await api('withdraw', { ...session(), id }), true);
       historyMode(false);
       await refresh();
@@ -376,8 +386,10 @@ function card(message) {
 }
 async function refresh() {
   try {
-    const { messages, ai, since, board } = await api('state');
-    if (!sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash)) {
+    const { messages, ai, since, board, done } = await api('state');
+    finishState(done);
+    if (comparing && !messages.some(m => m.response?.token === comparing.token && !!m.decision === comparing.decided)) enqueue(exitComparison);
+    if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash)) {
       loading = true;
       enqueue(async () => { try { await loadBoard(true); } finally { loading = false; } });
     }
@@ -387,12 +399,22 @@ async function refresh() {
     const signature = JSON.stringify(messages);
     if (signature === lastHistory) return;
     lastHistory = signature;
-    $('total').textContent = messages.length;
+    $('total').textContent = messages.length + messages.filter(m => m.response && !m.decision).length;
     $('empty').hidden = $('history').hidden || !!messages.length;
-    $('history').replaceChildren(...messages.map(card));
-    $('history').scrollTop = $('history').scrollHeight;
+    const active = comparing && [...$('history').children].find(el => el.dataset.token === comparing.token);
+    $('history').replaceChildren(...messages.map(m => active && m.response?.token === comparing.token && !!m.decision === comparing.decided ? active : card(m)));
+    syncActions();
+    if (!comparing) $('history').scrollTop = $('history').scrollHeight;
   } catch { $('ai').textContent = '连接已断开，请重新打开看板'; }
 }
+function finishState(done) {
+  $('finish').hidden = !page.work;
+  $('finish').disabled = !!(comparing || done || page.status.dirty);
+  $('finish').textContent = done ? '已完成' : '完成';
+}
+$('finish').onclick = () => enqueue(async () => {
+  await api('finish', session()); finishState(true); notice('已写回流水线');
+});
 async function loadBoard(updated = false, payload = null) {
   const next = payload || await api('board', {});
   const image = new DOMParser().parseFromString(next.svg, 'image/svg+xml').documentElement;
@@ -405,7 +427,7 @@ async function loadBoard(updated = false, payload = null) {
   if (!updated) fit(); else showView();
   filter(false); render(draft, !updated);
   const missing = draft.issues.flatMap((issue,i) => issue.missing.map(id => `问题 ${i+1} 的 ${id}`));
-  editorBoard(!!payload);
+  editorBoard(!!payload); finishState(page.done);
   if ((updated && !payload) || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
 }
 async function init() {

@@ -54,6 +54,14 @@ export async function runUi(action, options, io) {
   } else ctx = { home: true, dir: home() };
   const { dir, reviewDir, workDir } = ctx;
   const file = path.join(dir, 'server.json');
+  if (action === 'reply' || action === 'ask') {
+    if (ctx.home || !options.request || !options.file) throw Error('请指定 --dir 或 --work、--request 和 --file');
+    if (fs.statSync(options.file).size > 65536) throw Error('回复文件过大');
+    const { respond } = await import('./responses.js');
+    await respond(ctx, action, options.request, JSON.parse(fs.readFileSync(options.file, 'utf8').replace(/^\uFEFF/, '')));
+    io.stdout(options.request + ' 已送回看板，请等待用户决定');
+    return 0;
+  }
   if (ctx.home && action === 'status') {
     const pending = recentBoards().filter(b => b.pending);
     io.stdout(pending.map(b => `${b.name} · 未回复 ${b.pending} 条 · ${boardFlag(b.ctx)}`).join('\n') || '所有板子都没有未回复的消息');

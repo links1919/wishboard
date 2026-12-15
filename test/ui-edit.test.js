@@ -7,11 +7,13 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { importProject } from '../src/import/index.js';
 import { buildEpro2 } from '../src/import/export.js';
-import { initReviewFromRouted, loadReviewState, reviewDone, reviewTry } from '../src/route/review.js';
+import { initReviewFromRouted, loadReviewState, loadVersionDesign, reviewDone, reviewTry, reviewPick, formatReviewTry } from '../src/route/review.js';
 import { routesHash, writeProvenance } from '../src/route/provenance.js';
 import { editRoutes } from '../src/route/edit.js';
 import { current } from '../src/ui/library.js';
 import { openChanges, change, exportBoard } from '../src/ui/changes.js';
+import { queue } from '../src/ui/events.js';
+import { respond, decide, comparison } from '../src/ui/responses.js';
 import { inspect, applyAction, draw, tryMoves } from '../src/ui/pcb.js';
 
 function sample() {
@@ -243,4 +245,161 @@ test('布线：两次普通点击跨过重绘或发生在请求中，都只在�
     await pending;
     assert.equal(actions[2].layer, 2);
   }
+});
+
+// 试改与网页编辑用同一块小板，避免靠截图或仿造版本验证采用结果。
+async function requested(t, count = 1, input) {
+  const { dir, open } = setup(t,input), ctx = { reviewDir:dir, dir:path.join(dir,'ui') };
+  fs.mkdirSync(ctx.dir);
+  const q = queue(ctx.dir), issues = Array.from({ length:count }, (_,i) => ({ text:'原话'+i,
+    selection:{ items:[], parts:[], nets:[] }, hotspots:[] }));
+  await q.send({ board:current(dir), issues }, Buffer.from('png'));
+  await q.take('r1');
+  const trial = (issue=1, x=800, extra={}) => reviewTry({ dir, noPng:true, request:'r1', issue,
+    moves:{ reason:'排齐', moves:[{ ref:'R5', at:[x,520] }] }, ...extra });
+  const reply = (...versions) => respond(ctx, 'reply', 'r1', { message:'<script>1</script>',
+    issues:versions.map((version,i) => ({ no:i+1, version, message:'说明' })) });
+  const key = () => ({ id:'r1', token:q.list()[0].response.token });
+  const act = (action, no=1, rest={}) => decide(ctx, { ...key(), action, no, ...rest });
+  return { dir, open, ctx, q, trial, reply, key, act };
+}
+
+test('按问题试改：不占轮数，不动手动草稿，第九次拒绝，普通 try 仍拒绝草稿', async t => {
+  const { dir, open, trial } = await requested(t,2);
+  await change(dir, open(), move);
+  const before = bytes(open());
+  for (let i=0; i<8; i++) assert.equal((await trial()).autoAdopted, false);
+  await assert.rejects(trial(), /8 次/);
+  await assert.rejects(trial(1,800,{ request:'r99' }), /消息不存在/);
+  await assert.rejects(reviewTry({ dir }), /草稿/);
+  assert.equal((await trial(2,780)).from, 'v8');
+  assert.equal(loadReviewState(dir).roundsUsed,0);
+  assert.equal(current(dir).version,'v0');
+  assert.equal(bytes(open()),before);
+});
+
+test('AI 移动和网页移动后补线逐字节相同；不动 B，不能用命令行采用', async t => {
+  const { dir, open, trial } = await requested(t);
+  const cut = (await change(dir, open(), move)).pcb;
+  const manual = (await change(dir, open(), { type:'reconnect' })).pcb;
+  const out = await trial(1,800,{ moves:{ reason:'向上移', moves:[{ ref:'R1', at:[100,175] }] } });
+  assert.equal(JSON.stringify(loadVersionDesign(dir,'v1')),JSON.stringify(manual.design));
+  assert.deepEqual(cut.design.pcb.tracks,[sample().design.pcb.tracks[1]]);
+  assert.equal(out.moveReport.removed,1); assert.equal(out.moveReport.restored,1);
+  assert.ok(formatReviewTry(out).split('\n').length <= 30);
+  await change(dir, open(), { type:'discard' });
+  assert.throws(() => reviewPick({ dir, version:'v1', reason:'好' }), /网页/);
+});
+
+test('AI 移动：碰撞、越界、锁定、功能块、安装孔、翻面均拒绝', async () => {
+  const { design:d, geometry:g } = sample();
+  const attempt = (at, extra) => tryMoves(d,g,[{ ref:'R5', at, ...extra }]);
+  await assert.rejects(attempt([100,100]),/太近|重叠|碰撞|间距/);
+  await assert.rejects(attempt([899,600]),/板边|越界|板框/);
+  await assert.rejects(attempt([800,520],{ flip:true }),/翻面/);
+  d.parts[4].locked = true;
+  await assert.rejects(attempt([800,520]),/锁定/);
+  d.parts[4].locked = false;
+  d.meta = { wishboard:{ refMap:{ 'block.R1':'R5' } } };
+  await assert.rejects(attempt([800,520]),/功能块/);
+  const hole = importProject(fs.readFileSync(new URL('./fixtures/import/mini.epro2', import.meta.url)));
+  await assert.rejects(tryMoves(hole.design,hole.geometry,[{ ref:'MH1',at:[80,90] }]),/安装孔/);
+});
+
+test('逐题回复：只回话、更新、校验出处和质量、同一版本可解决两题', async t => {
+  const { dir, ctx, q, trial, reply, key } = await requested(t,2);
+  await assert.rejects(respond(ctx,'reply','r8',{ message:'问' }), /不存在/);
+  await respond(ctx,'reply','r1',{ message:'请确认' });
+  const old = key();
+  await trial(); await trial(2,780,{ from:'v0' });
+  await assert.rejects(reply('v1','v2'), /应从 v1/);
+  await assert.rejects(reply('v8'), /每个问题/);
+  await assert.rejects(reply('v8',undefined), /不存在/);
+  const file = path.join(dir,'v1','metrics.json'), m = JSON.parse(fs.readFileSync(file));
+  const write = () => fs.writeFileSync(file,JSON.stringify(m));
+  m.drc.errors = 1; write(); await assert.rejects(reply('v1','v1'),/DRC/);
+  m.drc.errors = 0; m.connectivity.unconnected.push('B'); write();
+  await assert.rejects(reply('v1','v1'),/没连上/);
+  m.connectivity.unconnected.pop(); write(); await reply('v1','v1');
+  assert.equal(q.state().messages[0].response.message,'<script>1</script>');
+  await assert.rejects(decide(ctx,{ ...old, action:'return' }),/已更新/);
+});
+
+test('采用前缀，剩余问题带原选区重新发送，决定只投递一次', async t => {
+  const { dir, ctx, q, trial, reply, key, act } = await requested(t,2);
+  await trial(); await trial(2,780); await reply('v1','v2');
+  assert.deepEqual(comparison(ctx,{ ...key(),no:2 }).moved,['R5']);
+  await act('adopt');
+  assert.equal(current(dir).version,'v1');
+  assert.equal(loadVersionDesign(dir,'v1').pcb.place.R5[0],800);
+  assert.match((await q.take('r1')).decision.summary,/没要问题 2/);
+  assert.equal(await q.take('r1'),undefined);
+  await act('feedback',1,{ text:'再挪一点' });
+  const next = await q.take('r2');
+  assert.equal(next.relatedTo,'r1'); assert.equal(next.board.version,'v1');
+  assert.equal(next.issues.length,1); assert.equal(next.issues[0].text,'原话1');
+  assert.match(next.feedback,/再挪一点/);
+});
+
+test('决定：先处理草稿，再提示差异；可明确覆盖、退回或按最新版重做', async t => {
+  for (const action of ['adopt','return','redo']) {
+    const { dir, open, q, trial, reply, act } = await requested(t);
+    await trial(); await reply('v1');
+    await change(dir,open(),move);
+    assert.ok((await act('adopt')).draft);
+    await change(dir,open(),save);
+    await assert.rejects(act('adopt',1,{ confirmVersion:'../bad' }), /版本不存在/);
+    assert.match((await act('adopt')).conflict,/R1/);
+    assert.equal(current(dir).version,'v2');
+    await act(action,1,{ confirmVersion:'v2' });
+    assert.equal(current(dir).version,action==='adopt' ? 'v1':'v2');
+    if (action==='redo') assert.equal(q.list()[1].board.version,'v2');
+  }
+});
+
+test('ask：版本方案、纯文字选择和都不要；保留原文', async t => {
+  for (const no of [1,2,0]) {
+    const { dir, ctx, q, trial, act } = await requested(t);
+    await trial();
+    const ask = version => respond(ctx,'ask','r1',{ question:'<script>2</script>', options:[
+      { name:'移', message:'改位置', version },{ name:'留', message:'不改' }] });
+    await assert.rejects(ask('../v1'), /不存在/);
+    await ask('v1');
+    assert.equal(q.state().messages[0].response.question,'<script>2</script>');
+    await act(no?'choose':'feedback',no,{ text:'都不合适' });
+    assert.equal(current(dir).version,no===1?'v1':'v0');
+    if (no) assert.match((await q.take('r1')).decision.summary,/选择了/);
+    else assert.equal((await q.take('r2')).comment,'都不合适');
+  }
+});
+
+test('AI 移动：补不通也存为未布完，不送回新增的断网', async t => {
+  const input = sample();
+  input.design.pcb.tracks = [];
+  input.design.meta = { layout:{ keepouts:[{ id:'wall',kind:'mechanical',rect:[400,0,500,650],
+    layers:[1,2],prohibit:['TRACK','VIA','COMPONENT'],reason:'机械隔断' }] } };
+  const { dir, trial } = await requested(t,1,input);
+  const out = await trial();
+  assert.match(formatReviewTry(out),/未布完/);
+  assert.ok(loadReviewState(dir).versions.v1.unconnected > 0);
+  await assert.rejects(trial(1,450), /禁布|隔断|禁止/);
+});
+
+test('普通 try 的输出与 05-2 逐字节相同；相同的改线绑定消息后，断网增加不能送回', async t => {
+  const { dir, reply } = await requested(t);
+  const opts = { dir, goal:'移除 SIG', noPng:true, release:['SIG'], edits:{ version:1,
+    routesHash:routesHash(sample().design), edits:[{ op:'rip', targets:['t1'], reason:'重新布线' }] } };
+  const text = formatReviewTry(await reviewTry(opts)).replaceAll(dir.replaceAll('\\','/'),'<dir>');
+  assert.equal(text, `断开网络：SIG
+第 1/8 轮 → v1（出发 v0，routesHash 4cbe4e5eb87d64da）| 目标：移除 SIG
+第 4 级代价（相对当前）：非地过孔 0→0，非地线长(mil) 1200→600，弯数 0→0，小台阶+锯齿 0→0
+结论：未自动采用（相对当前版「更差」，相对 v0「更差」，当前仍为 v0）
+变化指标（相对出发版）：
+  [↓] 未布通网络：0 → 1
+  [↑] 非地线长(mil)：1200 → 600
+改前图：<dir>/v1/before.svg
+改后图：<dir>/v1/after.svg
+剩余轮数：7/8（WishBoard 默认值，待校准）`);
+  const out = await reviewTry({ ...opts, request:'r1', issue:1 });
+  await assert.rejects(reply(out.version),/没连上/);
 });

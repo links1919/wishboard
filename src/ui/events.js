@@ -14,10 +14,24 @@ function replay(raw) {
     if (!line || line.endsWith('\t!interrupted')) continue;
     const e = JSON.parse(line);
     if (e.type === 'request') messages.set(e.id, { ...e.request, status: 'request', at: e.at });
-    else if (messages.has(e.id)) Object.assign(messages.get(e.id), { status: e.type, at: e.at });
+    else if (messages.has(e.id)) {
+      const row = messages.get(e.id);
+      if (e.type === 'received') row.pending = false;
+      else {
+        Object.assign(row, { status: e.type, at: e.at });
+        if (e.response) row.response = e.response;
+        if (e.decision) {
+          row.decision = e.decision;
+          row.pending = !e.followup;
+          if (e.followup) messages.set(e.followup.id, { ...e.followup, status: 'request', at: e.at });
+        }
+      }
+    }
   }
   return [...messages.values()];
 }
+
+export const deliverable = row => row.status === 'request' || row.pending;
 
 export function queue(dir, waitRoot = dir) {
   const log = path.join(dir, 'events.jsonl');
@@ -66,14 +80,16 @@ export function queue(dir, waitRoot = dir) {
     const busy = rows.findLast(r => r.status === 'taken');
     const waiting = (read(waitFile, {}).waiters || []).some(w => (!w.dir || w.dir === dir) && w.until > Date.now() && alive(w.pid));
     const active = busy && (waiting || Date.now() - busy.at < 540000);
-    const messages = rows.map(({ id, status, at, issues }) => ({ id, status, at, count: issues.length,
+    const messages = rows.map(({ id, status, at, issues, response, decision, board, comment, relatedTo }) => ({
+      id, status, at, response, decision, comment, relatedTo, base: board.version, count: issues.length,
+      questions: issues.map(i => i.text),
       text: issues.map(i => i.no + '. ' + i.text).join('\n') }));
     return { messages, ai: active ? 'busy' : waiting ? 'waiting' : 'away', since: active ? busy.at : null };
   }
   function take(id) {
     return write((rows, append) => {
-      const request = rows.find(r => r.id === id && r.status === 'request');
-      if (request) append({ type: 'taken', id });
+      const request = rows.find(r => r.id === id && deliverable(r));
+      if (request) append({ type: request.pending ? 'received' : 'taken', id });
       return request;
     });
   }
@@ -96,7 +112,7 @@ export function queue(dir, waitRoot = dir) {
     for (;;) {
       // 每轮重新发现板子，包括开始等待之后才从起始页打开的板子。
       const board = boards && boards().filter(b => b.first).sort((a,b) => a.first.at - b.first.at)[0];
-      const first = boards ? board?.first : list().find(r => r.status === 'request');
+      const first = boards ? board?.first : list().filter(deliverable).sort((a,b) => a.at-b.at)[0];
       if (first) {
         const request = await (board ? queue(board.ctx.dir).take(first.id) : take(first.id));
         if (!request) continue; // 刚被撤回或领走，跨板重新排序。
@@ -106,7 +122,7 @@ export function queue(dir, waitRoot = dir) {
       await sleep(Math.min(200, until - Date.now()));
     }
   }
-  return { list, send, withdraw, take, wait, state };
+  return { list, write, send, withdraw, take, wait, state };
 }
 
 export function boardFlag({ reviewDir, workDir }) {
@@ -117,10 +133,12 @@ export function formatMessage({ request: r, empty, board }, ctx) {
   if (!r) return '暂时没有新消息' + (empty >= 3 ? '\n已连续空等 3 次或更多，请停止等待，告诉用户：要改的时候说一声，或者点“复制给 AI”。' : '');
   const { dir } = board?.ctx || ctx;
   const flag = boardFlag(board?.ctx || ctx);
+  if (r.pending) return `${r.decision.summary.replace(/[\r\n\u2028\u2029]/g, ' ')}\n${board ? board.name + ' · ' : ''}${flag}`;
   const lines = [`共 ${r.issues.length} 个问题，请分开处理，逐个回复`,
     `${r.id} · ${r.board.version} · routesHash ${r.board.routesHash}`,
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`];
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
+  if (r.relatedTo) lines.unshift(r.feedback, `关联 ${r.relatedTo}；图片为原问题选区，请以 ${r.board.version} 的 show 为准。`);
   for (const issue of r.issues) {
     const { items, region, rect, nets, parts } = issue.selection;
     const list = [ ...parts.map(id => `器件 ${id}`), ...nets.map(net => `网络 ${net}`),
@@ -130,6 +148,10 @@ export function formatMessage({ request: r, empty, board }, ctx) {
       `放大图：${issue.image ? path.join(dir, issue.image) : '见整板图'}`,
       `已知问题：${issue.hotspots.join('；') || '没有匹配的热点'}`,
       `查看：node bin/wish.js route review show ${flag} --version ${r.board.version}${region ? ` --zoom "${region}"` : ''}`);
+  }
+  if (lines.length > 40) {
+    lines.splice(0, lines.length, ...lines.filter(s => s && !s.startsWith('查看：') && !s.startsWith('放大图：')),
+      '逐题放大图、完整选区见请求 JSON；使用 route review show 查看对应区域。');
   }
   return lines.map(s => s.replace(/[\r\n\u2028\u2029]/g, ' ')).join('\n');
 }

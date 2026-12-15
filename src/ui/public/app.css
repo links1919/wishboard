@@ -146,3 +146,25 @@ kbd { font: 11px monospace; border: 1px solid; padding: 1px 3px; border-radius: 
 #stage .collision { stroke: #ed2016 !important; stroke-width: 8 !important; }
 body:not([data-mode=q]) #stage .marks { display: none; }
 @media(max-width: 1000px) { #download small { max-width: 120px; } header { gap: 6px; } #ai { font-size: 11px; } }
+#stage.comparing { position: relative; cursor: grab; }
+.comparing > svg + svg { position: absolute; inset: 0; background: #f2f5f6; pointer-events: none; }
+#split { position: absolute; top: 0; bottom: 0; width: 16px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(90deg,transparent 41%,#00735f 41% 59%,transparent 59%); }
+#split span { position: absolute; top: 48%; left: -8px; width: 32px; line-height: 32px; text-align: center; background: #00735f; color: white; border-radius: 50%; }
+.changed[data-segment], .changed[data-kind=part] { stroke: #00856c; filter: drop-shadow(0 0 3px #54dabe); }
+.changed[data-kind=part] { stroke-width: 3; }
+.changed[data-kind=via], .changed[data-kind=pad] { filter: drop-shadow(0 0 5px #00856c); }
+#steps button[aria-pressed=true], button.adopt:not(:disabled), #finish:not(:disabled) { background: #00735f; color: white; }
+.response, dialog { overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; }
+.response b, .better { color: #00735f; }
+.response .original { color: #485c6b; background: #f4f7f8; padding: 6px 10px; border-left: 3px solid #94b0bb; }
+.stats { margin-top: 10px; font-size: 13px; }
+.stats summary { cursor: pointer; color: #00735f; }
+.worse { color: #aa3c11; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.options button { width: 100%; white-space: normal; }
+.options svg { width: 100%; height: 104px; display: block; }
+.options .dim { opacity: .33; }
+dialog { width: min(440px,94vw); border: 1px solid var(--rule); border-radius: 12px; padding: 20px; }
+dialog::backdrop { background: #12293755; }
+dialog textarea { width: 100%; min-height: 90px; }

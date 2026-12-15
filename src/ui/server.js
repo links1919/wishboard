@@ -12,7 +12,10 @@ import { startService } from './cli.js';
 import { makePicker, displaySelection } from './selection.js';
 import { read, plain, queue, formatMessage } from './events.js';
 
-const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
+import { comparison, decide, submitRequest } from './responses.js';
+
+const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -23,7 +26,7 @@ function snapshot(board, pcb) {
   const { svg } = renderRouteSvg({ design, geometry, interactive: true, scale: 1, margin });
   const worker = status.dirty ? null : new Worker(new URL('./hotspots.js', import.meta.url), { workerData: { design, geometry }, execArgv: [] });
   const model = { board, pcb, worker, pick: makePicker(design, geometry), hotspots: null,
-    page: { board, info, status, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
+    page: { work: !!pcb.base.work, board, info, status, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
   worker?.once('message', data => { model.hotspots = data; });
   worker?.once('error', () => { model.hotspots = []; });
   return model;
@@ -109,12 +112,13 @@ export async function listen(ctx) {
         last = Date.now();
         return send(200, { url: await startService(target) });
       }
-      if (!post && route === 'state') return send(200, { ...messages.state(), board: current(reviewDir) });
+      if (!post && route === 'state') return send(200, { ...messages.state(), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
-        if (!idPattern.test(id) || !messages.list().some(r => r.id === id)) return deny();
+        const row = messages.list().find(r => r.id === id);
+        if (!idPattern.test(id) || !row || !/^requests\/r[1-9]\d*\.png$/.test(row.image)) return deny();
         const files = path.join(dir, 'requests');
-        const file = path.join(files, `${id}.png`);
+        const file = path.join(dir, row.image);
         if (!fs.lstatSync(files).isDirectory() || !plain(file)) return deny();
         return send(200, fs.readFileSync(file), 'image/png');
       }
@@ -144,10 +148,25 @@ export async function listen(ctx) {
           model = snapshot(board, openChanges(reviewDir, board, ctx.workDir));
           draft = draftFor(dir, model);
         }
-        return send(200, { ...model.page, draft: draft.view() });
+        return send(200, { ...model.page, done: loadReviewState(reviewDir).done, draft: draft.view() });
+      }
+      // 对比和决定只绑定已送回的快照。当前版在对比期间变化时，由 decide 在锁内提示差异。
+      if (route === 'compare' || route === 'decide') {
+        fields(body, ['revision','version','id','token','no', ...(route === 'decide' ? ['action','text','confirmVersion'] : [])]);
+        if (route === 'compare') return send(200, comparison(ctx, body));
+        writing = true;
+        try { return send(200, await decide(ctx, body)); } finally { writing = false; }
       }
       if (!model || body.revision !== draft.revision || body.version !== model.board.version || (changed && !(route === 'select' && body.type === 'text'))) {
         return send(409, { error: '板子或草稿已更新，请刷新并核对最新选区' });
+      }
+      if (route === 'finish' && ctx.workDir) {
+        fields(body, ['revision','version']);
+        writing = true;
+        try {
+          await reviewDone({ work: ctx.workDir, webVersion: body.version, reason: '用户在网页上看过图并完成' });
+          return send(200, { done: true });
+        } finally { writing = false; }
       }
       if (route === 'pick') {
         const { action, cycle } = body;
@@ -164,7 +183,7 @@ export async function listen(ctx) {
           model?.worker?.terminate();
           model = snapshot(next, pcb || openChanges(reviewDir, next, ctx.workDir));
           draft = draftFor(dir, model);
-          return send(200, { ...model.page, draft: draft.view(), note, result });
+          return send(200, { ...model.page, done: loadReviewState(reviewDir).done, draft: draft.view(), note, result });
         } finally { writing = false; }
       }
       if (route === 'export') {
@@ -181,7 +200,10 @@ export async function listen(ctx) {
         fields(body, ['revision', 'version', ...(request ? ['id'] : ['png', 'crops'])]);
         writing = true;
         try {
-          return send(200, request ? await draft.withdraw(request, messages) : await draft.submit(body, messages));
+          return send(200, request ? await draft.withdraw(request, messages) : await submitRequest(ctx, review => {
+            if (review.current !== board.version || manualHead(reviewDir, review)?.cursor) throw Error('板子或草稿已更新，请刷新');
+            return draft.submit(body, messages);
+          }));
         } finally { writing = false; }
       }
       return deny();

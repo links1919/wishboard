@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { importProject, ImportError } from '../import/index.js';
 import { initReviewFromRouted, loadReviewState, loadVersionGeometry } from '../route/review.js';
 import { renderRouteSvg } from '../route/preview.js';
-import { ensureDir, queue, read, save } from './events.js';
+import { ensureDir, queue, read, save, deliverable } from './events.js';
 
 export const uploadLimit = 50 * 1024 ** 2;
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -54,8 +54,8 @@ export function recentBoards() {
     const id = file.slice(0, -5);
     try {
       const { name, at, ctx } = record(id);
-      const rows = queue(ctx.dir).list().filter(r => ['taken', 'request'].includes(r.status));
-      recent.push({ id, name, at, ctx, pending: rows.length, first: rows.find(r => r.status === 'request') });
+      const rows = queue(ctx.dir).list().filter(r => r.status === 'taken' || deliverable(r));
+      recent.push({ id, name, at, ctx, pending: rows.filter(r => !r.pending).length, first: rows.filter(deliverable).sort((a,b) => a.at-b.at)[0] });
     } catch { /* 工作目录可能已移走，不阻塞其它板子 */ }
   }
   return recent.sort((a,b) => b.at - a.at);

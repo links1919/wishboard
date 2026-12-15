@@ -17,7 +17,9 @@ import { expandWork } from '../src/pipeline/impl/expand.js';
 import { run as routeStep } from '../src/pipeline/impl/route.js';
 import { openChanges, change } from '../src/ui/changes.js';
 import { current } from '../src/ui/library.js';
-import { reviewShow, reviewDone, reviewStart } from '../src/route/review.js';
+import { submitRequest, respond, decide } from '../src/ui/responses.js';
+import { queue } from '../src/ui/events.js';
+import { reviewShow, reviewDone, reviewStart, reviewTry, loadReviewState } from '../src/route/review.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 import { setPath } from '../src/route/router.js';
 import { runDrcLite } from '../src/drc-lite/check.js';
@@ -350,4 +352,30 @@ test('04e2：L2 第 5 步通过和不通过都出图，只画块间飞线，不�
   assert.equal(broken.ok, false);
   assert.match(svg(), /板框尺寸无效或未知/);
   assert.doesNotMatch(svg(), /data-block=/);
+});
+
+test('看板流水线：采用、完成、复查，再次发消息自动打开，以最后一次为准', async () => {
+  const work = await copyOfL2(), dir = path.join(work,'review');
+  await reviewStart({ work, keep:true, reset:true, level:'L2' });
+  const ctx = { workDir:work, reviewDir:dir, dir:path.join(work,'ui') }, q = queue(ctx.dir);
+  fs.mkdirSync(ctx.dir, { recursive:true });
+  for (let i=1; i<=2; i++) {
+    const board = current(dir);
+    const { id } = await submitRequest(ctx, () => q.send({ board, issues:[{ text:'减少一个接地过孔' }] }, Buffer.from('png')));
+    assert.equal(loadReviewState(dir).done,false);
+    await q.take(id);
+    const opts = { work, request:id, issue:1, noPng:true };
+    await assert.rejects(reviewTry({ ...opts, moves:{} }), /流水线管理，需要回到第 5 步/);
+    const count = readJson(path.join(dir,board.version,'design.json')).pcb.vias.length;
+    const out = await reviewTry({ ...opts, release:['GND'], edits:{ version:1, routesHash:board.routesHash,
+      edits:[{ op:'rip', targets:['v'+count], reason:'去掉多余的接地过孔' }] } });
+    assert.equal(out.version,'v'+i, JSON.stringify(out.failures));
+    await respond(ctx,'reply',id,{ message:'已调整', issues:[{ no:1, version:out.version, message:'少了一个过孔' }] });
+    await decide(ctx,{ id, token:q.list().at(-1).response.token, action:'adopt', no:1 });
+    await reviewDone({ work, webVersion:out.version, reason:'用户看过图' });
+    const check = await runCheck(work,{ step:'route' });
+    assert.ok(check.ok,JSON.stringify(check.issues));
+    assert.equal(loadReviewState(dir).finalVersion,out.version);
+    assert.deepEqual(fs.readFileSync(path.join(work,'design.json')),fs.readFileSync(path.join(dir,out.version,'design.json')));
+  }
 });
