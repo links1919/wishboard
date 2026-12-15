@@ -53,14 +53,14 @@ function fields(body, names) {
   if (Object.keys(body).some(k => !names.includes(k))) throw Error('不支持的参数');
 }
 
-export async function listen(ctx) {
+export async function listen(ctx, { now = Date.now, every = setInterval } = {}) {
   const { dir, reviewDir } = ctx;
   const waitRoot = home();
   const messages = queue(dir, waitRoot);
   const place = ctx.placeDir ? createPlaceSession(ctx, messages, startService) : null;
   const ticket = secret(), session = secret(), admin = secret();
   let draft, writing = false;
-  let armed = true, last = Date.now(), origin, model;
+  let armed = true, last = now(), checked = last, origin, model;
   const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -82,17 +82,18 @@ export async function listen(ctx) {
       // start 重用入口网址，每次只兑换一次。刷新与静态资源使用独立的进程会话令牌，不设跨端口 cookie。
       if (!post && armed && req.url === `/open/${ticket}`) {
         armed = false;
-        last = Date.now();
+        last = now();
         res.writeHead(303, { Location: `/${session}/` });
         return res.end();
       }
       if (post && req.headers.authorization === `Bearer ${admin}`) {
-        if (req.url === '/open') { armed = true; last = Date.now(); }
+        if (req.url === '/open') { armed = true; last = now(); }
         else if (req.url === '/stop') server.close();
         else if (req.url !== '/ping') return deny();
         return send(200, { url: `${origin}/open/${ticket}` });
       }
       if (route === null) return deny();
+      last = now(); // 已通过会话验证，state 轮询也算活动。
       if (!post && assets.has(route)) {
         const file = new URL(`./public/${route || (ctx.home ? 'home.html' : 'index.html')}`, import.meta.url);
         return send(200, fs.readFileSync(file), assets.get(route));
@@ -111,7 +112,6 @@ export async function listen(ctx) {
           fields(body, ['id', 'restart']);
           target = openBoard(body.id, body.restart);
         } else return deny();
-        last = Date.now();
         return send(200, { url: await startService(target) });
       }
       if (!post && route === 'state') return send(200, place ? place.state() : { ...messages.state(), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
@@ -126,7 +126,6 @@ export async function listen(ctx) {
       }
       if (!post) return deny();
       const body = await jsonBody(req, limit);
-      last = Date.now();
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
       if (place) return send(200, await place.post(route, body));
@@ -216,10 +215,14 @@ export async function listen(ctx) {
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
-  const timer = setInterval(() => {
+  const timer = every(() => {
+    const time = now();
+    // 睡眠或计时器长时间暂停，不把这段时间算作用户离开。
+    if (time - checked > 120000) last = time;
+    checked = time;
     const wait = read(path.join(waitRoot, 'wait.json'));
-    if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > Date.now())) last = Date.now();
-    if (Date.now() - last >= 7200000) server.close();
+    if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > time)) last = time;
+    if (time - last >= 7200000) server.close();
   }, 30000);
   server.once('close', () => { clearInterval(timer); model?.worker?.terminate(); });
   return { server, info: { pid: process.pid, port: server.address().port, admin } };

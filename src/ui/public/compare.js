@@ -37,11 +37,15 @@ function responseCard(m, article) {
       cell.append(element('p', message), select); grid.append(cell);
     });
     article.append(grid);
-  } else {
-    const adopt = button(decision?.label || '采用到这一步', () => decide('adopt', comparing?.no));
-    adopt.className = 'adopt'; adopt.disabled = true;
-    actions.append(adopt);
-    if (!decision) actions.append(button('退回', () => decide('return')));
+  } else if (!decision) {
+    if (r.issues?.some(i => i.version)) {
+      for (const [action, label] of [['adopt', '采用到这一步'], ['refine', '采用并继续改…']]) {
+        const step = button(label, () => decide(action, comparing?.no));
+        step.className = 'adopt'; step.dataset.action = action; step.disabled = true;
+        actions.append(step);
+      }
+    }
+    actions.append(button('退回', () => decide('return')));
   }
   if (!decision || decision.partial) actions.append(button(r.options ? '都不要，因为…' : '退回并说说哪里不对', () => decide('feedback')));
   article.append(actions);
@@ -72,8 +76,7 @@ function syncActions() {
   for (const button of document.querySelectorAll('.adopt')) {
     const selected = comparing && button.closest('article').dataset.id === comparing.id && !comparing.decided;
     button.disabled = !selected || !comparing.no;
-    if (selected) button.textContent = comparing.no ? `采用到这一步（问题 ${comparing.no}）` : '采用到这一步';
-    else if (!button.textContent.startsWith('已')) button.textContent = '采用到这一步';
+    if (button.dataset.action === 'adopt') button.textContent = button.disabled ? '采用到这一步' : `采用到这一步（问题 ${comparing.no}）`;
   }
 }
 function setComparison(on) {
@@ -155,8 +158,10 @@ function question(message, choices, input = false) {
 }
 async function sendDecision(m, action, no) {
   const body = { ...responseKey(m), action, no };
-  if (action === 'feedback') {
-    body.text = await question('哪里不合适？会沿用原问题的选区。', { send:'发给 AI' }, true);
+  if (action === 'feedback' || action === 'refine') {
+    body.text = action === 'refine'
+      ? await question('在这一步的基础上还要怎么改？会沿用原问题的选区。', { send:'采用并发给 AI' }, true)
+      : await question('哪里不合适？会沿用原问题的选区。', { send:'发给 AI' }, true);
     if (!body.text) return;
   }
   for (;;) {
@@ -174,7 +179,7 @@ async function sendDecision(m, action, no) {
       continue;
     }
     await exitComparison();
-    if (result.decision.version && ['adopt','choose'].includes(action)) { await loadBoard(true); fit(); }
+    if (result.decision.version && ['adopt','refine','choose'].includes(body.action)) { await loadBoard(true); fit(); }
     await refresh(); notice(result.decision.label); break;
   }
 }

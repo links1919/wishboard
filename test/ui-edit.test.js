@@ -7,12 +7,12 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { importProject } from '../src/import/index.js';
 import { buildEpro2 } from '../src/import/export.js';
-import { initReviewFromRouted, loadReviewState, loadVersionDesign, reviewDone, reviewTry, reviewPick, formatReviewTry } from '../src/route/review.js';
+import { initReviewFromRouted, loadReviewState, loadVersionDesign, reviewDone, reviewTry, reviewPick, reviewShow, formatReviewShow, formatReviewTry } from '../src/route/review.js';
 import { routesHash, writeProvenance } from '../src/route/provenance.js';
 import { editRoutes } from '../src/route/edit.js';
 import { current } from '../src/ui/library.js';
 import { openChanges, change, exportBoard } from '../src/ui/changes.js';
-import { queue } from '../src/ui/events.js';
+import { queue, formatMessage } from '../src/ui/events.js';
 import { respond, decide, comparison } from '../src/ui/responses.js';
 import { inspect, applyAction, draw, tryMoves } from '../src/ui/pcb.js';
 
@@ -248,11 +248,11 @@ test('布线：两次普通点击跨过重绘或发生在请求中，都只在�
 });
 
 // 试改与网页编辑用同一块小板，避免靠截图或仿造版本验证采用结果。
-async function requested(t, count = 1, input) {
+async function requested(t, count = 1, input, items = []) {
   const { dir, open } = setup(t,input), ctx = { reviewDir:dir, dir:path.join(dir,'ui') };
   fs.mkdirSync(ctx.dir);
   const q = queue(ctx.dir), issues = Array.from({ length:count }, (_,i) => ({ text:'原话'+i,
-    selection:{ items:[], parts:[], nets:[] }, hotspots:[] }));
+    selection:{ items, parts:[], nets:[] }, hotspots:[] }));
   await q.send({ board:current(dir), issues }, Buffer.from('png'));
   await q.take('r1');
   const trial = (issue=1, x=800, extra={}) => reviewTry({ dir, noPng:true, request:'r1', issue,
@@ -335,6 +335,7 @@ test('采用前缀，剩余问题带原选区重新发送，决定只投递一�
   assert.equal(loadVersionDesign(dir,'v1').pcb.place.R5[0],800);
   assert.match((await q.take('r1')).decision.summary,/没要问题 2/);
   assert.equal(await q.take('r1'),undefined);
+  await assert.rejects(act('refine',1,{ text:'继续' }), /已经决定/);
   await act('feedback',1,{ text:'再挪一点' });
   const next = await q.take('r2');
   assert.equal(next.relatedTo,'r1'); assert.equal(next.board.version,'v1');
@@ -343,19 +344,44 @@ test('采用前缀，剩余问题带原选区重新发送，决定只投递一�
 });
 
 test('决定：先处理草稿，再提示差异；可明确覆盖、退回或按最新版重做', async t => {
-  for (const action of ['adopt','return','redo']) {
-    const { dir, open, q, trial, reply, act } = await requested(t);
+  for (const action of ['adopt','refine','return','redo']) {
+    const { dir, open, ctx, q, trial, reply, act } = await requested(t);
     await trial(); await reply('v1');
     await change(dir,open(),move);
     assert.ok((await act('adopt')).draft);
+    assert.deepEqual(await act('refine',1,{ text:'继续' }), await act('adopt'));
     await change(dir,open(),save);
     await assert.rejects(act('adopt',1,{ confirmVersion:'../bad' }), /版本不存在/);
     assert.match((await act('adopt')).conflict,/R1/);
     assert.equal(current(dir).version,'v2');
-    await act(action,1,{ confirmVersion:'v2' });
-    assert.equal(current(dir).version,action==='adopt' ? 'v1':'v2');
-    if (action==='redo') assert.equal(q.list()[1].board.version,'v2');
+    assert.deepEqual(await act('refine',1,{ text:'继续' }), await act('adopt'));
+    await act(action,1,{ confirmVersion:'v2', text:action === 'refine' ? '继续' : undefined });
+    assert.equal(current(dir).version,['adopt','refine'].includes(action) ? 'v1':'v2');
+    if (action==='redo') {
+      const next = await q.take('r2');
+      assert.equal(next.board.version,'v2');
+      assert.equal(next.comment,'请在最新版 v2 上重做');
+      const msg = formatMessage({ request: next },ctx);
+      assert.match(msg,/请在最新版 v2 上重做/);
+      assert.doesNotMatch(msg,/用户已采用|接着改/);
+    }
   }
+});
+
+test('继续改遇到冲突后改发重做，保留用户写的要求并校验长度', async t => {
+  const { dir, open, q, trial, reply, act } = await requested(t);
+  await trial(); await reply('v1');
+  await change(dir,open(),move);
+  await change(dir,open(),save);
+  const text = '再把 R5 向下移 20 mil';
+  assert.ok((await act('refine',1,{ text })).conflict);
+  await assert.rejects(act('redo',1,{ text:'改'.repeat(501) }), /1 到 500/);
+  assert.equal(q.list().length,1);
+  await act('redo',1,{ text });
+  const next = await q.take('r2');
+  assert.equal(next.board.version,'v2');
+  assert.equal(next.comment,`请在最新版 v2 上重做；用户还说：${text}`);
+  assert.equal(next.feedback,`r1：用户退回了回复，并说：${next.comment}`);
 });
 
 test('ask：版本方案、纯文字选择和都不要；保留原文', async t => {
@@ -366,6 +392,7 @@ test('ask：版本方案、纯文字选择和都不要；保留原文', async t 
       { name:'移', message:'改位置', version },{ name:'留', message:'不改' }] });
     await assert.rejects(ask('../v1'), /不存在/);
     await ask('v1');
+    await assert.rejects(act('refine',1,{ text:'继续' }), /有效的操作/);
     assert.equal(q.state().messages[0].response.question,'<script>2</script>');
     await act(no?'choose':'feedback',no,{ text:'都不合适' });
     assert.equal(current(dir).version,no===1?'v1':'v0');
@@ -403,4 +430,45 @@ test('普通 try 的输出与 05-2 逐字节相同；相同的改线绑定消息
 剩余轮数：7/8（WishBoard 默认值，待校准）`);
   const out = await reviewTry({ ...opts, request:'r1', issue:1 });
   await assert.rejects(reply(out.version),/没连上/);
+});
+
+test('布线继续改：先验文字，合并同版本前缀，按采用后的版本重发全部问题', async t => {
+  const { dir, ctx, q, trial, reply, act } = await requested(t,3,undefined,[{ kind:'part', id:'R5' },{ kind:'track', id:'gone' }]);
+  await trial(); await reply('v1','v1',undefined);
+  const before = loadReviewState(dir);
+  for (const text of ['  ', '改'.repeat(501)]) {
+    await assert.rejects(act('refine',1,{ text }), /1 到 500/);
+    assert.deepEqual(loadReviewState(dir),before);
+    assert.equal(q.list().length,1);
+    assert.ok(!q.list()[0].decision);
+  }
+  await act('refine',1,{ text:'再向右挪一点' });
+  assert.equal(current(dir).version,'v1');
+  const [old,next] = q.list();
+  assert.equal(old.decision.label,'已采用到问题 2 · 已发继续改的要求');
+  assert.equal(old.decision.no,2);
+  assert.equal(next.kind,'refine'); assert.equal(next.relatedTo,'r1');
+  assert.equal(next.comment,'再向右挪一点');
+  assert.deepEqual(next.board,current(dir));
+  assert.deepEqual(next.issues[0].selection.parts,['R5']);
+  assert.deepEqual(next.issues[0].missing,['gone']);
+  assert.deepEqual(next.issues.map(i => i.text),old.issues.map(i => i.text));
+  assert.equal(next.feedback,'r1：用户采用到问题 2（v1），没要问题 3，要在这基础上继续改：再向右挪一点');
+  assert.match(formatMessage(await q.wait(0),ctx),/用户已采用.*v1.*接着改/);
+  await assert.rejects(act('feedback',1,{ text:'再发' }), /已经决定/);
+});
+
+test('DL-03 提示移动器件，仍不能无请求使用 --moves', async t => {
+  const input = sample(); input.design.pcb.place.R5 = [739,400,0];
+  const { dir } = setup(t,input);
+  const show = reviewShow({ dir, noPng:true });
+  assert.match(formatReviewShow(show), /DL-03.*--request rN --issue N --moves/);
+  const hint = mode => formatReviewShow({ ...show, review:{ ...show.review, mode } }).split('\n').find(s => s.startsWith('DL-03'));
+  assert.match(hint('exam'), /考场脚本不支持.*--moves/);
+  assert.doesNotMatch(hint('exam'), /--dir/);
+  assert.match(hint('pipeline'), /第 5 步/);
+  await assert.rejects(reviewTry({ dir,moves:{} }), /--request.*看板/);
+  const out = await reviewTry({ dir, noPng:true, goal:'移除 SIG', release:['SIG'], edits:{ version:1,
+    routesHash:routesHash(input.design), edits:[{ op:'rip', targets:['t1'], reason:'重新布线' }] } });
+  assert.match(formatReviewTry(out), /DL-03.*--moves/);
 });

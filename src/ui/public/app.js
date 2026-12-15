@@ -365,15 +365,13 @@ function card(message) {
   if (message.response) { article.dataset.token = message.response.token; return responseCard(message, article); }
   const img = element('img'); img.src = `image/${id}`; img.alt = '发送的板子和选区';
   const row = element('div'); row.className = 'row';
-  const state = { request: '已发送', taken: 'AI 已收到', reply: '已回复', withdraw: '已撤回' }[status];
+  const state = { request: '已发送', taken: 'AI 已收到', reply: '已回复' }[status];
   row.append(element('span', `${state} · ${count} 个问题`));
-  if (status !== 'withdraw') {
-    const copy = button('复制给 AI', async () => {
-      try { await navigator.clipboard.writeText((await api('copy', { id })).text); notice('已复制原话、选区和图片路径'); }
-      catch { notice('复制失败，请允许访问剪贴板'); }
-    });
-    copy.className = 'copy'; row.append(copy);
-  }
+  const copy = button('复制给 AI', async () => {
+    try { await navigator.clipboard.writeText((await api('copy', { id })).text); notice('已复制原话、选区和图片路径'); }
+    catch { notice('复制失败，请允许访问剪贴板'); }
+  });
+  copy.className = 'copy'; row.append(copy);
   if (status === 'request') row.append(button('撤回', async () => {
     enqueue(async () => {
       await exitComparison();
@@ -397,6 +395,7 @@ async function refresh() {
     }
     const sec = Math.max(0, Math.floor((Date.now() - since) / 1000));
     document.body.classList.toggle('away', ai === 'away');
+    $('ai').classList.remove('closed');
     $('ai').textContent = ai === 'waiting' ? 'AI 在等你说话' : ai === 'busy' ? `AI 正在改（${Math.floor(sec / 60)} 分 ${sec % 60} 秒）` : 'AI 不在，消息会先存着';
     const signature = JSON.stringify(messages);
     if (signature === lastHistory) return;
@@ -407,7 +406,10 @@ async function refresh() {
     $('history').replaceChildren(...messages.map(m => active && m.response?.token === comparing.token && !!m.decision === comparing.decided ? active : card(m)));
     syncActions();
     if (!comparing) $('history').scrollTop = $('history').scrollHeight;
-  } catch { $('ai').textContent = '连接已断开，请重新打开看板'; }
+  } catch {
+    $('ai').classList.add('closed');
+    $('ai').textContent = '看板已关闭。双击 wishboard 文件夹里的“打开看板.cmd”，在最近的板子里点它就能接着用。';
+  }
 }
 function finishState(done) {
   $('finish').hidden = !page.work;
@@ -434,10 +436,6 @@ async function loadBoard(updated = false, payload = null) {
 }
 async function init() {
   editorInit(); await loadBoard(); gestures();
-  let touched = Date.now();
-  for (const event of ['wheel','keydown','pointerdown']) window.addEventListener(event, () => {
-    if (Date.now() - touched > 30000) { touched = Date.now(); api('activity', {}).catch(() => {}); }
-  });
   await refresh(); setInterval(refresh, 1200);
 }
 init().catch(e => { $('title').textContent = '无法打开板子'; notice(e.message); });

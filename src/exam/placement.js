@@ -1,9 +1,10 @@
 import { screwSpec } from '../lint/common.js';
+import { checkCopperPairs } from '../drc-lite/check.js';
 import { buildObstacles } from '../drc-lite/geometry.js';
 import * as G from '../geom/index.js';
 import { expand } from '../floorplan/expand.js';
 import { loadLibrary, DEFAULT_BLOCKS_DIR } from '../blocks/load.js';
-import { buildContext } from '../lint/context.js';
+import { buildContext, PCB_RULE_DEFAULTS } from '../lint/context.js';
 import { sensitiveZones } from '../lint/zones.js';
 
 export const mirror = b => ({ ...b, x1: -b.x2, x2: -b.x1 });
@@ -45,6 +46,13 @@ function mount(ex, options) {
   d.meta.wishboard.floorplan.holes = holes;
 }
 
+// 摆放预检和布线展开使用相同的镜像、层和引脚网络。直插焊盘始终跨两层。
+function footprint(p, back) {
+  const pads = back ? p.焊盘.map(q => ({ ...q, at: [-q.at[0], q.at[1]],
+    layer: q.layer === 12 ? 12 : q.layer === 2 ? 1 : 2 })) : p.焊盘;
+  return { pads, pins: Object.fromEntries(pads.map(q => [q.num, q.net || 'NC'])) };
+}
+
 // 每个器件是一个原点为封装原点的独立实例，不引入功能块内部约束。
 export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []) {
   const refMap = Object.fromEntries([1,2,3,4].map(i => [`mh${i}.H1`, `H10${i}`]));
@@ -62,8 +70,8 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
     const back = row.side === 'bottom';
     if (back) design.meta.wishboard.bottomParts[id] = true;
     const bbox = back ? mirror(p.占位框) : p.占位框;
-    const pads = p.焊盘.map(q => back ? { ...q, at: [-q.at[0], q.at[1]], layer: q.layer === 2 ? 1 : 2 } : q);
-    const part = { id, ic: p.名称, value: p.值, pins: Object.fromEntries(pads.map(q => [q.num, q.net || 'NC'])) };
+    const { pads, pins } = footprint(p, back);
+    const part = { id, ic: p.名称, value: p.值, pins };
     design.parts.push(part);
     geometry.footprints.push({ ref: id, bbox, pads, title: p.封装 });
     refMap[`${id}.${id}`] = id;
@@ -86,7 +94,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
 // notes 可选：同一套检查顺带给出每条错误涉及的位号和一句话说明，供看板标红；不改变返回的文字。
 export function check({ parts, board: b }, rows, invalid = new Set(), notes = []) {
   if (!Array.isArray(rows)) return ['placement.json 必须是器件数组'];
-  const errors = [], seen = new Set(), placed = [];
+  const errors = [], seen = new Set(), placed = [], copper = [];
   const m = b.规则.edgeClearance;
   for (const row of rows) {
     const { ref, x, y, rot, side } = row || {};
@@ -109,8 +117,9 @@ export function check({ parts, board: b }, rows, invalid = new Set(), notes = []
     for (const [edge,d] of Object.entries(G.edgeDistances(body,b.width,b.height,b.圆角))) {
       if (d < -1e-6 && edge !== allowed) { errors.push(`${ref} 本体出板 ${edge} ${rnd(-d)} mil，向内移动或调整朝向；${range}`); note(`${ref} 超出板边 ${rnd(-d)} mil`); }
     }
-    const pads = p.焊盘.map(q => back ? {...q,at:[-q.at[0],q.at[1]]} : q);
-    const {obstacles} = buildObstacles({board:b,parts:[{id:ref}],pcb:{place:{[ref]:pl}}}, {footprints:[{ref,pads}]});
+    const { pads, pins } = footprint(p, back);
+    const { obstacles } = buildObstacles({ board: b, parts: [{ id: ref, pins }], pcb: { place: { [ref]: pl } } }, { footprints: [{ ref, pads }] });
+    copper.push(...obstacles);
     for (const o of obstacles) {
       const gap = G.shapeEdgeDistance(o.shape,b.width,b.height,b.圆角);
       if (gap < m-1e-6) { errors.push(`${ref}.${o.num} 焊盘${gap < 0 ? '出板，' : ''}离板边过近（${rnd(gap)} mil），至少 ${m} mil；${range}`); note(`${ref} 的 ${o.num} 脚离板边太近，差 ${rnd(m-gap)} mil`); }
@@ -126,6 +135,11 @@ export function check({ parts, board: b }, rows, invalid = new Set(), notes = []
     if (errors.length > before) invalid.add(ref);
     placed.push({ ref, side, box, tht: through(p) });
   }
+  checkCopperPairs(copper, b.规则.clearance ?? PCB_RULE_DEFAULTS.clearance, (a, b, distance, clearance) => {
+    invalid.add(a.ref); invalid.add(b.ref);
+    errors.push(`${a.ref}.${a.num} 与 ${b.ref}.${b.num} 焊盘间距 ${rnd(distance)} mil，至少 ${clearance} mil`);
+    notes.push({ refs: [a.ref, b.ref], text: `${a.ref} 的 ${a.num} 脚和 ${b.ref} 的 ${b.num} 脚太近，差 ${G.round(clearance-distance, 2)} mil` });
+  });
   for (const p of parts) if (!seen.has(p.位号)) {
     const r = p.占位框;
     notes.push({ refs: [p.位号], text: `${p.位号} 还没摆` });

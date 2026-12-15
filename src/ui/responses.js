@@ -90,63 +90,91 @@ export function comparison(ctx, body) {
   if (!version) throw Error('这一步没有版本');
   return difference(ctx.reviewDir, row.board.version, version, true);
 }
-function followup(ctx, review, rows, row, summary, comment) {
-  const id = `r${rows.length + 1}`, version = review.current;
-  const { routesHash, boardHash } = review.versions[version];
-  const pick = makePicker(loadVersionDesign(ctx.reviewDir, version), loadVersionGeometry(ctx.reviewDir, version));
-  const issues = row.issues.slice(row.decision?.no || 0).map((issue, i) => {
-    const missing = [];
-    const selection = pick({ type: 'restore', missing }, issue.selection);
-    return { ...issue, no: i+1, selection, missing, hotspots: missing.length ? ['原选区有对象已变动：' + missing.join('、')] : [] };
-  });
-  const request = { schema: row.schema, id, relatedTo: row.id, feedback: summary, comment,
-    board: { version, routesHash, boardHash }, image: row.image, issues };
-  save(path.join(ctx.dir, 'requests', `${id}.json`), request);
-  return request;
+// 两种看板共用一条决定事件。先校验，再采用，最后从采用后的板子恢复选区。
+export function decideReply(ctx, rows, append, body, { adopt, redo, followup, afterSend }) {
+  const { id, action, no } = body;
+  const row = latest(rows, body), ask = row.response.type === 'ask';
+  if (row.decision && !(row.decision.partial && action === 'feedback')) throw Error('已经决定，请刷新');
+  const refine = action === 'refine';
+  let decision, comment, next;
+  if (ask ? action === 'choose' : action === 'adopt' || refine) {
+    if (refine) comment = text(body.text, 500);
+    const { name, version } = choice(row, no);
+    if (!ask && !version) throw Error('这一步没有版本');
+    // 同一个快照同时解决几题时，不把已随之采用的问题误报为退回。
+    let through = no;
+    while (!ask && row.response.issues[through]?.version === version) through++;
+    if (version) {
+      const original = row.issues.slice(0, ask ? undefined : through).map(i => i.text);
+      const reason = [...original, row.comment].filter(Boolean).join('；');
+      const blocked = adopt(row, version, ask ? null : through, reason);
+      if (blocked) return blocked;
+    }
+    const partial = !ask && through < row.issues.length;
+    const label = ask ? `选择了「${name}」` : `采用到问题 ${through}`;
+    const rest = partial ? '，没要问题 ' + row.issues.slice(through).map(i => i.no).join('、') : '';
+    const source = ctx.placeDir && !refine ? `摆放历史/${version}` : version;
+    decision = { no: through, version, partial: partial && !refine, label: '已' + label,
+      summary: `${id}：用户${label}${version ? `（${source}）` : ''}${rest}` };
+    if (refine) {
+      decision.summary += '，要在这基础上继续改：' + comment;
+      decision.label += ' · 已发继续改的要求';
+    }
+  } else if (['return', 'feedback', 'redo'].includes(action)) {
+    const summary = row.decision?.summary || `${id}：用户${ask ? '没有选择任何方案' : '退回了回复'}`;
+    decision = { ...row.decision, partial: false, label: row.decision?.label || '已退回', summary };
+    if (action !== 'return') {
+      if (action === 'redo') {
+        const extra = body.text ?? '';
+        comment = redo;
+        if (typeof extra !== 'string' || extra.trim()) comment += '；用户还说：' + text(extra, 500);
+      } else comment = text(body.text, 500);
+      decision.summary += '，并说：' + comment;
+      decision.label += ' · 已发说明';
+    }
+  } else throw Error('请选择有效的操作');
+  if (comment) {
+    const nextId = `r${rows.length + 1}`;
+    const { board, pick } = followup(nextId);
+    // 只有先前部分采用、现在补发退回说明时才截去前缀。
+    const issues = row.issues.slice(row.decision?.no || 0).map((issue, i) => {
+      const missing = [];
+      const selection = pick({ type: 'restore', missing }, issue.selection);
+      return { ...issue, no: i + 1, selection, missing, hotspots: missing.length ? ['原选区有对象已变动：' + missing.join('、')] : [] };
+    });
+    next = { schema: row.schema, id: nextId, relatedTo: id, feedback: decision.summary, comment, board, image: row.image, issues };
+    if (refine) next.kind = 'refine';
+    save(path.join(ctx.dir, 'requests', `${nextId}.json`), next);
+  }
+  append({ type: ask ? 'answer' : 'decision', id, decision, followup: next });
+  if (next) afterSend?.(next.id);
+  return { decision };
 }
+
 export function decide(ctx, body) {
-  const { id, action, no, confirmVersion } = body, dir = ctx.reviewDir;
+  const { confirmVersion } = body, dir = ctx.reviewDir;
   return transaction(ctx, review => queue(ctx.dir).write((rows, append) => {
-    const row = latest(rows, body), ask = row.response.type === 'ask';
     if (confirmVersion !== undefined && (typeof confirmVersion !== 'string' || !Object.hasOwn(review.versions, confirmVersion))) {
       throw Error('确认的版本不存在');
     }
-    if (row.decision && !(row.decision.partial && action === 'feedback')) throw Error('已经决定，请刷新');
-    let decision, next;
-    if (action === (ask ? 'choose' : 'adopt')) {
-      const { name, version } = choice(row, no);
-      if (!ask && !version) throw Error('这一步没有版本');
-      // 同一个快照同时解决几题时，不把已随之采用的问题误报为退回。
-      let through = no;
-      while (!ask && row.response.issues[through]?.version === version) through++;
-      if (version) {
+    return decideReply(ctx, rows, append, body, {
+      redo: `请在最新版 ${review.current} 上重做`,
+      adopt(row, version, through, reason) {
         if (manualHead(dir, review)?.cursor) return { draft: true };
         const current = review.current;
         if (current !== row.board.version && current !== confirmVersion) {
           return { current, conflict: difference(dir, current, version).summary };
         }
         normalize(dir, review, row, row.response.type, row.response);
-        const original = row.issues.slice(0, ask ? undefined : through).map(i => i.text);
-        const reason = [...original, row.comment].filter(Boolean).join('；');
-        reviewPick({ dir, version, reason: `用户在网页上采用：${reason}`,
-          webDecision: { maxUnconnected: loadVersionMetrics(dir, row.board.version).connectivity.unconnected.length } });
+        review = reviewPick({ dir, version, reason: `用户在网页上采用：${reason}`,
+          webDecision: { maxUnconnected: loadVersionMetrics(dir, row.board.version).connectivity.unconnected.length } }).review;
+      },
+      afterSend: id => reopen(ctx, review, id),
+      followup() {
+        const version = review.current, { routesHash, boardHash } = review.versions[version];
+        const pick = makePicker(loadVersionDesign(dir, version), loadVersionGeometry(dir, version));
+        return { board: { version, routesHash, boardHash }, pick };
       }
-      const partial = !ask && through < row.issues.length;
-      const label = ask ? `选择了「${name}」` : `采用到问题 ${through}`;
-      const rest = partial ? '，没要问题 ' + row.issues.slice(through).map(i => i.no).join('、') : '';
-      decision = { no: through, version, partial, label: '已' + label, summary: `${id}：用户${label}${version ? `（${version}）` : ''}${rest}` };
-    } else if (['return','feedback','redo'].includes(action)) {
-      const summary = row.decision?.summary || `${id}：用户${ask ? '没有选择任何方案' : '退回了回复'}`;
-      decision = { ...row.decision, partial: false, label: row.decision?.label || '已退回', summary };
-      if (action !== 'return') {
-        const comment = action === 'redo' ? `请在最新版 ${review.current} 上重做` : text(body.text, 500);
-        decision.summary += '，并说：' + comment;
-        next = followup(ctx, review, rows, row, decision.summary, comment);
-        decision.label += ' · 已发说明';
-      }
-    } else throw Error('请选择有效的操作');
-    append({ type: ask ? 'answer' : 'decision', id, decision, followup: next });
-    if (next) reopen(ctx, review, next.id);
-    return { decision };
+    });
   }));
 }

@@ -36,21 +36,10 @@ function pairCode(a, b) {
   return 'DL-03';
 }
 
-/**
- * @param {object} design
- * @param {object|null} geometry
- * @param {{isGround?: (net) => boolean}} [opt]
- * @returns {{errors: object[], warnings: object[], notes: string[], counts: object, rules: object, disclaimer: string}}
- */
-export function runDrcLite(design, geometry, opt = {}) {
-  const { obstacles, board, rules, notes } = buildObstacles(design, geometry);
-  const isGround = opt.isGround || ((n) => /^(A|D|P)?GND\d*$/i.test(String(n || '')));
-  const errors = [];
-  const warnings = [];
-  const copper = obstacles.filter((o) => o.kind !== 'keepout');
-  const keepouts = obstacles.filter((o) => o.kind === 'keepout');
+// 布线 DRC 和摆放检查共用筛选、几何距离和浮点容差；调用方决定如何展示错误。
+export function checkCopperPairs(copper, clearance, report) {
   const boxes = copper.map((o) => shapeBBox(o.shape));
-  const clr = Number(rules.clearance);
+  const clr = Number(clearance);
   let pairs = 0;
   let samePartSkipped = 0;
   for (let i = 0; i < copper.length; i += 1) {
@@ -65,14 +54,31 @@ export function runDrcLite(design, geometry, opt = {}) {
       if (a.kind === 'pad' && b.kind === 'pad' && a.ref === b.ref) { samePartSkipped += 1; continue; }
       pairs += 1;
       const d = shapeDistance(a.shape, b.shape);
-      if (d < clr - 1e-6) {
-        const code = pairCode(a, b);
-        const [x, y] = where(a);
-        errors.push({ code, title: CODES[code], a: label(a), b: label(b), distance: Math.round(d * 100) / 100, threshold: clr, at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10],
-          text: `${label(a)} 与 ${label(b)} 间距 ${d <= 0 ? '0（重叠）' : `${f1(d)} mil`} < ${clr} mil` });
-      }
+      if (d < clr - 1e-6) report(a, b, d, clr);
     }
   }
+  return { pairs, samePartSkipped };
+}
+
+/**
+ * @param {object} design
+ * @param {object|null} geometry
+ * @param {{isGround?: (net) => boolean}} [opt]
+ * @returns {{errors: object[], warnings: object[], notes: string[], counts: object, rules: object, disclaimer: string}}
+ */
+export function runDrcLite(design, geometry, opt = {}) {
+  const { obstacles, board, rules, notes } = buildObstacles(design, geometry);
+  const isGround = opt.isGround || ((n) => /^(A|D|P)?GND\d*$/i.test(String(n || '')));
+  const errors = [];
+  const warnings = [];
+  const copper = obstacles.filter((o) => o.kind !== 'keepout');
+  const keepouts = obstacles.filter((o) => o.kind === 'keepout');
+  const { pairs, samePartSkipped } = checkCopperPairs(copper, rules.clearance, (a, b, d, clr) => {
+    const code = pairCode(a, b);
+    const [x, y] = where(a);
+    errors.push({ code, title: CODES[code], a: label(a), b: label(b), distance: Math.round(d * 100) / 100, threshold: clr, at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10],
+      text: `${label(a)} 与 ${label(b)} 间距 ${d <= 0 ? '0（重叠）' : `${f1(d)} mil`} < ${clr} mil` });
+  });
   // 铜到板边
   if (board.W > 0 && board.H > 0) {
     for (const o of copper) {

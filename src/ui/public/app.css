@@ -18,7 +18,8 @@ h2 { font-size: 15px; }
 #version, #total { background: #edf1f3; color: #50606a; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 600; }
 #ai { margin-left: auto; font-size: 13px; gap: 9px; white-space: nowrap; }
 #ai:before { content: ''; width: 8px; height: 8px; background: #d38b26; box-shadow: 0 0 0 4px #fff4e2; border-radius: 50%; }
-body:not(.away) #ai:before { background: #0a957a; box-shadow: 0 0 0 4px var(--mint); }
+#ai.closed { position: absolute; inset: 0 0 auto; min-height: 62px; padding: 8px 24px; background: #fff4e2; color: #813b09; white-space: normal; z-index: 5; }
+body:not(.away) #ai:not(.closed):before { background: #0a957a; box-shadow: 0 0 0 4px var(--mint); }
 main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(350px,29vw,440px); height: calc(100dvh - 62px); min-height: 552px; }
 .board { display: grid; min-height: 0; overflow: hidden; grid-template-rows: auto auto 34px minmax(0,1fr) 40px; min-width: 0; }
 nav { padding: 0 18px; gap: 16px; font-size: 13px; border-bottom: 1px solid var(--rule); }

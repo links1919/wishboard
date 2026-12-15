@@ -88,7 +88,7 @@ export function queue(dir, waitRoot = dir) {
     });
   }
   function state() {
-    const rows = list().filter(r => r.kind !== 'confirm');
+    const rows = list().filter(r => r.kind !== 'confirm' && r.status !== 'withdraw');
     const busy = rows.findLast(r => r.status === 'taken');
     const waiting = (read(waitFile, {}).waiters || []).some(w => (!w.dir || w.dir === dir) && w.until > Date.now() && alive(w.pid));
     const active = busy && (waiting || Date.now() - busy.at < 540000);
@@ -149,6 +149,12 @@ export function boardFlag({ reviewDir, workDir, placeDir }) {
   return placeDir ? `--place "${placeDir}"` : workDir ? `--work "${workDir}"` : `--dir "${reviewDir}"`;
 }
 
+function related(r, hint) {
+  if (r.kind !== 'refine') return [r.feedback, `关联 ${r.relatedTo}；图片为原问题选区，${hint}`];
+  const version = r.board.placement ? `摆放历史/${r.board.placement}` : r.board.version;
+  return [r.feedback, `关联 ${r.relatedTo}；用户已采用上次修改，当前板子就是 ${version}。从这一版接着改，不要从头再来。图片和原问题仅供定位。`];
+}
+
 export function formatMessage({ request: r, more = [], empty, board }, ctx) {
   if (more.length) {
     // 排着的几条决定：每条一行，按发生顺序，最后一行写板子和参数。
@@ -166,7 +172,7 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
     `${r.id} · ${r.board.version} · routesHash ${r.board.routesHash}`,
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`];
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
-  if (r.relatedTo) lines.unshift(r.feedback, `关联 ${r.relatedTo}；图片为原问题选区，请以 ${r.board.version} 的 show 为准。`);
+  if (r.relatedTo) lines.unshift(...related(r, `请以 ${r.board.version} 的 show 为准。`));
   for (const issue of r.issues) {
     const { items, region, rect, nets, parts } = issue.selection;
     const list = [ ...parts.map(id => `器件 ${id}`), ...nets.map(net => `网络 ${net}`),
@@ -192,7 +198,7 @@ function formatPlaceMessage(r, board, flag, dir) {
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`,
     `出发摆放：${path.join(dir, 'requests', r.id + '.placement.json')}（新摆放从它改，格式同 placement.json）`];
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
-  if (r.relatedTo) lines.unshift(r.feedback, `关联 ${r.relatedTo}；图片为原问题选区，出发摆放已是最新。`);
+  if (r.relatedTo) lines.unshift(...related(r, '出发摆放已是最新。'));
   for (const issue of r.issues) {
     const { items, region, rect, parts, nets } = issue.selection;
     const list = [...parts.map(id => `器件 ${id}`), ...nets.map(net => `网络 ${net}`)];

@@ -8,7 +8,7 @@ import { parseJson } from '../util/json.js';
 import { locked, read, save } from '../util/atomic.js';
 import { queue } from './events.js';
 import { makePicker } from './selection.js';
-import { latest, choice, text } from './responses.js';
+import { latest, choice, text, decideReply } from './responses.js';
 import { appendLog, basePlacement, checkProposal, evaluate, findSnapshot, hasReview, moved,
   readPlacement, readSnapshot, reviewOf, saveSnapshot, writeStep, proposals } from './place.js';
 import { createHash } from 'node:crypto';
@@ -127,19 +127,6 @@ export function boardOf(dir, current) {
   return { version: 'p' + sha(raw).slice(0, 8), routesHash: 'place', boardHash: sha(raw).slice(0, 16),
     placement: ev.legal ? saveSnapshot(dir, rows, raw) : null, key: ev.key, stats: ev.stats, legal: ev.legal };
 }
-function followup(ctx, rows, row, summary, comment) {
-  const dir = ctx.placeDir, id = `r${rows.length + 1}`, current = currentPlacement(dir);
-  const pick = makePicker(current.ev.ex.design, current.ev.ex.geometry);
-  const issues = row.issues.slice(row.decision?.no || 0).map((issue, i) => {
-    const missing = [];
-    const selection = pick({ type: 'restore', missing }, issue.selection);
-    return { ...issue, no: i + 1, selection, missing, hotspots: missing.length ? ['原选区有对象已变动：' + missing.join('、')] : [] };
-  });
-  const request = { schema: row.schema, id, relatedTo: row.id, feedback: summary, comment, board: boardOf(dir, current), image: row.image, issues };
-  save(basePlacement(dir, id), current.raw);
-  save(path.join(ctx.dir, 'requests', `${id}.json`), request);
-  return request;
-}
 function conflict(dir, row, version) {
   const base = parseJson(fs.readFileSync(basePlacement(dir, row.id), 'utf8'));
   const { rows: now } = readPlacement(dir), { rows: mine } = { rows: readSnapshot(dir, version).rows };
@@ -150,44 +137,27 @@ function conflict(dir, row, version) {
 }
 
 export function placeDecide(ctx, body) {
-  const { id, action, no, confirmVersion } = body, dir = ctx.placeDir;
+  const { confirmVersion } = body, dir = ctx.placeDir;
   return locked(path.join(ctx.dir, '回复'), () => queue(ctx.dir).write((rows, append) => {
-    const row = latest(rows, body), ask = row.response.type === 'ask';
     if (confirmVersion !== undefined && typeof confirmVersion !== 'string') throw Error('确认的版本不存在');
-    if (row.decision && !(row.decision.partial && action === 'feedback')) throw Error('已经决定，请刷新');
-    let decision, next;
-    if (action === (ask ? 'choose' : 'adopt')) {
-      const { name, version } = choice(row, no);
-      if (!ask && !version) throw Error('这一步没有版本');
-      let through = no;
-      while (!ask && row.response.issues[through]?.version === version) through++;
-      if (version) {
+    return decideReply(ctx, rows, append, body, {
+      redo: '请在最新摆放上重做',
+      adopt(row, version, through, reason) {
         const current = currentPlacement(dir);
         // 用户在 AI 改的期间自己动过摆放：不悄悄覆盖，先给差异让他决定。
         if (current.ev.key !== row.board.key && current.ev.key !== confirmVersion) return { current: current.ev.key, conflict: conflict(dir, row, version) };
         normalize(ctx, row, row.response.type, row.response);
         const { raw, rows: target } = readSnapshot(dir, version);
         if (!current.raw.equals(raw)) writeStep(dir, { type: 'edit', raw });
-        const original = row.issues.slice(0, ask ? undefined : through).map(i => i.text);
-        appendLog(dir, { 命令: '看板采用', 说明: '用户在看板上采用', 来源: 'ui', 请求: id, 问题: ask ? null : through, 摆放历史: version,
-          SHA256: sha(raw), 原话: [...original, row.comment].filter(Boolean).join('；'), 器件数: target.length });
+        appendLog(dir, { 命令: '看板采用', 说明: '用户在看板上采用', 来源: 'ui', 请求: row.id, 问题: through, 摆放历史: version,
+          SHA256: sha(raw), 原话: reason, 器件数: target.length });
+      },
+      followup(id) {
+        const current = currentPlacement(dir);
+        save(basePlacement(dir, id), current.raw);
+        return { board: boardOf(dir, current), pick: makePicker(current.ev.ex.design, current.ev.ex.geometry) };
       }
-      const partial = !ask && through < row.issues.length;
-      const label = ask ? `选择了「${name}」` : `采用到问题 ${through}`;
-      const rest = partial ? '，没要问题 ' + row.issues.slice(through).map(i => i.no).join('、') : '';
-      decision = { no: through, version, partial, label: '已' + label, summary: `${id}：用户${label}${version ? `（摆放历史/${version}）` : ''}${rest}` };
-    } else if (['return', 'feedback', 'redo'].includes(action)) {
-      const summary = row.decision?.summary || `${id}：用户${ask ? '没有选择任何方案' : '退回了回复'}`;
-      decision = { ...row.decision, partial: false, label: row.decision?.label || '已退回', summary };
-      if (action !== 'return') {
-        const comment = action === 'redo' ? '请在最新摆放上重做' : text(body.text, 500);
-        decision.summary += '，并说：' + comment;
-        next = followup(ctx, rows, row, decision.summary, comment);
-        decision.label += ' · 已发说明';
-      }
-    } else throw Error('请选择有效的操作');
-    append({ type: ask ? 'answer' : 'decision', id, decision, followup: next });
-    return { decision };
+    });
   }));
 }
 

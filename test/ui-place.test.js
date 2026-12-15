@@ -37,9 +37,9 @@ async function room(t, mode = 'C') {
   return { root, dir, data, rows, file, ctx: placeCtx(dir) };
 }
 // 本机服务：和浏览器走同样的入口、会话与来源校验。
-async function serve(t, dir) {
+async function serve(t, dir, clock) {
   const ctx = placeCtx(dir);
-  const { server, info } = await listen(ctx);
+  const { server, info } = await listen(ctx, clock);
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = `http://127.0.0.1:${info.port}`;
   const { url } = await (await fetch(origin + '/open', { method: 'POST', headers: { origin, authorization: `Bearer ${info.admin}` } })).json();
@@ -50,7 +50,7 @@ async function serve(t, dir) {
   page = await post('board');
   const session = () => ({ revision: page.draft.revision, version: page.board.version });
   const refresh = async () => (page = await post('board'));
-  return { ctx, post, state, base, get page() { return page; }, session, refresh };
+  return { ctx, server, post, state, base, get page() { return page; }, session, refresh };
 }
 const moveBy = (rows, ref, dx, dy) => rows.map(r => r.ref === ref ? { ...r, x: r.x + dx, y: r.y + dy } : r);
 async function ask(web, text = '把 R1 靠近 J1') {
@@ -425,4 +425,80 @@ test('CLI：place propose 的参数和输出；ui 命令接受 --place', async t
   assert.equal(await main(['ui', 'wait', '--place', dir, '--timeout', '0'], { stdout: s => out.push(s), stderr() {} }), 0);
   // 方式 A 的考场里 propose 不在白名单：启动脚本只放行 start、check、try。
   assert.match(fs.readFileSync(path.join(dir, 'wish.cmd'), 'utf8'), /if not "%~2"=="try" exit \/b 2/);
+});
+
+test('摆放继续改：先验文字、冲突再确认，沿用全部问题；撤回不显示但保留记录和编号', async t => {
+  const { dir, rows, ctx, file } = await room(t);
+  const web = await serve(t, dir);
+  await askTwo(web);
+  const q = await taken(dir);
+  run(dir, 'r1', 1, moveBy(rows, rows[0].ref, 0, -20));
+  const [{ snapshot: version }] = proposals(dir);
+  await reply(ctx, 'r1', [{ no: 1, placement: version, message: '已移' }, { no: 2, message: '未动' }]);
+  const go = (action, text, confirmVersion) => web.post('decide', { ...web.session(), id: 'r1', token: q.list()[0].response.token, action, text, no: 1, confirmVersion });
+  const history = () => fs.readdirSync(path.join(dir, '摆放历史')).map(f => [f, sha(path.join(dir, '摆放历史', f))]);
+  const before = [sha(file), history()];
+  for (const text of [' ', '改'.repeat(501)]) {
+    assert.match((await go('refine', text)).error, /1 到 500/);
+    assert.deepEqual([sha(file), history()], before);
+    assert.equal(q.list().length, 1); assert.ok(!q.list()[0].decision);
+  }
+  await web.post('edit', { ...web.session(), action: { type: 'move', refs: [rows[0].ref], delta: [30, 0] } });
+  const conflict = await go('adopt');
+  assert.ok(conflict.conflict);
+  assert.deepEqual(await go('refine', '拉开'), conflict);
+  const done = await go('refine', '拉开', conflict.current);
+  assert.equal(done.decision.label, '已采用到问题 1 · 已发继续改的要求');
+  assert.equal(sha(file), sha(path.join(dir, '摆放历史', version + '.json')));
+  assert.equal(sha(file), sha(path.join(ctx.dir, 'requests/r2.placement.json')));
+  const [old, next] = q.list();
+  assert.deepEqual(old.decision, done.decision);
+  assert.equal(next.kind, 'refine'); assert.equal(next.relatedTo, 'r1'); assert.equal(next.comment, '拉开');
+  assert.equal(next.board.placement, version); assert.equal(next.board.boardHash, sha(file).slice(0, 16));
+  assert.deepEqual(next.issues.map(i => i.text), ['问题一', '问题二']);
+  assert.equal(next.feedback, `r1：用户采用到问题 1（${version}），没要问题 2，要在这基础上继续改：拉开`);
+  assert.match(formatMessage({ request: next }, ctx), new RegExp(`用户已采用.*摆放历史/${version}.*接着改`));
+  await web.refresh();
+  assert.equal((await web.state()).messages.length, 2);
+  assert.equal((await web.post('withdraw', { ...web.session(), id: 'r2' })).http, 200);
+  assert.deepEqual((await web.state()).messages.map(m => m.id), ['r1']);
+  assert.equal(queue(ctx.dir).state().messages.length, 1);
+  assert.equal(q.list()[1].status, 'withdraw');
+  assert.equal(read(path.join(ctx.dir, 'requests/r2.json')).comment, '拉开');
+  await web.refresh();
+  assert.equal((await web.post('send', { ...web.session(), png: PNG, crops: [null, null] })).id, 'r3');
+});
+
+test('空闲退出：仅 state 轮询续期，睡眠重置，之后连续两小时无人访问才关闭', async t => {
+  const { dir } = await room(t);
+  let time = 0, tick;
+  const web = await serve(t, dir, { now: () => time, every: fn => { tick = fn; } });
+  const idle = () => { for (let i = 0; i < 59; i++) { time += 120000; tick(); } };
+  idle(); await web.state(); idle();
+  assert.ok(web.server.listening);
+  time += 120001; tick(); idle();
+  assert.ok(web.server.listening);
+  time += 120000; tick();
+  assert.ok(!web.server.listening);
+});
+
+test('0805 焊盘间距：不同网络、共层才报，等于规则合法，直插跨层', () => {
+  const box = { x1: -67.126, y1: -26.575, x2: 67.126, y2: 26.575 };
+  const parts = ['C6', 'C7'].map((位号, i) => ({ 位号, 本体框: box, 占位框: box,
+    焊盘: [-39.37, 39.37].map((x, j) => ({ num: i === j ? '2' : '1', net: j ? 'GND' : 'N' + i,
+      at: [x, 0], width: 55.512, height: 53.15, layer: 1 })) }));
+  const data = { parts, board: { width: 2755, height: 1575, 圆角: 0, 安装孔: [], 规则: { edgeClearance: 12, clearance: 5.984 } } };
+  const a = { ref: 'C6', x: 1700, y: 650, rot: 270, side: 'top' };
+  const b = { ref: 'C7', x: 1700, y: 790, rot: 90, side: 'top' };
+  const invalid = new Set(), notes = [];
+  assert.deepEqual(check(data, [a, b], invalid, notes), ['C6.2 与 C7.1 焊盘间距 5.748 mil，至少 5.984 mil']);
+  assert.deepEqual([...invalid], ['C6', 'C7']);
+  assert.deepEqual(notes, [{ refs: ['C6', 'C7'], text: 'C6 的 2 脚和 C7 的 1 脚太近，差 0.24 mil' }]);
+  assert.deepEqual(check(data, [a, { ...b, y: 790.236 }]), []);
+  const back = { ...b, side: 'bottom', rot: 270 };
+  assert.deepEqual(check(data, [a, back]), []);
+  parts[0].焊盘[0].layer = 12;
+  assert.equal(check(data, [a, back]).length, 1);
+  parts[0].焊盘[0].net = 'N1';
+  assert.deepEqual(check(data, [a, b]), []);
 });

@@ -709,6 +709,16 @@ export function reviewShow(opts = {}) {
   };
 }
 
+function padHint(review, metrics) {
+  if (!metrics.drc.byCode?.['DL-03']) return;
+  const why = 'DL-03 是焊盘间距不足，改线不能解决。';
+  if (review.mode === 'pipeline') return why + '流水线板请回到第 5 步调整摆放。';
+  const cmd = review.mode === 'exam'
+    ? '从仓库按 ui wait 给出的目录参数用 route review try（考场脚本不支持挪动）'
+    : '用 route review try --dir <复查目录>';
+  return why + `可请用户在看板上挪开器件，或领取用户消息后${cmd} 加 --request rN --issue N --moves <文件> 送审，不能无请求自行挪动。`;
+}
+
 /** 格式化 show 输出：严格保证 ≤ 60 行（任务 04e 第 4.3 节）。 */
 export function formatReviewShow(res) {
   const { review, version, routesHash: rHash, metrics, baseMetrics, cmpBase, hotspots, preview, zoom, inventory, inventoryPath } = res;
@@ -734,6 +744,8 @@ export function formatReviewShow(res) {
 
   L.push(`指标对照（vs v0：${cmpBase ? cmpBase.verdict_cn : '本版即 v0'}）：`);
   L.push(`  第1级：布通 ${pair(baseMetrics.connectivity.ratio, metrics.connectivity.ratio)} | DRC ${pair(baseMetrics.drc.errors, metrics.drc.errors)}`);
+  const hint = padHint(review, metrics);
+  if (hint) L.push(hint);
   L.push(`  第2级：电源穿脚 ${pair(baseMetrics.powerPins?.count ?? '—', metrics.powerPins.count)} | 敏感区异网 ${pair(baseMetrics.sensitiveZones.count, metrics.sensitiveZones.count)} | 顶层接地 ${pair(b1.liveShare, p1.liveShare, pct)}(参考死铜 ${pair(b1.deadCount ?? 0, p1.deadCount ?? 0)}块/${pair(b1.deadArea_mil2 ?? 0, p1.deadArea_mil2 ?? 0)}mil²) | 底层最大 ${pair(b2.maxShare, p2.maxShare, pct)}(岛 ${pair(b2.islands ?? 0, p2.islands ?? 0)},死铜 ${pair(b2.deadCount ?? 0, p2.deadCount ?? 0)})`);
   L.push(`  第3级：短跳线 ${pair(baseMetrics.shortJumpers.count, metrics.shortJumpers.count)} | 斜线超出 ${pair(baseMetrics.diagonals.excess_mil, metrics.diagonals.excess_mil)} mil`);
   L.push(`  第4级：非地过孔 ${pair(baseMetrics.vias.nonGnd, metrics.vias.nonGnd)} | 非地线长 ${pair(Math.round(baseMetrics.length.nonGnd_mil), Math.round(metrics.length.nonGnd_mil))} mil | 弯 ${pair(baseMetrics.bends.total, metrics.bends.total)}(台阶+锯齿 ${pair(szA, szB)})`);
@@ -799,7 +811,7 @@ export async function reviewTry(opts = {}) {
   if (!fs.existsSync(reviewDir)) loadReviewState(reviewDir);
   return locked(path.join(reviewDir, 'review.json'), () => {
     if (!opts.request) {
-      if (opts.issue != null || opts.moves) throw new InputError('--moves 和 --issue 需要配合 --request 使用');
+      if (opts.issue != null || opts.moves) throw new InputError('--moves 和 --issue 需要配合 --request 使用；请先领取用户在看板上发来的挪动请求，或请用户在看板上移动器件');
       guardDraft(reviewDir);
     }
     return runTry(opts);
@@ -917,6 +929,7 @@ async function runTry(opts) {
       return {
         ok: false,
         rejected: true,
+        padHint: padHint(review, fromMetrics),
         consumedRound: false,
         reviewDir,
         review,
@@ -954,6 +967,7 @@ async function runTry(opts) {
       return {
         ok: false,
         rejected: true,
+        padHint: padHint(review, fromMetrics),
         consumedRound: false,
         reviewDir,
         review,
@@ -976,7 +990,7 @@ async function runTry(opts) {
       const failures = [{ op: '局部重布', errors: routeReport.notes.map(text => ({ text })) }];
       review.history.push({ type: 'try_rejected', at: new Date().toISOString(), from: fromId, goal, consumedRound: false, failures });
       saveReviewState(reviewDir, review);
-      return { ok: false, rejected: true, consumedRound: false, reviewDir, review, from: fromId, goal, failures, routeReport };
+      return { ok: false, rejected: true, padHint: padHint(review, fromMetrics), consumedRound: false, reviewDir, review, from: fromId, goal, failures, routeReport };
     }
     newDesign = r.design;
     newMetrics = measureRouting(newDesign, geometry, { includeCongestion: false });
@@ -1123,6 +1137,7 @@ async function runTry(opts) {
     considerStopHint,
     beforePreview,
     afterPreview,
+    padHint: padHint(review, newMetrics),
     disconnected: newMetrics.connectivity.unconnected,
     editReport: editResult ? editResult.report : null,
     routeReport
@@ -1139,6 +1154,7 @@ export function formatReviewTry(res) {
   if (disconnected?.length) L.push(`断开网络：${disconnected.join('、')}`);
   if (res.rejected) {
     L.push(`试改被拒（未执行、未计入轮数，仍剩 ${rem}/${review.maxRounds} 轮）| 出发 ${res.from} | 目标：${res.goal}`);
+    if (res.padHint) L.push(res.padHint);
     if (res.suggestion) L.push(res.suggestion.text);
     for (const f of res.failures || []) {
       for (const e of f.errors || []) {
@@ -1158,6 +1174,7 @@ export function formatReviewTry(res) {
     const m = res.moveReport;
     if (m) L.push(`移动 ${m.moves.map(i => i.ref + ' → [' + i.at + ']' + (i.angle != null ? ' ' + i.angle + '°' : '')).join('、')}；断开 ${m.removed} 根，补回 ${m.restored} 根`);
   } else L.push(`第 ${review.roundsUsed}/${review.maxRounds} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
+  if (res.padHint) L.push(res.padHint);
   const cost = cmpCurrent.tiers.find(t => t.tier === 4);
   if (cost) L.push(`第 4 级代价（相对当前）：${cost.items.map(i => `${i.label} ${i.a}→${i.b}`).join('，')}`);
   if (cmpCurrent.overBudget?.length) L.push(`超预算：${cmpCurrent.overBudget.join('、')}`);
