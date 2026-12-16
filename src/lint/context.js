@@ -23,6 +23,7 @@ export function classify(part) {
   const id = String(part.id || '');
   const ic = String(part.ic || '');
   if (/^MH\d+$/i.test(id) || (/^H\d+$/i.test(id) && holeLike(part))) return 'mountingHole';
+  if (Object.keys(part.pins || {}).length === 2 && /^(?:\d+(?:\.\d+)?|\.\d+)\s*[pnuµμmkM]?H$/u.test(String(part.value ?? '').trim())) return 'inductor';
   if (/^TP\d+/i.test(id)) return 'testPoint';
   if (/^(J|CN|CON|USB)\d+/i.test(id)) return 'connector';
   if (/^(SW|KEY|BTN|BUTTON|S)\d+/i.test(id)) return 'switch';

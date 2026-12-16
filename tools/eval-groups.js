@@ -1,12 +1,12 @@
 // node tools/eval-groups.js 工程.epro2 [--board 板名] --out 目录 [--answer self|已摆工程.epro2|design.json]
 // 也可输入 design.json 或考场目录；--positions-from 原理图.epro2 补符号位置；--blocks 按功能块评估。
+import { examNetlist } from '../src/placement/choices.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../src/cli/args.js';
 import { openProject, readSchematic, importProject, buildProject, pcbNetlist } from '../src/import/index.js';
 import { selectBoard } from '../src/import/project.js';
-import { liveRecords } from '../src/import/epru.js';
 import { buildContext } from '../src/lint/context.js';
 import { group } from '../src/placement/group.js';
 import { blockAnswers, placementAnswers, evaluate, LIMIT, CLOSE } from './group-score.js';
@@ -16,21 +16,6 @@ const json = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/,
 const write = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 const isProject = file => /\.epro2$/i.test(file);
 
-function exam(dir) {
-  const parts = json(path.join(dir, '器件.json')).map(p => ({ id: p.位号, ic: p.名称, value: p.值, footprint: p.封装,
-    pins: Object.fromEntries(p.焊盘.map(q => [q.num, q.net || 'NC'])) }));
-  const index = new Map(parts.map(p => [p.id, p])), powers = {};
-  for (const n of json(path.join(dir, '网络.json'))) {
-    if (n.类型 === '电源' || n.类型 === '地') powers[n.网络] = n.类型 === '电源' ? 'up' : 'down';
-    for (const pin of n.引脚) {
-      const dot = pin.indexOf('.'), p = index.get(pin.slice(0, dot));
-      if (!p || dot < 1) throw Error(`无法匹配考场引脚 ${pin}`);
-      p.pins[pin.slice(dot + 1)] = n.网络;
-    }
-  }
-  return { parts, powers };
-}
-
 export function readInput(file, board) {
   let design, positions;
   if (isProject(file)) {
@@ -38,7 +23,7 @@ export function readInput(file, board) {
     if (!sch.parts.length) throw Error('没有带位号的原理图器件');
     ({ design } = buildProject({ project: {}, sch, pcb: null, lib: sch.lib }));
     positions = Object.fromEntries(sch.parts.map(p => [p.ref, p.position]));
-  } else design = fs.statSync(file).isDirectory() ? exam(file) : json(file);
+  } else design = fs.statSync(file).isDirectory() ? examNetlist(json(path.join(file, '器件.json')), json(path.join(file, '网络.json'))) : json(file);
   const parts = design.parts.map(({ id, ic, value, footprint, pins }) => ({ id, ic, value, footprint, pins }));
   if (new Set(parts.map(p => p.id)).size !== parts.length) throw Error('位号重复，不能可靠分组');
   return { netlist: { parts, powers: design.powers, nets: design.nets }, positions };
@@ -48,21 +33,10 @@ export function readInput(file, board) {
 function pcbAnswer(file, board) {
   const { project, sch, pcb, refmap } = importProject(file, { board });
   if (!pcb?.padNets.some(p => p.net)) throw Error('答案工程缺少 PCB 焊盘网络，请用 --answer 指定已摆工程');
-  const skipped = [];
-  const padNets = pcb.padNets.filter(p => {
-    const comp = pcb.compById.get(p.comp), fp = sch.lib.footprints.get(comp?.footprintUuid);
-    if (!p.net || !fp) return true;
-    const pads = liveRecords(fp, 'PAD').filter(q => String(q.body.num) === p.num);
-    if (pads.some(q => q.id === p.padId)) return true;
-    // 某些工程的 PAD_NET 不用库内 ID。只有该脚存在实际匹配的记录才排除失配记录。
-    if (!pcb.padNets.some(t => t.comp === p.comp && t.num === p.num && pads.some(q => q.id === t.padId))) return true;
-    skipped.push({ 位号: comp.designator, ...p });
-    return false;
-  });
-  const pcbNets = pcbNetlist({ ...pcb, padNets }, refmap);
+  const pcbNets = pcbNetlist(pcb, refmap);
   const built = buildProject({ project, sch, pcb, lib: sch.lib, refmap, pcbNets, options: { netlist: 'pcb' } });
   built.design.parts = built.design.parts.filter(p => refmap.schToPcb.has(p.id));
-  return { ...built, skipped };
+  return { ...built, skipped: pcb.skipped };
 }
 
 function loadAnswer(file, board, netlist) {

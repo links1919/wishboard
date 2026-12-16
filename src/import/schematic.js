@@ -9,8 +9,7 @@
 //   - 一条线段的端点落在另一条线段上（端点或中间）→ 两根导线连通；
 //   - 引脚端点落在线段上（端点或中间）、或与另一个引脚端点重合 → 引脚接入该导线；
 //   - 同名（标签或电源符号）的连通块合并（单页原理图里标签全局有效）。
-// 符号到图纸的变换：先镜像（isMirror 时 x 取反），再按 rotation 逆时针旋转，再平移到 (x, y)；以官方 docs/format-reference.md 为准，
-// 用标准答案的 PAD_NET 交叉验证过（见 import-report 的网表比对）。
+// 原理图先顺时针旋转，再在图纸轴上镜像，最后平移（区别于 PCB 背面封装）。
 import { liveRecords } from './epru.js';
 
 const keyOf = (p) => `${Math.round(p[0] * 100) / 100},${Math.round(p[1] * 100) / 100}`;
@@ -136,12 +135,14 @@ export function readSchematic(project, opts = {}) {
       const devAttrs = dev ? (dev.meta.attributes || {}) : {};
       const symUuid = at.Symbol || devAttrs.Symbol; const sym = lib.symbols.get(symUuid);
       const designator = clean(at.Designator);
-      const globalName = clean(at['Global Net Name'] ?? devAttrs['Global Net Name']);
+      // SYMBOL.META.docType 区分网络标识、短接和普通无位号图形，不能见 Name 就合网。
+      const symbolType = sym?.meta.docType;
+      const flagName = symbolType === 18 ? clean(at.Name) || clean(devAttrs.Name) : '';
+      const globalName = clean(at['Global Net Name'] ?? devAttrs['Global Net Name']) || flagName;
       const symPart = sym ? (sym.parts.get(c.body.partId) || [...sym.parts.values()][0]) : null;
       const place = (pin) => {
-        const mx = c.body.isMirror ? -pin.x : pin.x;
-        const [rx, ry] = rotPoint(mx, pin.y, -(Number(c.body.rotation) || 0));
-        return [Number(c.body.x) + rx, Number(c.body.y) + ry];
+        const [rx, ry] = rotPoint(pin.x, pin.y, -(Number(c.body.rotation) || 0));
+        return [Number(c.body.x) + (c.body.isMirror ? -rx : rx), Number(c.body.y) + ry];
       };
       if (designator) {
         const ref = designator;
@@ -163,16 +164,20 @@ export function readSchematic(project, opts = {}) {
           pinPoints.push({ node: `pin:${ref}:${pin.number}:${pin.at.join(',')}`, at: pin.at, ref, number: pin.number, name: pin.name, page: pi });
         }
         parts.push(part);
+      } else if (symbolType === 22 && symPart?.pins.length === 2) {
+        // 两个端点共用一个节点，参与接线但不产生物理引脚。
+        for (const pin of symPart.pins) pinPoints.push({ node: `short:${pi}:${c.id}`, at: place(pin), page: pi, power: true });
       } else if (globalName) {
         stats.powerSymbols += 1;
         const title = dev ? clean(dev.meta.title) : '';
-        const pkind = /^ground/i.test(title) ? 'down' : /^power/i.test(title) ? 'up' : null;
+        const pkind = /^ground/i.test(title) || (flagName && /^(?:[ADP]?GND\d*|VSS)$/i.test(globalName)) ? 'down'
+          : /^power/i.test(title) || flagName ? 'up' : null;
         if (pkind && !powerNets[globalName]) powerNets[globalName] = pkind;
         const devName = clean(devAttrs['Global Net Name']);
         if (powerAlias === 'flag' && devName && devName !== globalName && GENERIC_RAIL.test(globalName) && !GENERIC_RAIL.test(devName)) powerPairs.push({ flag: c.id, instance: globalName, device: devName });
         if (symPart) for (const pin of symPart.pins) {
           const at2 = place(pin);
-          const node = `sym:${c.id}:${pin.id}`;
+          const node = `sym:${pi}:${c.id}:${pin.id}`;
           symNames.push({ node, name: globalName });
           pinPoints.push({ node, at: at2, ref: null, number: pin.number, name: globalName, page: pi, power: true });
         }

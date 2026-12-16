@@ -15,7 +15,9 @@ import {
 } from '../route/review.js';
 import { placementView, writePlacement } from '../placement/view.js';
 import { parseArgs } from '../cli/args.js';
-import { load, read } from './pack.js';
+import { resolveGroups, describeGroups } from '../placement/choices.js';
+import { arrange } from '../placement/arrange.js';
+import { load, read, json } from './pack.js';
 import { check, frame } from './placement.js';
 import { measure } from './metrics.js';
 
@@ -284,11 +286,30 @@ function finishCommand(log, entry, status) {
   status?.(messages.join('\n'));
 }
 
-export function attempt(dir, cmd, zoom = null, status) {
+function grouping(dir, cmd, opts, entry) {
+  const file = name => path.join(dir, name + '.json');
+  if (!opts.place && !fs.existsSync(file('原理图位置'))) throw Error('考场未开启分组');
+  if (opts.reset && opts.choose !== undefined) throw Error('--reset 和 --choose 不能一起用');
+  const data = { parts: read(file('器件')), nets: read(file('网络')) };
+  const positions = fs.existsSync(file('原理图位置')) ? read(file('原理图位置')) : {};
+  if (cmd === 'arrange' && !fs.existsSync(file('分组'))) throw Error('请先运行 place group');
+  const previous = !opts.reset && fs.existsSync(file('分组')) ? read(file('分组')).选择 : {};
+  const changes = opts.choose === undefined ? {} : read(opts.place ? path.resolve(opts.choose) : assertPlainExamFile(dir, opts.choose));
+  const groups = resolveGroups(data, positions, previous, changes);
+  entry.选择 = groups.选择 || {};
+  if (cmd === 'group') {
+    fs.writeFileSync(file('分组'), json(groups));
+    fs.writeFileSync(path.join(dir, '分组.md'), describeGroups(groups));
+  }
+  return groups;
+}
+
+export function attempt(dir, cmd, zoom = null, status, opts = {}) {
   const file = path.join(dir,'placement.json'), log = path.join(dir,'记录.jsonl');
   const entry = { 时间: new Date().toISOString(), 命令: cmd, SHA256: null };
   // 不通过考生创建的链接向考场外写文件。
-  checkCoreFiles(dir);
+  const grouped = ['group','arrange'].includes(cmd);
+  checkCoreFiles(dir, grouped ? ['分组.json','分组.md','原理图位置.json'] : []);
   const lock = log+'.lock';
   acquireExamLock(lock, log, `place ${cmd}`);
   try {
@@ -299,8 +320,21 @@ export function attempt(dir, cmd, zoom = null, status) {
       const used = fs.readFileSync(log,'utf8').split('\n').filter(l => l && JSON.parse(l).命令 === 'try').length;
       if (used >= 8) throw Error('try 最多 8 次，已用完');
     }
+    if (grouped && opts.argv) opts = parseArgs(opts.argv, cmd === 'group'
+      ? { values:['choose'], flags:['reset'] } : { values:['only'], flags:['redo'] });
+    const groups = grouped && grouping(dir, cmd, opts, entry);
+    if (cmd === 'group') return `已写分组.json、分组.md，${groups.主件.length} 个主件，${Object.keys(entry.选择).length} 组已选。`;
     if (!raw && cmd !== 'check') throw Error('缺少 placement.json');
     const data = load(dir);
+    if (cmd === 'arrange') {
+      const result = arrange(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')), groups, opts);
+      const updated = json(result.rows);
+      fs.writeFileSync(file, updated);
+      entry.SHA256 = createHash('sha256').update(updated).digest('hex');
+      entry.整理 = { 仅: opts.only, 重摆: !!opts.redo, 摘要: result.summary };
+      try { return result.summary + '\n' + placementCheck(dir, data, updated, entry, log, null); }
+      catch (e) { throw Error(result.summary + '\n' + e.message); }
+    }
     if (cmd === 'check') {
       if (zoom) entry.区域 = zoom;
       return placementCheck(dir, data, raw, entry, log, zoom);
@@ -314,7 +348,9 @@ export function attempt(dir, cmd, zoom = null, status) {
     entry.错误 = e.message;
     throw e;
   } finally {
-    try { finishCommand(log, entry, status); } finally { releaseExamLock(lock); }
+    try {
+      if (cmd !== 'group' || fs.existsSync(path.join(dir,'板子.json'))) finishCommand(log, entry, status);
+    } finally { releaseExamLock(lock); }
   }
 }
 

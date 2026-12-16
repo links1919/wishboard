@@ -24,8 +24,9 @@ node bin/wish.js import <工程.epro2> --out <目录> [--netlist sch|pcb] [--lab
 
 ## 2. 原理图 → 器件和网表
 
-- 器件：`COMPONENT` + 子 `ATTR`（`Designator`、`Value`、`Device`、`Footprint`、`Supplier Part`、`Unique ID` …）。实例属性覆盖 `DEVICE` 文档 `META.attributes` 里的默认值。没有位号、有 `Global Net Name` 的是电源/地符号；器件名以 `Ground` 开头记为 `powers: down`，以 `Power` 开头记为 `up`。
-- 引脚：`SYMBOL` 文档里的 `PIN`（x、y 是引脚的连线端点）+ 子 `ATTR`（`Pin Number`、`Pin Name`）。符号到图纸的变换：先镜像（`isMirror` 时 x 取反），再按 `rotation` **顺时针**旋转，再平移（用标准答案的 PAD_NET 交叉验证过：旋转 90° 的电容/电阻引脚对调就是靠这一条验出来的）。
+- 器件：`COMPONENT` + 子 `ATTR`（`Designator`、`Value`、`Device`、`Footprint`、`Supplier Part`、`Unique ID` …）。实例属性覆盖 `DEVICE` 文档 `META.attributes` 里的默认值。无位号的电源/地符号优先读 `Global Net Name`；仅 `SYMBOL.META.docType=18` 的网络标识可回退到实例或器件的 `Name`。器件名以 `Ground` 开头，或带 `Name` 的此类标识所用网名符合地名模式时，记为 `powers: down`；其余以 `Power` 开头的器件及带 `Name` 的此类标识记为 `up`。
+- 短接符号：无位号、`SYMBOL.META.docType=22` 且恰好两脚时，两端共用同页同实例的一个节点，只连通网络，不加入物理器件或脚号。
+- 引脚：`SYMBOL` 文档里的 `PIN`（x、y 是引脚的连线端点）+ 子 `ATTR`（`Pin Number`、`Pin Name`）。符号到图纸的变换：先按 `rotation` **顺时针**旋转，再镜像（`isMirror` 时图纸轴 x 取反），再平移（用标准答案的 PAD_NET 交叉验证过：旋转 90° 的电容/电阻引脚对调就是靠这一条验出来的）。
 - 连通：同一个 `WIRE` 的全部线段连通；线段端点落在另一条线段上（端点或中间）连通；引脚端点落在线段上、或与另一个引脚端点重合，引脚接入该导线；同名（网络标签 `ATTR NET`、电源符号名）的连通块合并（单页原理图里标签全局有效）。
 - 网络命名：同一连通块有多个名字时互为别名，主名取“电源符号名 > 出现次数多 > 名字长 > 字典序”，其余记在 `meta.wishboard.import.netAliases`；没有名字的多引脚网络命名 `N_<位号>_<引脚>`；只有一个引脚又没名字的悬空线头不算网络。
 

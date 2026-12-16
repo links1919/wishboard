@@ -502,3 +502,17 @@ test('0805 焊盘间距：不同网络、共层才报，等于规则合法，直
   parts[0].焊盘[0].net = 'N1';
   assert.deepEqual(check(data, [a, b]), []);
 });
+
+test('分组开关数据随文件增删刷新，待定未选不着色，摆放请求附重排提示', async t => {
+  const {dir} = await room(t), web = await serve(t,dir);
+  assert.equal(web.page.info.groups, undefined);
+  const file = path.join(dir,'分组.json');
+  fs.writeFileSync(file,json({ 分组:[{ 主件:'J1', 小组:[{ 成员:[{ 位号:'C1',状态:'确定' },{ 位号:'R1',状态:'待定' }] }] }] }));
+  assert.ok((await web.state()).board.groupHash);
+  assert.deepEqual((await web.refresh()).info.groups,[{ main:'J1',refs:['J1','C1'] }]);
+  const id = await ask(web);
+  assert.match((await web.post('copy',{ id })).text,/place arrange --only <主件> --redo/);
+  fs.unlinkSync(file);
+  assert.equal((await web.refresh()).info.groups,undefined);
+  assert.doesNotMatch((await web.post('copy',{ id })).text,/place arrange/);
+});

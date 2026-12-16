@@ -248,6 +248,7 @@ function gestures() {
       if (e.button === 2 && !panned && Math.hypot(e.clientX - x, e.clientY - y) < 4) cancelDrawing();
       return;
     }
+    if (page.place && !rubber && !delta && $('groups').checked) focusGroup(boardPoint(start));
     if (tool !== 'q') return editorUp(e, { start, rubber, delta, refs });
     if (rubber) select({ type: 'box', coords: [...boardPoint(start), ...boardPoint(eventPoint(e))] });
     else select({ type: 'point', coords: boardPoint(start), radius: 8 / svg.getScreenCTM().a });
@@ -389,7 +390,7 @@ async function refresh() {
     finishState(done);
     if (place) placeBar(place);
     if (comparing && !messages.some(m => m.response?.token === comparing.token && !!m.decision === comparing.decided)) enqueue(exitComparison);
-    if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash)) {
+    if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash || board.groupHash !== page.board.groupHash)) {
       loading = true;
       enqueue(async () => { try { await loadBoard(true); } finally { loading = false; } });
     }

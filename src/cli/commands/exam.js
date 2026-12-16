@@ -7,14 +7,14 @@ async function exam([cmd,...args],io) {
   try {
     const { pack, load, json, read, external } = await import('../../exam/pack.js');
     if (cmd === 'pack') {
-      const a = parseArgs(args,{ positional: 1, values: ['out','mode','hole-edge-mm','hole-drill-mm','hole-pad-mm'] });
+      const a = parseArgs(args,{ positional: 1, flags: ['group'], values: ['out','mode','hole-edge-mm','hole-drill-mm','hole-pad-mm'] });
       if (!a._[0] || !a.out) throw Error('需要原理图副本和 --out 新目录');
       const holes = {};
       for (const key of ['edge','drill','pad']) {
         const v = a[`hole-${key}-mm`];
         if (v !== undefined) holes[key] = Number(v);
       }
-      io.stdout(pack(a._[0],a.out,a.mode,holes).join('、'));
+      io.stdout(pack(a._[0],a.out,a.mode,holes,a.group).join('、'));
     } else if (cmd === 'baseline' && args.length === 1) {
       const { baseline } = await import('../../exam/placement.js');
       const dir = external(args[0]), file = path.join(dir,'placement.json');
@@ -36,6 +36,22 @@ async function place([cmd,...args],io) {
     const { attempt } = await import('../../exam/run.js');
     try { io.stdout(attempt(process.cwd(),cmd,args[1],status)); return 0; }
     catch (e) { io.stderr(e.message); return 1; }
+    finally { if (footer) io.stderr(footer); }
+  }
+  if (['group','arrange','_group'].includes(cmd)) {
+    const internal = cmd === '_group';
+    if (internal) {
+      if (args.shift() !== 'place' || !['group','arrange'].includes(args[0])) throw new InputError('只允许 place group 或 arrange');
+      cmd = args.shift();
+    }
+    const { attempt } = await import('../../exam/run.js');
+    try {
+      const a = internal ? { argv:args } : parseArgs(args, { values: [cmd === 'group' ? 'choose' : 'only', 'place'],
+        flags: [cmd === 'group' ? 'reset' : 'redo'] });
+      if (!internal && !a.place) throw Error('需要 --place <摆放目录>');
+      io.stdout(attempt(path.resolve(a.place || '.'), cmd, null, status, a));
+      return 0;
+    } catch (e) { io.stderr(e.message); return 1; }
     finally { if (footer) io.stderr(footer); }
   }
   if (cmd === '_route') {
@@ -65,6 +81,6 @@ async function place([cmd,...args],io) {
 }
 
 export const commands = [
-  { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B|C] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], examples: ['node bin/wish.js exam pack --help'], run: exam },
-  { name: 'place', summary: '检查、试布、给看板提新摆放或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--zoom @C3:F4]', 'node bin/wish.js place try', 'node bin/wish.js place propose --place <摆放目录> --request rN --issue N --file <新摆放.json>', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
+  { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B|C] [--group] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], examples: ['node bin/wish.js exam pack --help'], run: exam },
+  { name: 'place', summary: '检查、试布、给看板提新摆放或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--zoom @C3:F4]', 'node bin/wish.js place try', 'node bin/wish.js place group --place <目录> [--choose <文件>|--reset]', 'node bin/wish.js place arrange --place <目录> [--only <主件>] [--redo]', 'node bin/wish.js place propose --place <摆放目录> --request rN --issue N --file <新摆放.json>', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], examples: ['node bin/wish.js place check --help'], run: place }
 ];

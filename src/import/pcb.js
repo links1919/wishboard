@@ -103,13 +103,28 @@ export function readPcb(project, lib) {
     });
   }
   const compById = new Map(comps.map((c) => [c.id, c]));
-  const padNets = [];
+  const records = [];
   for (const r of liveRecords(doc, 'PAD_NET')) {
     let id;
     try { id = JSON.parse(r.id); } catch { continue; }
     if (!Array.isArray(id) || id.length < 4) continue;
-    padNets.push({ comp: String(id[1]), num: String(id[2]), padId: String(id[3]), net: String(r.body.padNet || '') });
+    records.push({ comp: String(id[1]), num: String(id[2]), padId: String(id[3]), net: String(r.body.padNet || '') });
   }
+  // 换封装后旧 PAD_NET 可能仍有效。按当前封装的同号焊盘 ID 核对；
+  // 有确切匹配才剔除旧项（包括新焊盘已断开的情况），不能依赖记录顺序。
+  const active = new Map(), skipped = [];
+  for (const c of comps) {
+    const fp = lib.footprints.get(c.footprintUuid);
+    if (fp) active.set(c.id, new Map(liveRecords(fp, 'PAD').map(p => [p.id, String(p.body.num)])));
+  }
+  const matches = p => active.get(p.comp)?.get(p.padId) === p.num;
+  const key = p => JSON.stringify([p.comp, p.num]);
+  const current = new Set(records.filter(matches).map(key));
+  const padNets = records.filter(p => {
+    if (matches(p) || !current.has(key(p))) return true;
+    if (p.net) skipped.push({ 位号: compById.get(p.comp).designator, ...p });
+    return false;
+  });
   const netNames = liveRecords(doc, 'NET').map((r) => { try { return JSON.parse(r.id)[1]; } catch { return null; } }).filter((n) => n !== null);
   const segs = liveRecords(doc, 'LINE').map((r) => ({
     id: r.id, net: String(r.body.netName || ''), layer: num(r.body.layerId, 1), width: num(r.body.width), a: [num(r.body.startX), num(r.body.startY)], b: [num(r.body.endX), num(r.body.endY)]
@@ -137,7 +152,7 @@ export function readPcb(project, lib) {
   const pref = (doc.records.get('PREFERENCE\u0001PREFERENCE') || {}).body || null;
   const template = (doc.records.get('RULE_TEMPLATE\u0001RULE_TEMPLATE') || {}).body || null;
   return {
-    doc, comps, compById, padNets, netNames, segs, tracks: chainSegments(segs), vias, polys, outlineRec, regions, pours, teardrops, strings, rules, pref,
+    doc, comps, compById, padNets, skipped, netNames, segs, tracks: chainSegments(segs), vias, polys, outlineRec, regions, pours, teardrops, strings, rules, pref,
     template: template ? template.name : null, outline: outlineRec ? parseOutlinePath(outlineRec.path) : null,
     counts: { ...doc.stats.byType }, tombstones: { ...doc.stats.tombByType }
   };

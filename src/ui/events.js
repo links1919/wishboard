@@ -167,7 +167,9 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
   const flag = boardFlag(board?.ctx || ctx);
   if (r.kind === 'confirm') return `${r.summary}\n${board ? board.name + ' · ' : ''}${flag}`;
   if (r.pending) return `${r.decision.summary.replace(/[\r\n\u2028\u2029]/g, ' ')}\n${board ? board.name + ' · ' : ''}${flag}`;
-  if ((board?.ctx || ctx).placeDir) return formatPlaceMessage(r, board, flag, dir);
+  const { placeDir } = board?.ctx || ctx;
+  if (placeDir) return formatPlaceMessage(r, board, flag, dir) + (fs.existsSync(path.join(placeDir, '分组.json'))
+    ? '\n可以用 place arrange --only <主件> --redo 重新整理某个主件的小件' : '');
   const lines = [`共 ${r.issues.length} 个问题，请分开处理，逐个回复`,
     `${r.id} · ${r.board.version} · routesHash ${r.board.routesHash}`,
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`];

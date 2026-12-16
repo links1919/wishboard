@@ -69,6 +69,7 @@ function editorBoard(local) {
   const { lines, errors, unconnected, nets } = info;
   overlay = vector('g', { class: 'pcb-overlay' }); guide = vector('g', { class: 'pcb-overlay' });
   svg.append(overlay, guide);
+  $('groupsLabel').hidden = !page.place || !info.groups;
   if (page.place) return placeBoard(local);
   for (const line of lines) overlay.append(pathLine(line.pair, '#976006', 3, '11 6'));
   for (const err of errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
@@ -305,11 +306,38 @@ function change(label, now, before, unit = '') {
   return span;
 }
 // 飞线和错误框属于“图”，发给 AI 的图里也要有；其余编辑辅助图形在截图时去掉。
+let groupFocus;
+function focusGroup([x,y]) {
+  groupFocus = page.info.groups?.find(g => page.info.parts.some(({ ref, bbox:b }) =>
+    ref === g.main && x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2))?.main;
+  paintRatsnest();
+}
+function paintGroups() {
+  const boxes = new Map(page.info.parts.map(p => [p.ref,p.bbox]));
+  page.info.groups.forEach(({ main,refs }, i) => {
+    const members = refs.map(id => boxes.get(id)).filter(Boolean);
+    if (!members.length) return;
+    const color = `hsl(${Math.round(i*137.508)%360},75%,38%)`, active = main === groupFocus;
+    const layer = vector('g', { opacity:active || !groupFocus ? 1 : .26 });
+    for (const b of members) {
+      const [x,y] = xy(b.x1,b.y2);
+      layer.append(vector('rect', { x,y, width:b.x2-b.x1, height:b.y2-b.y1, fill:color,
+        'fill-opacity':active ? .44 : .18, stroke:color, 'stroke-width':active ? 6 : 2 }));
+    }
+    const min = k => Math.min(...members.map(b => b[k]))-12, max = k => Math.max(...members.map(b => b[k]))+12;
+    const [x,y] = xy(min('x1'),max('y2'));
+    layer.append(vector('rect', { x,y, width:max('x2')-min('x1'), height:max('y2')-min('y1'),
+      fill:'none', stroke:color, 'stroke-width':active ? 5 : 3, 'stroke-dasharray':'13 8' }),
+      vector('text', { x, y:y-5, fill:color, stroke:'white', 'stroke-width':4, 'paint-order':'stroke', 'font-size':24, 'font-weight':700 }, main));
+    ratsnest.append(layer);
+  });
+}
 function paintRatsnest() {
   ratsnest?.remove();
   if (!page?.place) return;
   const { lines, ground, parts, bad } = page.info;
   ratsnest = vector('g', { class: 'ratsnest', 'pointer-events': 'none' });
+  if (page.info.groups && $('groups').checked) paintGroups();
   if ($('ground').checked) for (const line of ground) ratsnest.append(pathLine(line.pair, '#2f855a', 1.2, '6 5'));
   for (const line of lines) ratsnest.append(pathLine(line.pair, line.power ? '#dc6900' : '#2165bc', line.power ? 2.6 : 1.3));
   for (const ref of bad) {
@@ -325,6 +353,7 @@ function placeBoard(local) {
   lastStats = stats;
   document.body.dataset.stage = 'place';
   $('groundLabel').textContent = '地飞线';
+  $('groups').onchange = () => { groupFocus = null; paintRatsnest(); };
   if (!groundDefault) { $('ground').checked = false; groundDefault = true; }
   paintRatsnest();
   for (const err of info.errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));

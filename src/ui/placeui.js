@@ -14,6 +14,19 @@ const fields = (body, names) => {
 };
 const idPattern = /^r[1-9]\d*$/;
 
+// 只是显示层，分组文件缺失、写入中或损坏时，不能挡住正常编辑。
+function groupOverlay(dir) {
+  const file = path.join(dir, '分组.json');
+  try {
+    if (!fs.lstatSync(file, { throwIfNoEntry:false })?.isFile()) return {};
+    const raw = fs.readFileSync(file, 'utf8'), data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    const groups = data.分组.map(g => ({ main:g.主件, refs:[g.主件, ...g.小组.flatMap(u =>
+      u.成员.filter(m => m.状态 === '确定').map(m => m.位号))] }));
+    for (const u of data.独立小组 || []) groups.push({ main:u.局部主件 || u.成员[0], refs:u.成员 });
+    return { groups, hash:createHash('sha256').update(raw).digest('hex').slice(0,16) };
+  } catch { return {}; }
+}
+
 export function createPlaceSession(ctx, messages, startRoute) {
   const dir = ctx.placeDir;
   fs.mkdirSync(ctx.dir, { recursive: true });
@@ -23,11 +36,18 @@ export function createPlaceSession(ctx, messages, startRoute) {
   function refresh() {
     data ??= load(dir);
     const { raw, rows, sha } = readPlacement(dir);
-    if (model?.sha === sha) return model;
+    const overlay = groupOverlay(dir);
+    if (model?.sha === sha) {
+      model.page.info.groups = overlay.groups;
+      model.page.board.groupHash = overlay.hash;
+      return model;
+    }
     const ev = evaluate(data, rows);
     const history = historyOf(dir, raw);
     const snapshotNo = ev.legal ? findSnapshot(dir, rows) : null;
     const page = pageOf(dir, data, ev, { snapshotNo, rawSha: sha, history });
+    page.info.groups = overlay.groups;
+    page.board.groupHash = overlay.hash;
     model = { sha, raw, rows, ev, page, pick: makePicker(ev.ex.design, ev.ex.geometry), hotspots: [],
       board: { ...page.board, placement: snapshotNo, key: ev.key, stats: ev.stats, legal: ev.legal } };
     draft = draftFor(ctx.dir, model);
@@ -50,7 +70,7 @@ export function createPlaceSession(ctx, messages, startRoute) {
     state() {
       const m = refresh();
       const { version, routesHash, boardHash } = m.page.board;
-      return { ...messages.state(), done: false, board: { version, routesHash, boardHash }, place: info() };
+      return { ...messages.state(), done: false, board: { version, routesHash, boardHash, groupHash:m.page.board.groupHash }, place: info() };
     },
     async post(route, body) {
       let request;

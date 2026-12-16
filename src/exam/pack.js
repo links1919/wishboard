@@ -94,7 +94,8 @@ function material(source, mode, mounting) {
       占位框: f.bbox, 焊盘: f.pads.map(q => ({ ...q, net: q.net ?? null, 类型: q.layer === 12 ? '直插' : '贴片' })) };
   });
   const { design: d, holes } = frame({mounting});
-  return { parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...d.board, 圆角: d.meta.layout.board.cornerRadius,
+  return { positions: Object.fromEntries(sch.parts.map(p => [p.ref, p.position])),
+    parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...d.board, 圆角: d.meta.layout.board.cornerRadius,
     安装孔: holes, 孔参数: mounting, 建议板边距离: 40, 规则: rules } };
 }
 
@@ -243,7 +244,18 @@ try ${manual ? '检查你的走线' : '自动试布（1 个方案）'}并生成�
 `;
 }
 
-function launchers(mode = 'A') {
+const groupGuide = `
+## 分组
+
+以下用 Windows 命令，其他系统把 .\\wish.cmd 换成 ./wish。
+1. 运行 .\\wish.cmd place group，读分组.md。待定未选择时不会自动摆。
+2. 在当前目录写选择.json（如 {"位号":"候选主件位号"}，也可选“独立”，小组任选一员代表整组），运行 .\\wish.cmd place group --choose 选择.json。可累加，--reset 清空。
+3. 先在 placement.json 摆主件，独立小组先摆一个件。没分组的件也要自己摆。
+4. 运行 .\\wish.cmd place arrange。默认只补空位；加 --only 主件位号 限定一组，--redo 重摆小件。检查没放下的清单。
+5. 运行 .\\wish.cmd place check 或在看板上看。arrange 自带一次检查，不占 try 次数。
+`;
+
+function launchers(mode = 'A', grouped = false) {
   const cli = fileURLToPath(new URL('../../bin/wish.js',import.meta.url)).replaceAll('\\','/');
   const win = `node "${cli.replaceAll('%','%%')}"`;
   const unix = `exec node '${cli.replaceAll("'", "'\\''")}'`;
@@ -253,7 +265,9 @@ chcp 65001 >nul
 set "WISH_NO_CLIENT=1"
 if "%~1"=="start" goto start_clock
 ${mode === 'C' ? 'if "%~1"=="route" goto do_route\n' : ''}if not "%~1"=="place" exit /b 2
-if "%~2"=="check" goto check
+${grouped ? `if "%~2"=="group" goto grouping
+if "%~2"=="arrange" goto grouping
+` : ''}if "%~2"=="check" goto check
 if not "%~2"=="try" exit /b 2
 if not [%3]==[] exit /b 2
 ${win} place try
@@ -274,7 +288,10 @@ exit /b %errorlevel%
 :full
 ${win} place check
 exit /b %errorlevel%
-${mode === 'C' ? `:do_route
+${grouped ? `:grouping
+${win} place _group %*
+exit /b %errorlevel%
+` : ''}${mode === 'C' ? `:do_route
 if "%~2"=="review" goto run_route
 if "%~2"=="plan-check" goto run_route
 exit /b 2
@@ -287,7 +304,8 @@ export WISH_NO_CLIENT=1
 case "$1" in
   start) [ "$#" = 1 ] || exit 2; ${unix} place start ;;
   place)
-    if [ "$#" = 4 ] && [ "$2" = check ] && [ "$3" = --zoom ]; then
+${grouped ? `    case "$2" in group|arrange) ${unix} place _group "$@" ;; esac
+` : ''}    if [ "$#" = 4 ] && [ "$2" = check ] && [ "$3" = --zoom ]; then
       case "$4" in @*) ${unix} place check --zoom "$4" ;; *) exit 2 ;; esac
     fi
     [ "$#" = 2 ] || exit 2
@@ -302,8 +320,8 @@ esac
   return { 'wish.cmd':cmd.replaceAll('\n','\r\n'), wish:sh };
 }
 
-export function pack(source, out, mode = 'A', holes = {}) {
-  if (!['A','B','C'].includes(mode) || arguments.length > 4 || !holes || typeof holes !== 'object' || Array.isArray(holes)) throw Error('只接受副本、输出目录、方式 A、B 或 C 和孔参数');
+export function pack(source, out, mode = 'A', holes = {}, grouped = false) {
+  if (!['A','B','C'].includes(mode) || arguments.length > 5 || typeof grouped !== 'boolean' || !holes || typeof holes !== 'object' || Array.isArray(holes)) throw Error('只接受副本、输出目录、方式 A、B 或 C 和孔参数');
   const mounting = {};
   for (const [k,v] of Object.entries(holes)) {
     if (!['edge','drill','pad'].includes(k) || !Number.isFinite(v) || v <= 0) throw Error('孔参数须为正数（mm）');
@@ -312,13 +330,14 @@ export function pack(source, out, mode = 'A', holes = {}) {
   const dir = external(out);
   const data = material(source, mode, mounting);
   const files = {
-    '任务说明.md': task(data),
+    '任务说明.md': task(data) + (grouped ? groupGuide : ''),
+    ...(grouped && { '原理图位置.json': json(data.positions) }),
     ...(mode === 'C' ? { '改线说明.md': routeGuide() } : {}),
     '器件.json': json(data.parts),
     '网络.json': json(data.nets),
     '板子.json': json(data.board),
     'placement.json': json(data.parts.map(p => ({ ref: p.位号, x: null, y: null, rot: null, side: null }))),
-    ...launchers(mode)
+    ...launchers(mode, grouped)
   };
   if (mode === 'B') files['routes.json'] = json({ tracks: [], vias: [] });
   fs.mkdirSync(path.dirname(dir), { recursive: true });

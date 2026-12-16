@@ -98,3 +98,23 @@ test('答案按同网焊盘边距、不同主件取前二；背面同投影、�
   assert.deepEqual(b.答案, ['独立']);
   assert.deepEqual(c.距离, []);
 });
+
+test('局部主件先收私网支路，再按自身信号选择、确定或独立', () => {
+  const q = part('Q1','gate','drain','Z'), r = part('R1','gate','P');
+  const g = run(q,r,part('U1','drain'),part('CN1','drain'));
+  const unit = sets(g,'CN1')[0];
+  assert.equal(unit.局部主件,'Q1');
+  assert.deepEqual(unit.成员.map(m => m.位号),['Q1','R1']);
+  assert.deepEqual(unit.成员[0].候选,['CN1','U1']);
+  assert.equal(member(run(q,r,part('U1','drain')),'U1').状态,'确定');
+  assert.deepEqual(run(q,r).独立小组[0].成员,['Q1','R1']);
+});
+
+test('跨电源看单负载，两边都共用则待定；跨地独立，机械和全空脚不计', () => {
+  const parts = [part('L1','P','Q'),part('U1','P'),part('U2','P'),part('U3','Q')];
+  assert.equal(member(run(...parts),'U3').状态,'确定');
+  const g = run(...parts,part('U4','Q'),part('R1','Z','AGND'),part('MH1','Z'),part('U5','NC'));
+  assert.deepEqual(member(g,'U1').候选,['U1','U2','U3','U4']);
+  assert.equal(g.独立小组[0].理由,'地之间的连接点，按接地规划放');
+  assert.deepEqual(g.不计.map(x => x.位号),['MH1','U5']);
+});

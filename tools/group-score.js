@@ -42,6 +42,15 @@ export function evaluate(result, answers) {
     byId.set(id, { 状态: '独立', 首选: '独立', 理由: set.理由, 同组: set.成员 });
   }
   for (const p of result.没分组) byId.set(p.位号, { ...p, 状态: '没分组' });
+  // 局部小件评直接归属；局部主件自己评上一级。两层各按位号计一次。
+  for (const set of [...result.分组.flatMap(g => g.小组), ...result.独立小组]) {
+    if (!set.局部主件) continue;
+    for (const member of set.成员) {
+      const id = member.位号 ?? member;
+      if (id !== set.局部主件) byId.set(id, { 状态: '确定', 首选: set.局部主件, 理由: `私网归 ${set.局部主件}` });
+    }
+  }
+  for (const p of result.不计 || []) byId.set(p.位号, { ...p, 状态: '不计', 首选: '不计' });
   const rows = answers.map(a => {
     const p = byId.get(a.位号);
     if (!p) throw Error(`${a.位号} 的主件分类或位号与输入不一致`);
@@ -50,9 +59,10 @@ export function evaluate(result, answers) {
     return { ...a, ...p, 命中: hit, 首选正确: first };
   });
   const count = (status, key) => rows.filter(r => r.状态 === status && (!key || r[key])).length;
+  const total = rows.length - count('不计');
   const certain = count('确定'), ok = count('确定', '命中');
-  return { 统计: { 非主件: rows.length, 确定: certain, 确定正确: ok, 确定正确率: certain ? ok / certain : null,
-    确定覆盖率: rows.length ? certain / rows.length : null, 待定: count('待定'), 候选命中: count('待定', '命中'),
+  return { 统计: { 非主件: total, 确定: certain, 确定正确: ok, 确定正确率: certain ? ok / certain : null,
+    确定覆盖率: total ? certain / total : null, 待定: count('待定'), 候选命中: count('待定', '命中'),
     首选正确: count('待定', '首选正确'), 独立: count('独立'), 独立正确: count('独立', '命中'), 没分组: count('没分组'),
     没分组中答案独立: rows.filter(r => r.状态 === '没分组' && r.答案.includes('独立')).length }, 明细: rows };
 }
