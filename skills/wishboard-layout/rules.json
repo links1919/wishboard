@@ -342,6 +342,74 @@
       "baselineFinding": "基线 LI-ION CHARGER TP4056 块填充率仅 15.8 % 且 R3、C2 掉队（距其余无源件 174.3 mil > 150 mil）；BATTERY + PROTECTION 块填充率 19.7 % < 25 %，不通过。"
     },
     {
+      "id": "WL-PART-008",
+      "title": "去耦电源端朝脚",
+      "category": "partition",
+      "priority": "P2",
+      "severity": "should",
+      "appliesWhen": "有确定分组和焊盘几何的摆放",
+      "rationale": "缩短高频供电回路",
+      "howToApply": "电源焊盘到主件最近同网电源脚的距离严格小于地端到该脚的距离",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "电源焊盘到主件最近同网电源脚的距离严格小于地端到该脚的距离。阈值为 WishBoard 默认值，待校准。",
+        "limits": "按实际坐标和网络推断，不读取代摆结果；几何判断不代表已经布通。"
+      },
+      "source": "作者 2026-12-16 采纳的做法（队友工具的思路）；阈值为 WishBoard 默认值，待校准"
+    },
+    {
+      "id": "WL-PART-009",
+      "title": "并联去耦小容量在内",
+      "category": "partition",
+      "priority": "P2",
+      "severity": "should",
+      "appliesWhen": "有确定分组和焊盘几何的摆放",
+      "rationale": "让高频旁路优先贴近芯片",
+      "howToApply": "共用同一目标电源脚且容量可比较时，小容量电源焊盘严格更近",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "共用同一目标电源脚且容量可比较时，小容量电源焊盘严格更近。阈值为 WishBoard 默认值，待校准。",
+        "limits": "按实际坐标和网络推断，不读取代摆结果；几何判断不代表已经布通。"
+      },
+      "source": "作者 2026-12-16 采纳的做法（队友工具的思路）；阈值为 WishBoard 默认值，待校准"
+    },
+    {
+      "id": "WL-PART-010",
+      "title": "组内引线不交叉",
+      "category": "partition",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "有确定分组和焊盘几何的摆放",
+      "rationale": "保持沿排次序，减少换层",
+      "howToApply": "每件从目标脚到信号焊盘的直线段不得在内部相交，串联件沿私网逐级判断",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "每件从目标脚到信号焊盘的直线段不得在内部相交，串联件沿私网逐级判断。阈值为 WishBoard 默认值，待校准。",
+        "limits": "按实际坐标和网络推断，不读取代摆结果；几何判断不代表已经布通。"
+      },
+      "source": "作者 2026-12-16 采纳的做法（队友工具的思路）；阈值为 WishBoard 默认值，待校准"
+    },
+    {
+      "id": "WL-PART-011",
+      "title": "组外直出通道畅通",
+      "category": "partition",
+      "priority": "P7",
+      "severity": "should",
+      "appliesWhen": "有确定分组和焊盘几何的摆放",
+      "rationale": "给离开模块的网络留路",
+      "howToApply": "引脚或串联末端朝组外同网焊盘重心直出至组框，线宽加两侧间距内不得压同层成员；地由铺铜处理",
+      "check": {
+        "auto": true,
+        "implemented": true,
+        "method": "引脚或串联末端朝组外同网焊盘重心直出至组框，线宽加两侧间距内不得压同层成员；地由铺铜处理。阈值为 WishBoard 默认值，待校准。",
+        "limits": "按实际坐标和网络推断，不读取代摆结果；几何判断不代表已经布通。"
+      },
+      "source": "作者 2026-12-16 采纳的做法（队友工具的思路）；阈值为 WishBoard 默认值，待校准"
+    },
+    {
       "id": "WL-PWR-001",
       "title": "去耦电容紧贴 IC 电源引脚",
       "category": "power",

@@ -219,7 +219,8 @@ function formatPlaceMessage(r, board, flag, dir, placeDir) {
   lines.push('', `全部问题都出完方案后：node bin/wish.js ui reply ${flag} --request ${r.id} --file reply.json（问题里写 "placement": "编号"）。`);
   const enabled = assist(dir);
   if (enabled && fs.existsSync(path.join(placeDir, '分组.json'))) {
-    lines.push(`要整理某个主件的小件：先把出发摆放复制成新摆放，运行 node bin/wish.js place arrange ${flag} --file 新摆放.json --out 新摆放.json --only <主件> --redo（可加 --side top|bottom），再 place propose。`,
+    lines.push(`要整理某个主件的小件：先把出发摆放复制成新摆放，运行 node bin/wish.js place arrange ${flag} --file 新摆放.json --out 新摆放.json --only <主件> --redo（可加 --side top|bottom、--targets 目标.json），再 place propose。`,
+      `整组移动可用 node bin/wish.js place move-group ${flag} --file 新摆放.json --out 新摆放.json --group <主件> --by 50,0（可加 --rotate 90）。`,
       '挪了主件以后，对这个主件再跑一次上面的命令，它的小件会跟过去。',
       '不要直接改 placement.json，也不要用不带 --file 的 arrange。');
   } else lines[lines.length - 1] += '不要直接改 placement.json。';

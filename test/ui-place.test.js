@@ -133,7 +133,7 @@ test('看板和 ui wait 使用发送时的布局检查，最多列八条失败',
   assert.equal(advice.length,1);
   await ask(web);
   const got = await queue(ctx.dir).wait(0);
-  assert.doesNotMatch(formatMessage(got,ctx), /place arrange|wish tidy|wishboard-layout/);
+  assert.doesNotMatch(formatMessage(got,ctx), /place arrange|place move-group|wish tidy|wishboard-layout/);
   const { board } = got.request;
   assert.deepEqual(board.layoutFailures,layout.failures);
   assert.equal(formatMessage(got,ctx).split(advice[0]).length,2);
@@ -536,7 +536,7 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   const id = await ask(web);
   assert.equal(web.page.place.aiArrange,false);
   const copy = async () => (await web.post('copy',{ id })).text;
-  assert.doesNotMatch(await copy(),/place arrange|wish tidy|wishboard-layout/);
+  assert.doesNotMatch(await copy(),/place arrange|place move-group|wish tidy|wishboard-layout/);
   const toggle = async enabled => assert.equal((await web.post('ai-arrange',{ enabled })).enabled,enabled);
   await toggle(true);
   assert.equal(read(path.join(dir,'ui','assist.json')).enabled,true);
@@ -544,6 +544,7 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   assert.equal(reopened.page.place.aiArrange,true);
   const text = await copy();
   assert.ok(text.includes(`node bin/wish.js place arrange --place "${dir}" --file 新摆放.json --out 新摆放.json --only <主件> --redo`));
+  assert.match(text,/--targets .*\n.*place move-group .*--group <主件> --by/);
   assert.match(text,/--side top\|bottom[\s\S]*挪了主件[\s\S]*不要直接改 placement.json，也不要用不带 --file 的 arrange/);
   assert.equal(text.split('\n').filter(l => /place arrange/.test(l) && !l.includes('--file')).length,0);
   let message;
@@ -553,7 +554,7 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   assert.match(message,/wishboard-layout\/references/);
   await toggle(false);
   assert.equal((await reopened.state()).place.aiArrange,false);
-  assert.doesNotMatch(await copy(),/place arrange|wish tidy|wishboard-layout/);
+  assert.doesNotMatch(await copy(),/place arrange|place move-group|wish tidy|wishboard-layout/);
   assert.deepEqual((await web.refresh()).info.groups,[{ main:'J1',refs:['J1','C1'] }]);
   await toggle(true);
   fs.unlinkSync(file);

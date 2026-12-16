@@ -5,7 +5,7 @@ import { DEFAULT_RULES, loadRules } from '../lint/load.js';
 const rulesDoc = loadRules(DEFAULT_RULES);
 // 白名单：新增的走线或铺铜规则不会因为没有布线就被误计为通过。
 const placementRules = {
-  MECH: [1,2,3,5,6,8], OUT: [1,2,3], PART: [1,2,3,4,5,6,7],
+  MECH: [1,2,3,5,6,8], OUT: [1,2,3], PART: [1,2,3,4,5,6,7,8,9,10,11],
   PWR: [1,4,5,6,7], THM: [2], SIG: [2,5], DFM: [1,2,3,4,5]
 };
 const only = Object.entries(placementRules).flatMap(([group, ids]) =>

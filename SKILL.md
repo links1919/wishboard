@@ -85,6 +85,6 @@ wish status --work <目录>    # 十个步骤的状态
 - 用户的话不能越过 DRC、must 级规则和锁定约束。冲突时说明原因，请用户决定下一步。
 
 ## 辅助模式（弱模型用）
-
 默认关。模型需要分步引导时，用户可在看板打开，或用 `wish assist on --dir review`（`off` 关闭、`status` 查询；摆放和工作目录分别用 `--place`、`--work`）。
 仅在开启时推荐阅读 [布局做法](skills/wishboard-layout/references/)，并按提示选择代摆小件、自动整理、布线规划与自解释。开关不限制手动调用，也不改变检查和十步流程的步骤卡。
+在副本上用 `place arrange --targets` 指定目标脚，或用 `place move-group` 刚性移动确定组，见[局部摆件](docs/arrange.md)。

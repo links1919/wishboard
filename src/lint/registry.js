@@ -6,10 +6,11 @@ import { rules as power } from './power.js';
 import { rules as thermal } from './thermal.js';
 import { rules as signal } from './signal.js';
 import { rules as routing } from './routing.js';
+import { rules as local } from './local.js';
 import { rules as dfm } from './dfm.js';
 
 export const IMPLEMENTATIONS = Object.freeze({
-  ...mechanical, ...outline, ...partition, ...power, ...thermal, ...signal, ...routing, ...dfm
+  ...mechanical, ...outline, ...partition, ...power, ...thermal, ...signal, ...routing, ...dfm, ...local
 });
 
 /** 核对 rules.json 与实现是否一一对应，返回警告列表。 */

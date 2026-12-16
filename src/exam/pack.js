@@ -251,7 +251,7 @@ const groupGuide = `
 1. 运行 .\\wish.cmd place group，读分组.md。待定未选择时不会自动摆。
 2. 在当前目录写选择.json（如 {"位号":"候选主件位号"}，也可选“独立”，小组任选一员代表整组），运行 .\\wish.cmd place group --choose 选择.json。可累加，--reset 清空。
 3. 先在 placement.json 摆主件，独立小组先摆一个件。没分组的件也要自己摆。
-4. 运行 .\\wish.cmd place arrange。默认只补空位；加 --only 主件位号 限定一组，--redo 重摆小件，放不下保留原位。配合 --only 可加 --side top 或 --side bottom 重摆整组小件到指定面（直插件只能正面）；检查没放下的清单。
+4. 运行 .\\wish.cmd place arrange。默认只补空位；加 --only 主件位号 限定一组，--redo 重摆小件，放不下保留原位。配合 --only 可加 --side top 或 --side bottom 重摆整组小件到指定面（直插件只能正面）；可用 --targets 目标.json 指定同网目标脚（如 {"C5":"U2.40"}）。检查没放下的清单和 placement.json.details.json。
 5. 运行 .\\wish.cmd place check 或在看板上看。arrange 自带一次检查，不占 try 次数。
 `;
 

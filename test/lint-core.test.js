@@ -27,9 +27,9 @@ test('rules.json 与实现一一对应：auto = true 的规则都有实现，imp
   }
 });
 
-test('规则总数 64 条，其中 auto = true 51 条', () => {
-  assert.equal(RULES.rules.length, 64);
-  assert.equal(RULES.rules.filter((r) => r.check.auto).length, 51);
+test('规则总数 68 条，其中 auto = true 55 条', () => {
+  assert.equal(RULES.rules.length, 68);
+  assert.equal(RULES.rules.filter((r) => r.check.auto).length, 55);
 });
 
 test('rules.json 中 auto = true 的规则没有实现时，启动时给出警告', () => {

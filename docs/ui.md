@@ -18,6 +18,8 @@
 
 开启后，`wait` 和“复制给 AI”按阶段附加整理、布局参考或布线规划与自解释提示；已有 `分组.json` 时才附代摆命令。缺分组可先运行 `node bin/wish.js place group --place <摆放目录>`。关闭不影响手动调用和检查证据。直接对文件运行的 `lint-pcb` 和 `verify` 可用 `--assist` 临时开启。
 
+分组后可在副本上用 `place arrange --targets 目标.json` 调整引脚，或 `place move-group --group U2 --by 50,0 --rotate 90` 整组移动；[局部摆件](arrange.md) 明细在 `<输出>.details.json`。
+
 **辅助模式下的看板重排示例**：先把出发摆放复制成 `新摆放.json`，只在副本上挪主件，再整理它的小件（可加 `--side top|bottom`）：
 
 ```sh

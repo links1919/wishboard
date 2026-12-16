@@ -18,7 +18,7 @@ import {
 import { placementView, writePlacement } from '../placement/view.js';
 import { parseArgs } from '../cli/args.js';
 import { resolveGroups, describeGroups } from '../placement/choices.js';
-import { arrange } from '../placement/arrange.js';
+import { arrange,moveGroup } from '../placement/arrange.js';
 import { load, read, json } from './pack.js';
 import { layoutChecks, layoutText } from '../placement/checks.js';
 import { check, frame, positionedFrame } from './placement.js';
@@ -308,15 +308,20 @@ function grouping(dir, cmd, opts, entry) {
 // 看板候选只读考场，不进入 attempt 的计时、日志、预览和快照流程。
 export function arrangeFile(dir, opts) {
   const out = path.resolve(opts.out);
+  const detail = out + '.details.json';
+  plain(detail);
   const target = plain(out) ? fs.realpathSync(out) : path.join(fs.realpathSync(path.dirname(out)), path.basename(out));
   const relative = path.relative(fs.realpathSync(dir), target);
-  if (/^(placement\.json|记录\.jsonl|摆放历史([\\/].*)?)$/i.test(relative)) throw Error('--out 不能覆盖当前摆放、记录或摆放历史');
+  if (/^placement\.json$/i.test(path.basename(target)) || /^(placement\.json|记录\.jsonl|摆放历史([\\/].*)?)$/i.test(relative)) throw Error('--out 不能覆盖当前摆放、记录或摆放历史');
   const groups = grouping(dir, 'arrange', opts, {});
   const data = load(dir);
-  const { rows, summary } = arrange(data, read(opts.file), groups, { ...opts, assist: assist(path.join(dir, 'ui')) });
+  const execute = opts.group ? moveGroup : arrange;
+  const { rows, summary, details } = execute(data, read(opts.file), groups, { ...opts,
+    targets:opts.targets===undefined ? undefined : read(opts.targets), assist:assist(path.join(dir,'ui')) });
   const errors = check(data, rows);
+  save(detail, Buffer.from(json({...details,errors})));
   save(out, Buffer.from(json(rows)));
-  return { ok: !errors.length, text: [summary, errors.length ? '检查不合法：' : '检查合法', ...errors].join('\n') };
+  return { ok: !errors.length, text: [summary,errors.length ? '检查不合法：'+errors.join('；') : '检查合法'].join('\n') };
 }
 
 export function attempt(dir, cmd, zoom = null, status, opts = {}) {
@@ -336,19 +341,23 @@ export function attempt(dir, cmd, zoom = null, status, opts = {}) {
       if (used >= 8) throw Error('try 最多 8 次，已用完');
     }
     if (grouped && opts.argv) opts = parseArgs(opts.argv, cmd === 'group'
-      ? { values:['choose'], flags:['reset'] } : { values:['only','side'], flags:['redo'] });
+      ? { values:['choose'], flags:['reset'] } : { values:['only','side','targets'], flags:['redo'] });
     const groups = grouped && grouping(dir, cmd, opts, entry);
     if (cmd === 'group') return `已写分组.json、分组.md，${groups.主件.length} 个主件，${Object.keys(entry.选择).length} 组已选。`;
     if (!raw && cmd !== 'check') throw Error('缺少 placement.json');
     const data = load(dir);
     if (cmd === 'arrange') {
+      if (opts.targets!==undefined) opts.targets = read(assertPlainExamFile(dir,opts.targets));
       const result = arrange(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')), groups, { ...opts, assist: assist(path.join(dir, 'ui')) });
       const updated = json(result.rows);
+      const detail = file+'.details.json';
+      plain(detail);
+      save(detail,Buffer.from(json({...result.details,errors:check(data,result.rows)})));
       fs.writeFileSync(file, updated);
       entry.SHA256 = createHash('sha256').update(updated).digest('hex');
       entry.整理 = { 仅: opts.only, 指定面: opts.side, 重摆: !!(opts.redo || opts.side), 摘要: result.summary };
-      try { return result.summary + '\n' + placementCheck(dir, data, updated, entry, log, null); }
-      catch (e) { throw Error(result.summary + '\n' + e.message); }
+      try { return result.summary + '\n' + placementCheck(dir,data,updated,entry,log,null).replace(/[\r\n]+/g,'；'); }
+      catch (e) { throw Error(result.summary + '\n' + e.message.replace(/[\r\n]+/g,'；')); }
     }
     if (cmd === 'check') {
       if (zoom) entry.区域 = zoom;
