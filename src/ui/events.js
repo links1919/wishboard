@@ -169,7 +169,7 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
   if (r.pending) return `${r.decision.summary.replace(/[\r\n\u2028\u2029]/g, ' ')}\n${board ? board.name + ' · ' : ''}${flag}`;
   const { placeDir } = board?.ctx || ctx;
   if (placeDir) return formatPlaceMessage(r, board, flag, dir) + (fs.existsSync(path.join(placeDir, '分组.json'))
-    ? '\n可以用 place arrange --only <主件> --redo 重新整理某个主件的小件' : '');
+    ? '\n可以用 place arrange --only <主件> --redo 重新整理某个主件的小件。\n配合 --only 可加 --side top 或 --side bottom 重摆整组小件到指定面，直插件只能正面。' : '');
   const lines = [`共 ${r.issues.length} 个问题，请分开处理，逐个回复`,
     `${r.id} · ${r.board.version} · routesHash ${r.board.routesHash}`,
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`];

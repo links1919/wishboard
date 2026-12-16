@@ -118,3 +118,21 @@ test('跨电源看单负载，两边都共用则待定；跨地独立，机械�
   assert.equal(g.独立小组[0].理由,'地之间的连接点，按接地规划放');
   assert.deepEqual(g.不计.map(x => x.位号),['MH1','U5']);
 });
+
+test('去耦候选只跨一只电感或磁珠，到另一条电源或私有开关节点；间接唯一仍待定', () => {
+  const c = part('C1','P','Z');
+  for (const [id,net] of [['FB1','Q'],['L1','sw']]) {
+    const filter = part(id,net,'P'), source = part('U1',net,'Z');
+    const find = (...extra) => run(c,filter,source,...extra).分组.flatMap(g => g.小组)
+      .find(u => u.类型 === '去耦电容')?.成员[0];
+    assert.equal(find().状态,'待定');
+    assert.deepEqual(find().候选,['U1']);
+    assert.deepEqual(find(part('U2','P'),part('U3','other'),part('L2',net,'other')).候选,net === 'Q' ? ['U2','U1'] : undefined);
+    assert.deepEqual(find(part('U2','P')).候选,['U2','U1']);
+    assert.ok(find().理由.includes(id));
+  }
+  for (const bridge of [part('R1','P','Q'),part('L1','P','Z'),part('FB1','P','Q','NC')]) {
+    const g = run(c,bridge,part('U1','P'),part('U2','Q','Z'));
+    assert.equal(sets(g,'U1').find(u => u.类型 === '去耦电容').成员[0].状态,'确定');
+  }
+});

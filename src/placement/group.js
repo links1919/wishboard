@@ -116,6 +116,18 @@ export function group({ parts, powers, nets }, { positions = {} } = {}) {
     const type = transistor ? '局部主件' : divider ? '分压支路' : across ? '跨电源' : cap ? '去耦电容' : crystal ? '晶振及负载' : items.length > 1 ? '串联链' : '单件';
     const links = unique(cap || across ? rails : (transistor ? ctx.pinNets(first) : pins).filter(signal)).sort(natural);
     let targets = unique(links.flatMap(onMain));
+    // 只跨一只两脚电感/磁珠。另一端可能是电源轨，也可能是仅接主件和电感的开关节点。
+    // 不合并两条网，不跨地、不穿过任意信号总线，间接关系只能作为待选依据。
+    const via = [];
+    if (cap) for (const filter of onNet.get(rails[0])) {
+      if (!['inductor','ferrite'].includes(filter.kind) || Object.keys(filter.pins).length !== 2) continue;
+      const other = ctx.pinNets(filter).find(n => n !== rails[0] && !ground(n));
+      if (!other || (!supply(other) && onNet.get(other).length !== 2)) continue;
+      for (const main of onMain(other)) if (!targets.includes(main)) {
+        targets.push(main);
+        via.push(`${filter.id} → ${other} → ${main.id}`);
+      }
+    }
     if (across) {
       // 两侧各一个不同主件时，单靠网表分不出输入端和负载端，保留两者。
       const isolated = unique(rails.map(onMain).filter(v => v.length === 1).flat());
@@ -140,11 +152,12 @@ export function group({ parts, powers, nets }, { positions = {} } = {}) {
     candidates.sort((a, b) => a.distance - b.distance || b.pins - a.pins || byId(a, b));
     const refs = candidates.map(c => c.id);
     if (divider) refs.push('独立');
-    const pending = refs.length > 1;
+    const pending = refs.length > 1 || via.length > 0;
     const order = '同页最近符号距离升序（跨页或缺失记 —），再按相关脚数降序、位号自然序：' +
       candidates.map(c => `${c.id}(${Number.isFinite(c.distance) ? c.distance.toFixed(1) : '—'}/${c.pins}脚)`).join('、');
     const evidence = across ? `跨电源 ${rails.join('、')}，按单负载优先筛选后` : cap ? `去耦电容一脚接 ${rails[0]}、一脚接地，该电源` : `${type}经信号 ${links.join('、')}`;
-    const reason = `${ids} ${evidence}${pending ? `连接多个主件 ${refs.join('、')}，待定` : `只连 ${refs[0]}，归 ${refs[0]}`}。`;
+    const relation = via.length ? `经 ${via.join('、')} 补充候选，待定` : pending ? `连接多个主件 ${refs.join('、')}，待定` : `只连 ${refs[0]}，归 ${refs[0]}`;
+    const reason = `${ids} ${evidence}${relation}。`;
     groups.get(refs[0]).小组.push({ 类型: type, ...nested, ...(crystal && { 核心: crystal.id }), 成员: items.map(p => ({
       位号: p.id, 状态: pending ? '待定' : '确定', 理由: reason, ...(pending && { 候选: refs, 排序依据: order })
     })) });

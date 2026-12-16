@@ -511,7 +511,7 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   assert.ok((await web.state()).board.groupHash);
   assert.deepEqual((await web.refresh()).info.groups,[{ main:'J1',refs:['J1','C1'] }]);
   const id = await ask(web);
-  assert.match((await web.post('copy',{ id })).text,/place arrange --only <主件> --redo/);
+  assert.match((await web.post('copy',{ id })).text,/place arrange --only <主件> --redo[\s\S]*--side top.*--side bottom/);
   fs.unlinkSync(file);
   assert.equal((await web.refresh()).info.groups,undefined);
   assert.doesNotMatch((await web.post('copy',{ id })).text,/place arrange/);

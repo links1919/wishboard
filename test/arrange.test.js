@@ -106,9 +106,10 @@ test('考场默认逐字节相同；分组版白名单、位置、选择重置�
     assert.doesNotMatch(fs.readFileSync(path.join(a,f),'utf8'),/\bgroup\b/);
     assert.match(fs.readFileSync(file(f),'utf8'),/\bgroup\b[\s\S]*arrange/);
   }
+  assert.match(fs.readFileSync(file('任务说明.md'),'utf8'),/--side top.*--side bottom/);
   assert.equal(read(file('原理图位置.json')).C1.x,500);
   const win = process.platform === 'win32';
-  const run = args => spawnSync(win ? 'cmd.exe' : 'sh',win ? ['/d','/c','wish.cmd','place',...args] : ['./wish','place',...args],{cwd:dir,windowsHide:true});
+  const run = args => spawnSync(win ? 'cmd.exe' : 'sh',win ? ['/d','/c','.\\wish.cmd','place',...args] : ['./wish','place',...args],{cwd:dir,windowsHide:true});
   assert.notEqual(run(['group','--place','..']).status,0);
   assert.notEqual(run(['group','--choose','../a/placement.json']).status,0);
   assert.equal(run(['group']).status,0);
@@ -118,8 +119,96 @@ test('考场默认逐字节相同；分组版白名单、位置、选择重置�
   attempt(dir,'group',null,null,{reset:true});
   assert.equal(read(file('分组.json')).选择,undefined);
   fs.writeFileSync(file('placement.json'),json(baseline(load(dir))));
-  assert.equal(run(['arrange','--only','J1','--redo']).status,0);
+  assert.equal(run(['arrange','--only','J1','--redo','--side','top']).status,0);
   const log = fs.readFileSync(file('记录.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(log.map(e => e.命令),[...Array(5).fill('group'),'arrange']);
+  assert.equal(log.at(-1).整理.指定面,'top');
   assert.equal(log.at(-1).摆放编号,'001');
+});
+
+test('允许压同网通道；--only 也要避开其他主件的异网通道，通孔两面都避开', () => {
+  const root = part('U1',[['a',85,0]],200,200), r = two('R1','a','Z');
+  const input = [at('U1',300,400),at('U2',500,400)];
+  // U1 的同网通道向右到 550，U2 的异网通道向左覆盖整个缝隙，宽 60+2×6。
+  const other = part('U2',[['b',-20,0]],60,200);
+  other.焊盘[0].height = 60;
+  const d = dataOf(root,r,other), g = resolveGroups(d);
+  const run = (rows,side) => arrange(d,rows,g,{only:'U1',side}).rows;
+  const same = pick(run(input.slice(0,1),'top'),'R1');
+  assert.equal(same.y,400); assert.ok(same.x > 400 && same.x < 470);
+  const rows = run(input,'top'), placed = pick(rows,'R1');
+  assert.deepEqual(check(d,rows),[]);
+  assert.ok(Math.abs(placed.y-400) >= 36 + (placed.rot%180 ? 30 : 15));
+  assert.equal(json(rows),json(run(input,'top')));
+  assert.equal(pick(run(input,'bottom'),'R1').y,400);
+  // 改成背面放置、旋转 180°，镜像与旋转后仍向左出线；正面此时没有异网通道。
+  const flipped = [input[0],{ ...at('U2',500,400,'bottom'), rot:180 }];
+  assert.deepEqual(pick(run(flipped,'top'),'R1'),same);
+  assert.notEqual(pick(run(flipped,'bottom'),'R1').y,400);
+  other.焊盘[0].layer = 12;
+  const back = pick(run(input,'bottom'),'R1');
+  assert.ok(Math.abs(back.y-400) >= 51 || back.x < 320);
+});
+
+test('--side 要指定主件，已摆的贴片整组换面，直插不能翻到背面', () => {
+  const d = dataOf(two('U1','a','b'),two('R1','a','Z'),two('R2','b','Z'),two('U2','c','d'),two('R3','c','Z'));
+  const input = [at('U1',300,350),at('R1',105,75),at('U2',900,400),at('R3',980,400)], g = resolveGroups(d);
+  const run = (opts,rows=input) => arrange(d,rows,g,opts).rows;
+  assert.throws(() => run({side:'bottom'}),/--only/);
+  assert.throws(() => run({only:'U1',side:'left'}),/top.*bottom/);
+  const back = run({only:'U1',side:'bottom'});
+  const front = run({only:'U1',side:'top'},back);
+  for (const rows of [back,front]) {
+    assert.deepEqual(check(d,rows),[]);
+    for (const id of ['R1','R2']) assert.equal(pick(rows,id).side,rows === back ? 'bottom' : 'top');
+    for (const id of ['U1','U2','R3']) assert.deepEqual(pick(rows,id),pick(input,id));
+  }
+  d.parts[2].焊盘[0].layer = 12;
+  assert.throws(() => run({only:'U1',side:'bottom'}),/R2.*直插/);
+  assert.equal(pick(run({only:'U1',side:'top'}),'R2').side,'top');
+});
+
+test('--redo 及强制换面放不下时保留原位，先摆的件不得占用退路', () => {
+  const d = dataOf(part('U1',[['a',-365,0],['b',0,0]],760,760),two('R1','a','Z'),two('R2','b','Z'),part('U2',[['c',0,0]],760,760));
+  const input = [at('U1',600,400),at('U2',600,400,'bottom'),{ ...at('R2',190,400), note:'手摆' }];
+  for (const opts of [{redo:true},{only:'U1',side:'bottom'}]) {
+    const result = arrange(d,input,resolveGroups(d),opts);
+    assert.deepEqual(pick(result.rows,'R2'),input[2]);
+    assert.match(result.summary,/R2.*保留原位/);
+    assert.deepEqual(check(d,result.rows),[]);
+  }
+});
+
+// 右侧仅剩 140 mil，U1.2 和 U1.3 之间的通道空隙不足以容纳 R1。
+function tightBoard() {
+  const u = part('U1',[['a',75,0],['b',80,-55],['c',80,55]],180,220);
+  u.焊盘[0].layer = 12;
+  u.焊盘[1].height = u.焊盘[2].height = 90;
+  const d = dataOf(u,two('R1','a','Z')), input = [at('U1',90,110)];
+  d.board.width = 320; d.board.height = 220;
+  return {u,d,input};
+}
+
+test('正面无解先严格试背面，摆放和摘要与放宽通道前逐字节相同', () => {
+  const {d,input} = tightBoard();
+  const res = arrange(d,input,resolveGroups(d));
+  assert.equal(json(res.rows),json([...input,{ ref:'R1', x:210, y:110, rot:180, side:'bottom' }]));
+  assert.equal(res.summary,'放了 1 件，其中背面 1 件；没放 0 件。');
+  assert.deepEqual(check(d,res.rows),[]);
+});
+
+test('两面都无空通道才按压脚数、距离选位，摘要列出异网脚', () => {
+  const {u,d,input} = tightBoard();
+  u.焊盘[1].layer = u.焊盘[2].layer = 12;
+  u.焊盘.push({ ...u.焊盘[1], num:'4', net:'d', at:[50,0], layer:1, height:200 });
+  const g = resolveGroups(d);
+  const res = arrange(d,input,g);
+  assert.deepEqual(check(d,res.rows),[]);
+  // 最近的 (210,110) 压两脚；正面还会多压 U1.4。
+  assert.deepEqual(pick(res.rows,'R1'),{ref:'R1',x:210,y:95,rot:180,side:'bottom'});
+  assert.match(res.summary,/R1：压了 U1\.2 的出线通道$/);
+  const top = arrange(d,input,g,{only:'U1',side:'top'});
+  assert.deepEqual(check(d,top.rows),[]);
+  assert.equal(pick(top.rows,'R1').side,'top');
+  assert.match(top.summary,/R1：压了 U1\.2、U1\.4 的出线通道$/);
 });

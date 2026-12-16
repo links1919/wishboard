@@ -321,7 +321,7 @@ export function attempt(dir, cmd, zoom = null, status, opts = {}) {
       if (used >= 8) throw Error('try 最多 8 次，已用完');
     }
     if (grouped && opts.argv) opts = parseArgs(opts.argv, cmd === 'group'
-      ? { values:['choose'], flags:['reset'] } : { values:['only'], flags:['redo'] });
+      ? { values:['choose'], flags:['reset'] } : { values:['only','side'], flags:['redo'] });
     const groups = grouped && grouping(dir, cmd, opts, entry);
     if (cmd === 'group') return `已写分组.json、分组.md，${groups.主件.length} 个主件，${Object.keys(entry.选择).length} 组已选。`;
     if (!raw && cmd !== 'check') throw Error('缺少 placement.json');
@@ -331,7 +331,7 @@ export function attempt(dir, cmd, zoom = null, status, opts = {}) {
       const updated = json(result.rows);
       fs.writeFileSync(file, updated);
       entry.SHA256 = createHash('sha256').update(updated).digest('hex');
-      entry.整理 = { 仅: opts.only, 重摆: !!opts.redo, 摘要: result.summary };
+      entry.整理 = { 仅: opts.only, 指定面: opts.side, 重摆: !!(opts.redo || opts.side), 摘要: result.summary };
       try { return result.summary + '\n' + placementCheck(dir, data, updated, entry, log, null); }
       catch (e) { throw Error(result.summary + '\n' + e.message); }
     }
