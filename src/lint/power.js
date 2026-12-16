@@ -1,8 +1,9 @@
+import { DECOUPLING_TARGET } from './zones.js';
 // 电源类规则：WL-PWR-001～005（WL-PWR-006、WL-PWR-007 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { declaredWidth } from '../metrics/widths.js';
-import { pass, fail, na, unknown, needGeometry, combine, listText, f1, pt, PASS, FAIL, UNKNOWN } from './common.js';
+import { pass, fail, na, unknown, needGeometry, combine, itemEvidence, listText, f1, pt, PASS, FAIL, UNKNOWN } from './common.js';
 import { SUPPLY_NET, protectionCircuit, inferredPowerNets } from './power-nets.js';
 
 /** 一个 IC 的电源网络：powers 中的 up 网络，或按网络名推断（VCC、VDD、VIN、VBUS、VBAT、VSYS、3V3 等）。 */
@@ -19,7 +20,7 @@ function pwr001(ctx) {
   if (g) return g;
   // 两级（作者实物板校准 2026-12-12，must = 功能缺陷）：> MUST_LIMIT 才是 must；两层板在 150–250 mil 之间为 should
   const MUST_LIMIT = 250;
-  const LIMIT = ctx.board.layers >= 4 ? 250 : 150;
+  const LIMIT = ctx.board.layers >= 4 ? 250 : DECOUPLING_TARGET;
   const caps = ctx.partList.filter((p) => p.kind === 'capacitor' && p.pads.length === 2);
   const items = [];
   const hints = [];
@@ -55,7 +56,7 @@ function pwr001(ctx) {
   }
   if (!items.length) return na(['IC 的引脚中没有识别出电源网络']);
   const status = combine(items.map((i) => i[0]));
-  const ev = items.map((i) => i[1]);
+  const ev = itemEvidence(ctx, items);
   ev.push(`判据：${ctx.board.layers >= 4 ? '四层及以上' : '两层板'}，电容电源焊盘到同网络 IC 焊盘中心距 ≤ ${LIMIT} mil 为目标（should）；> ${MUST_LIMIT} mil 才是 must（WishBoard 默认值，待校准；作者实物板校准 2026-12-12）；电源脚多的 IC 只要求每个电源网络有一颗电容在范围内`);
   if (hints.length) ev.push(`提示（不计入结论）：${listText(hints)}`);
   ev.push('未检查：电源入口储能电容到入口的距离（≤ 500 mil）、电容与 IC 之间是否经过过孔');
@@ -130,15 +131,17 @@ function pwr004(ctx) {
     const { ic, fet, conn, bNeg } = pc;
     const tag = `${ic.id}（${ic.ic}）+ ${fet.id}（${fet.ic}），电池接口 ${conn.id}，B− 网络 ${bNeg}`;
     items.push([PASS, tag]);
-    const cPad = conn.pads.find((p) => p.net === bNeg);
-    const fPads = fet.pads.filter((p) => p.net === bNeg);
-    if (!cPad || !fPads.length) items.push([UNKNOWN, `找不到 ${conn.id} 或 ${fet.id} 上的 ${bNeg} 焊盘`]);
-    else {
-      const r = netGraph(ctx, bNeg).shortest(cPad, fPads);
-      if (!r) items.push([UNKNOWN, `${conn.id}.${cPad.num} 到 ${fet.id} 的 ${bNeg} 焊盘在 pcb.tracks 中没有连通`]);
+    if (!ctx.placementOnly) {
+      const cPad = conn.pads.find((p) => p.net === bNeg);
+      const fPads = fet.pads.filter((p) => p.net === bNeg);
+      if (!cPad || !fPads.length) items.push([UNKNOWN, `找不到 ${conn.id} 或 ${fet.id} 上的 ${bNeg} 焊盘`]);
       else {
-        const msg = `${conn.id}.${cPad.num} → ${fet.id}.${r.target.num} 的 ${bNeg} 走线 ${f1(r.length)} mil`;
-        items.push(r.length <= 300 ? [PASS, `${msg} ≤ 300 mil`] : [FAIL, `${msg} > 300 mil`]);
+        const r = netGraph(ctx, bNeg).shortest(cPad, fPads);
+        if (!r) items.push([UNKNOWN, `${conn.id}.${cPad.num} 到 ${fet.id} 的 ${bNeg} 焊盘在 pcb.tracks 中没有连通`]);
+        else {
+          const msg = `${conn.id}.${cPad.num} → ${fet.id}.${r.target.num} 的 ${bNeg} 走线 ${f1(r.length)} mil`;
+          items.push(r.length <= 300 ? [PASS, `${msg} ≤ 300 mil`] : [FAIL, `${msg} > 300 mil`]);
+        }
       }
     }
     const gap = G.rectGap(ic.bbox, fet.bbox);
@@ -162,7 +165,7 @@ function pwr004(ctx) {
     }
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]).concat('B− 走线长度 300 mil、IC 到 MOSFET 250 mil 为 WishBoard 默认值'), fix: status === PASS ? null : '把电池接口负极、双 MOSFET 和保护 IC 排成一线并紧挨着，VCC 滤波电容贴近保护 IC' };
+  return { status, evidence: itemEvidence(ctx, items).concat('B− 走线长度 300 mil、IC 到 MOSFET 250 mil 为 WishBoard 默认值'), fix: status === PASS ? null : '把电池接口负极、双 MOSFET 和保护 IC 排成一线并紧挨着，VCC 滤波电容贴近保护 IC' };
 }
 
 const PROT_DEVICE = /TVS|ESD|SMAJ|SMBJ|SMCJ|SMF\d|PESD|USBLC|SRV05|LESD|ULC\d|ESD\d|PRTR|TPD\d|FUSE|保险丝|PTC|SMD\d{4}P|自恢复/i;
@@ -190,6 +193,7 @@ function pwr005(ctx) {
       const best = cps.map((c) => ({ c, d: G.dist(c.at, dp.at) })).sort((x, y) => x.d - y.d)[0];
       const msg = `${dev.id}.${dp.num}（${dp.net}）到 ${best.c.ref}.${best.c.num} 中心距 ${f1(best.d)} mil`;
       if (best.d > 200) { items.push([FAIL, `${msg} > 200 mil`]); continue; }
+      if (ctx.placementOnly) { items.push([PASS, `${msg} ≤ 200 mil`]); continue; }
       const graph = netGraph(ctx, dp.net);
       const toDev = graph.shortest(best.c, [dp]);
       const others = ctx.pads.filter((p) => p.net === dp.net && !protIds.has(p.ref) && p.part.kind !== 'connector');
@@ -200,7 +204,7 @@ function pwr005(ctx) {
   }
   if (!items.length) return na([`${how}：保护器件 ${devices.map((d) => d.id).join('、')} 没有与连接器共用的网络`]);
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: [how, ...items.map((i) => i[1])], fix: status === PASS ? null : '按“连接器 → 保护器件 → 其他电路”的顺序摆放，保护器件距连接器对应引脚 ≤ 200 mil' };
+  return { status, evidence: ctx.placementOnly ? itemEvidence(ctx, items) : [how, ...items.map((i) => i[1])], fix: status === PASS ? null : '按“连接器 → 保护器件 → 其他电路”的顺序摆放，保护器件距连接器对应引脚 ≤ 200 mil' };
 }
 
 export const rules = { 'WL-PWR-001': pwr001, 'WL-PWR-002': pwr002, 'WL-PWR-003': pwr003, 'WL-PWR-004': pwr004, 'WL-PWR-005': pwr005 };

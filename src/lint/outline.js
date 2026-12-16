@@ -14,7 +14,7 @@ function out002(ctx) {
     const diff = Math.abs(mm - near);
     const ok = diff <= 0.01 + 1e-9;
     if (!ok) bad = true;
-    ev.push(`${name} ${f1(mil)} mil = ${mm.toFixed(3)} mm，最近的 0.5 mm 整数倍是 ${near} mm，相差 ${diff.toFixed(3)} mm${ok ? ' ≤ 0.01 mm' : ' > 0.01 mm'}`);
+    if (!ok || !ctx.placementOnly) ev.push(`${name} ${f1(mil)} mil = ${mm.toFixed(3)} mm，最近的 0.5 mm 整数倍是 ${near} mm，相差 ${diff.toFixed(3)} mm${ok ? ' ≤ 0.01 mm' : ' > 0.01 mm'}`);
   }
   if (bad) return fail(ev, '把 board.width、board.height 先按毫米取整（步长 0.5 mm）再换算成 mil，例如 48 mm = 1889.76 mil，28 mm = 1102.36 mil');
   return pass(ev);
@@ -49,7 +49,7 @@ function out003(ctx) {
   const head = `检查 ${list.length} 个器件${moving.size ? `（${[...moving.keys()].join("、")} 仅操作侧豁免）` : ""}；豁免 ${exemptIds.length ? exemptIds.join('、') : '无'}（${ctx.layout.connectors.length ? 'meta.layout.connectors 声明与' : ''}位号 J、SW 等边缘器件、安装孔、排针 header）`;
   if (bad.length) {
     bad.sort((a, b) => a.dist - b.dist);
-    return fail([head, listText(bad.map((b) => `${b.id} 外框距${EDGE_CN[b.edge]}板边 ${f1(b.dist)} mil < ${LIMIT} mil`))], `把这些器件向板内移动，外框到板边 ≥ ${LIMIT} mil`);
+    return fail([ctx.placementOnly ? null : head, listText(bad.map((b) => `${b.id} 外框距${EDGE_CN[b.edge]}板边 ${f1(b.dist)} mil < ${LIMIT} mil`))], `把这些器件向板内移动，外框到板边 ≥ ${LIMIT} mil`);
   }
   return pass([head, `最小的是 ${minAll.id} 距${EDGE_CN[minAll.edge]}板边 ${f1(minAll.dist)} mil ≥ ${LIMIT} mil`]);
 }

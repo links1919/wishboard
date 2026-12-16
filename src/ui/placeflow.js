@@ -125,7 +125,7 @@ function currentPlacement(dir) {
 export function boardOf(dir, current) {
   const { raw, rows, ev } = current;
   return { version: 'p' + sha(raw).slice(0, 8), routesHash: 'place', boardHash: sha(raw).slice(0, 16),
-    placement: ev.legal ? saveSnapshot(dir, rows, raw) : null, key: ev.key, stats: ev.stats, legal: ev.legal };
+    placement: ev.legal ? saveSnapshot(dir, rows, raw) : null, key: ev.key, stats: ev.stats, legal: ev.legal, layoutFailures: ev.layout.failures };
 }
 function conflict(dir, row, version) {
   const base = parseJson(fs.readFileSync(basePlacement(dir, row.id), 'utf8'));

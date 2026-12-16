@@ -123,6 +123,25 @@ test('起始页：摆放中的板子进“我的板子”，开始布线后同�
   assert.match(text.join('\n'), /place propose --place .* --request r1 --issue 1/);
 });
 
+test('看板和 ui wait 使用发送时的布局检查，最多列八条失败', async t => {
+  const { dir, ctx, data, rows } = await room(t);
+  const web = await serve(t, dir);
+  const layout = evaluate(data,rows).layout;
+  assert.ok(layout.failures.length);
+  assert.deepEqual(web.page.info.layout,layout);
+  await ask(web);
+  const got = await queue(ctx.dir).wait(0);
+  const { board } = got.request;
+  assert.deepEqual(board.layoutFailures,layout.failures);
+  assert.ok(formatMessage(got,ctx).includes(layout.failures[0]));
+  board.layoutFailures = Array.from({ length:8 },(_,i) => `失败 ${i+1}`);
+  assert.doesNotMatch(formatMessage(got,ctx),/其余见 place check/);
+  board.layoutFailures.push('失败 9');
+  const text = formatMessage(got,ctx);
+  assert.match(text,/失败 8\n其余见 place check/);
+  assert.doesNotMatch(text,/失败 9/);
+});
+
 test('看板：页面数据来自 place check 的同一套代码；拖动合法与不合法都正确，撤销重做逐字节还原', async t => {
   const { dir, data, rows, file } = await room(t);
   const web = await serve(t, dir);

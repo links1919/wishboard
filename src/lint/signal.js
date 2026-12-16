@@ -1,8 +1,8 @@
-import { CRYSTAL_LIMIT, sensitiveZones, foreignCopper } from './zones.js';
+import { CRYSTAL_LIMIT, LOAD_TOLERANCE, sensitiveZones, foreignCopper } from './zones.js';
 // 信号类规则：WL-SIG-001、002、003、005、006（WL-SIG-004 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph } from './netgraph.js';
-import { na, needGeometry, combine, f1, pt, rectText, nearestEdge, EDGE_CN, PASS, FAIL, UNKNOWN } from './common.js';
+import { na, needGeometry, combine, itemEvidence, f1, pt, rectText, nearestEdge, EDGE_CN, PASS, FAIL, UNKNOWN } from './common.js';
 
 const SENSITIVE_NET = /(^|_)(FB|TMR|TIM|THR|TRIG|DIS|CV|CT|RT|ADC|AIN|VREF|XIN|XOUT|XTAL\w*|OSC\w*)\d*(_|$)/i;
 const NOISY_NET = /^(SW|LX|PH|SWN|SW_?NODE)\d*$|_(SW|LX)\d*$/i;
@@ -61,6 +61,20 @@ function sig001(ctx) {
   return { status, evidence: [how, ...items.map((i) => i[1]), noisyText], fix: status === PASS ? null : '把定时电容、反馈电阻贴近芯片引脚，缩短这些网络；不要与开关节点或大电流走线长距离平行' };
 }
 
+// 比较同一时钟脚的两段直线距离，不依赖走线。仅检查一端接信号、另一端接地的负载电容。
+export function loadPositions(ctx, xp, targets) {
+  const pin = targets.reduce((a,b) => G.dist(xp.at,a.at) <= G.dist(xp.at,b.at) ? a : b);
+  const limit = G.dist(xp.at,pin.at);
+  const items = [];
+  for (const pad of ctx.pads) {
+    if (pad.net !== xp.net || pad.part.kind !== 'capacitor' || !pad.part.pads.some(p => ctx.isGround(p.net))) continue;
+    const distance = G.dist(pad.at,pin.at);
+    const ok = distance <= limit + LOAD_TOLERANCE;
+    items.push([ok ? PASS : FAIL, `负载电容 ${pad.ref}.${pad.num} 到 ${pin.ref}.${pin.num} ${f1(distance)} mil ${ok ? '≤' : '>'} ${xp.ref}.${xp.num} 到该脚 ${f1(limit)} + ${LOAD_TOLERANCE} mil`]);
+  }
+  return items;
+}
+
 /** WL-SIG-002 晶振紧靠芯片，周围只放负载电容，并打过孔包地 */
 function sig002(ctx) {
   const xs = ctx.partList.filter((p) => p.kind === 'crystal');
@@ -83,6 +97,8 @@ function sig002(ctx) {
       for (const xp of x.pads.filter((p) => sigNets.includes(p.net))) {
         const targets = icPads.filter((p) => p.net === xp.net);
         if (!targets.length) continue;
+        if (!ctx.powerUp.has(xp.net)) sub.push(...loadPositions(ctx, xp, targets));
+        if (ctx.placementOnly) continue;
         const r = netGraph(ctx, xp.net).shortest(xp, targets);
         if (!r) sub.push([UNKNOWN, `${x.id}.${xp.num}（${xp.net}）到芯片在 pcb.tracks 中没有连通`]);
         else sub.push([r.length <= CRYSTAL_LIMIT ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ ${CRYSTAL_LIMIT}）`]);
@@ -92,6 +108,10 @@ function sig002(ctx) {
     const allowed = new Set([x.id, ...loadCaps.map((c) => c.id), ...ics.map((i) => i.id)]);
     const others = ctx.partList.filter((p) => p.bbox && !allowed.has(p.id) && G.rectsOverlap(p.bbox, zone)).map((p) => p.id);
     sub.push([others.length ? FAIL : PASS, others.length ? `外框外扩 200 mil 内有其他器件 ${others.join('、')}` : `外框外扩 200 mil 内只有晶振、负载电容${ics.length ? `和所接芯片 ${ics.map((i) => i.id).join('、')}` : ''}`]);
+    if (ctx.placementOnly) {
+      for (const [status, text] of sub) items.push([status, `${x.id}：${text}`]);
+      continue;
+    }
     const under = [...new Set(ctx.segments.filter((s) => !(x.pads.some((p) => p.net === s.net)) && G.copperSegHitsRect(s.a, s.b, s.width, x.bbox)).map((s) => s.track))];
     sub.push([under.length ? FAIL : PASS, under.length ? `外框下方有其他网络的走线 ${under.map((t) => `#${t.index}（${t.net}）`).join('、')}` : '外框下方没有其他网络的走线']);
     const group = G.unionRect([x.bbox, ...loadCaps.map((c) => c.bbox)]);
@@ -104,7 +124,9 @@ function sig002(ctx) {
     items.push([st, `${x.id}（负载电容 ${loadCaps.map((c) => c.id).join('、') || '无'}）：${sub.map((s) => s[1]).join('；')}`]);
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]).concat('包地铜是否完整、是否多点接地要在客户端铺铜后确认'), fix: status === PASS ? null : '晶振贴近芯片振荡脚，周围只放负载电容；用 GND 铜围一圈并每隔 ≤ 200 mil 打一个 GND 过孔' };
+  const fix = '晶振靠近时钟脚，负载电容放在晶振和芯片之间，移开周围其他器件';
+  if (ctx.placementOnly) return { status, evidence: itemEvidence(ctx, items), fix: status === FAIL ? fix : null };
+  return { status, evidence: items.map((i) => i[1]).concat('包地铜是否完整、是否多点接地要在客户端铺铜后确认'), fix: status === PASS ? null : fix + '；用 GND 铜围一圈并每隔 ≤ 200 mil 打一个 GND 过孔' };
 }
 
 /** WL-SIG-003 差分对成对走线 */
@@ -165,14 +187,15 @@ function sig005(ctx) {
     const sub = [];
     sub.push([ne.dist <= 20 ? PASS : FAIL, `禁布区 ${rectText(k.rect)} 距${EDGE_CN[ne.edge]}板边 ${f1(ne.dist)} mil${ne.dist <= 20 ? '（伸出或贴齐板边）' : '，天线没有伸出或贴齐板边'}`]);
     const h = keepoutHits(ctx, k, k.ref);
-    sub.push([h.tracks.length ? FAIL : PASS, h.tracks.length ? `区内有走线 ${h.tracks.map((t) => `#${t.index}（${t.net}，层 ${t.layer}）`).join('、')}` : '区内没有走线']);
-    sub.push([h.vias.length ? FAIL : PASS, h.vias.length ? `区内有过孔 ${h.vias.map((v) => `${v.net}@${pt(v.at)}`).join('、')}` : '区内没有过孔']);
+    if (!ctx.placementOnly) sub.push([h.tracks.length ? FAIL : PASS, h.tracks.length ? `区内有走线 ${h.tracks.map((t) => `#${t.index}（${t.net}，层 ${t.layer}）`).join('、')}` : '区内没有走线']);
+    if (!ctx.placementOnly) sub.push([h.vias.length ? FAIL : PASS, h.vias.length ? `区内有过孔 ${h.vias.map((v) => `${v.net}@${pt(v.at)}`).join('、')}` : '区内没有过孔']);
     if (!ctx.hasGeometry) sub.push([UNKNOWN, '缺少 --geometry，无法检查区内有没有其他器件']);
     else sub.push([h.parts.length ? FAIL : PASS, h.parts.length ? `区内有其他器件 ${h.parts.join('、')}` : '区内没有其他器件']);
-    if (k.layers !== 'all' && !(k.layers.includes(1) && k.layers.includes(2))) sub.push([FAIL, `禁布层只有 ${k.layers.join('、')}，天线下方所有层都要禁铜`]);
-    items.push([combine(sub.map((s) => s[0])), `${k.id}${k.ref ? `（${k.ref}）` : ''}：${sub.map((s) => s[1]).join('；')}`]);
+    if (!ctx.placementOnly && k.layers !== 'all' && !(k.layers.includes(1) && k.layers.includes(2))) sub.push([FAIL, `禁布层只有 ${k.layers.join('、')}，天线下方所有层都要禁铜`]);
+    items.push([combine(sub.map((s) => s[0])), `${k.id}${k.ref ? `（${k.ref}）` : ''}：${itemEvidence(ctx, sub).join('；')}`]);
   }
   const status = combine(items.map((i) => i[0]));
+  if (ctx.placementOnly) return { status, evidence: itemEvidence(ctx, items), fix: status === FAIL ? '天线伸出或贴齐板边，声明净空区并移开区内其他器件' : null };
   return { status, evidence: items.map((i) => i[1]).concat('净空尺寸以模组手册为准；铺铜是否避开要在客户端确认（构建后用 add-region.js 画禁布区）'), fix: status === PASS ? null : '把模组天线伸出或贴齐板边，按手册在 meta.layout.keepouts 中声明天线净空区，区内所有层不走线、不打过孔、不放器件' };
 }
 

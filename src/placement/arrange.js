@@ -1,8 +1,9 @@
 // 只在已放锚点附近搜索。粗筛负责提速，最终合法性始终交给考场 check。
 import * as G from '../geom/index.js';
 import { classify } from '../lint/context.js';
-import { CRYSTAL_LIMIT, ZONE_MARGIN } from '../lint/zones.js';
-import { check, mirror } from '../exam/placement.js';
+import { CRYSTAL_LIMIT, DECOUPLING_TARGET, LOAD_TOLERANCE, ZONE_MARGIN } from '../lint/zones.js';
+import { layoutChecks, layoutText } from './checks.js';
+import { check, mirror, positionedFrame } from '../exam/placement.js';
 import { snap5 } from '../tidy/plan.js';
 
 const RADIUS = 300; // 普通小件的焊盘搜索范围，与晶振中心限距无关。
@@ -57,7 +58,22 @@ function escapeLanes({ p, row, pads }, clearance) {
   return lanes;
 }
 
-function search(state, p, anchor, outside, crystal) {
+// 只取晶振朝时钟脚的半平面。信号端靠近对应晶振脚，地端朝两脚外侧。
+function facesClock(clock, pair, local, x, y) {
+  const { center, toward, pairs } = clock;
+  const [cx, cy] = G.rectCenter(local.box);
+  if ((x+cx-center[0])*toward[0] + (y+cy-center[1])*toward[1] <= 0) return false;
+  const signal = [x+pair.from[0], y+pair.from[1]];
+  const pin = pairs.get(pair.net);
+  if (!pin || G.dist(signal,pin.to) > G.dist(pair.to,pin.to)+LOAD_TOLERANCE) return false;
+  const ground = local.pads.find(q => q.net !== pair.net)?.at;
+  if (!ground) return true;
+  const dx = ground[0]-pair.from[0], dy = ground[1]-pair.from[1];
+  return dx*(pair.to[0]-center[0]) + dy*(pair.to[1]-center[1]) >= 0 &&
+    G.dist([x+ground[0],y+ground[1]],pair.to) > G.dist(signal,pair.to);
+}
+
+function search(state, p, anchor, clock, crystal, decoupling) {
   const { board, fixed, types, corridors, lines } = state;
   // 重摆只临时释放自己；别的件即使稍后要重摆，也不能先抢走它们的退路。
   const occupied = [...fixed.values()].filter(o => o.p !== p);
@@ -65,6 +81,7 @@ function search(state, p, anchor, outside, crystal) {
   const own = new Set(p.焊盘.map(q => q.net).filter(n => n && n !== 'NC'));
   const same = anchor.row.side, sides = state.side ? [state.side] : through(p) ? ['top'] : [same, same === 'top' ? 'bottom' : 'top'];
   const lanes = state.lanes.filter(l => !own.has(l.net));
+  const reserved = corridors.filter(l => !own.has(l.net));
   function scan(side, soft, radius = crystal ? CRYSTAL_LIMIT : RADIUS, inner = 0) {
     const candidates = [];
     for (const rot of [0,90,180,270]) {
@@ -97,8 +114,8 @@ function search(state, p, anchor, outside, crystal) {
           const box = { x1:x+b.x1, x2:x+b.x2, y1:y+b.y1, y2:y+b.y2 };
           if (box.x1 < 0 || box.y1 < 0 || box.x2 > board.width || box.y2 > board.height) continue;
           if (blockers.some(q => G.rectsOverlap(box,q)) || board.安装孔.some(h => G.pointRectDist(h.at, box) < h.r)) continue;
-          if (outside && (x-anchor.row.x)*outside[0] + (y-anchor.row.y)*outside[1] <= 0) continue;
-          if (corridors.some(([a,b]) => G.segRectDist(a,b,box) < 5)) continue;
+          if (clock && !facesClock(clock,pair,local,x,y)) continue;
+          if (reserved.some(l => G.segRectDist(l.from,l.to,box) < 5)) continue;
           let score = 0;
           for (const net of nets) {
             let best = Infinity;
@@ -118,7 +135,7 @@ function search(state, p, anchor, outside, crystal) {
           }
           const edge = edgeOf(anchor,x,y), axis = 'LR'.includes(edge) ? 'x' : 'y';
           const line = lines.get(`${anchor.row.ref}:${side}:${edge}`);
-          if (line && !crystal) score += Math.min(32, Math.abs(line[axis] - (axis === 'x' ? x : y))) + (line.rot === rot ? 0 : 12);
+          if (line && !crystal && !clock) score += Math.min(32, Math.abs(line[axis] - (axis === 'x' ? x : y))) + (line.rot === rot ? 0 : 12);
           candidates.push({ score, row });
         }
       }
@@ -130,12 +147,17 @@ function search(state, p, anchor, outside, crystal) {
     check({ board, parts }, [...rows,row], invalid);
     return !invalid.has(row.ref);
   }
+  const byPins = (a,b) => a.pins.size-b.pins.size || a.score-b.score;
+  // 去耦先在目标距离内逐面找；两面都挤不下再按普通小件搜索，超距由检查提示。
+  if (decoupling) for (const side of sides) {
+    const best = scan(side,false,DECOUPLING_TARGET).sort((a,b) => a.score-b.score).find(legal);
+    if (best) return best;
+  }
   // 第一轮仍逐面优先；两面都无解才放宽通道，跨所有允许的面一起择优。
   for (const side of sides) {
     const best = scan(side,false).sort((a,b) => a.score-b.score).find(legal);
     if (best) return best;
   }
-  const byPins = (a,b) => a.pins.size-b.pins.size || a.score-b.score;
   if (lanes.length) {
     const best = sides.flatMap(side => scan(side,true)).sort(byPins).find(legal);
     if (best) return best;
@@ -167,11 +189,19 @@ function fill(state, unit, ids, root) {
     const crystal = fixed.get(unit.核心);
     if (!root || !crystal) return;
     const pairs = links(crystal.pads, root, types);
-    for (const pair of pairs) corridors.push([pair.from,pair.to]);
+    corridors.push(...pairs);
     if (!pairs.length) return;
-    return [0,1].map(i => [crystal.row.x,crystal.row.y][i] - pairs.reduce((s,l) => s+l.to[i],0)/pairs.length);
+    const center = G.rectCenter(crystal.box);
+    const toward = center.map((v,i) => pairs.reduce((s,l) => s+l.to[i],0)/pairs.length - v);
+    // 同一时钟网有多个脚时，与 WL-SIG-002 一样取离晶振焊盘最近的脚。
+    const nearest = new Map();
+    for (const link of pairs) {
+      const prev = nearest.get(link.net);
+      if (!prev || G.dist(link.from,link.to) < G.dist(prev.from,prev.to)) nearest.set(link.net,link);
+    }
+    return { center, toward, pairs:nearest };
   }
-  let outside = todo.has(unit.核心) ? undefined : reserveClock();
+  let clock = todo.has(unit.核心) ? undefined : reserveClock();
   while (todo.size) {
     let next;
     const anchors = ids.filter(id => !todo.has(id)).map(id => fixed.get(id)).filter(Boolean);
@@ -188,7 +218,7 @@ function fill(state, unit, ids, root) {
     if (!next) break;
     const { id, anchor } = next, p = parts.get(id);
     todo.delete(id);
-    const best = search(state, p, anchor, outside, id === unit.核心);
+    const best = search(state, p, anchor, clock, id === unit.核心, unit.类型 === '去耦电容');
     if (!best) {
       const face = state.side === 'bottom' ? '背面' : state.side === 'top' || through(p) ? '正面' : '两面';
       reasons.set(id, id === unit.核心 ? `${face}无合法位置` : `相关脚 ${RADIUS} mil 内${face}均无合法位置`);
@@ -203,7 +233,7 @@ function fill(state, unit, ids, root) {
     moved.push(row);
     const key = `${anchor.row.ref}:${row.side}:${edgeOf(anchor,row.x,row.y)}`;
     if (!lines.has(key)) lines.set(key,row);
-    if (id === unit.核心) outside = reserveClock();
+    if (id === unit.核心) clock = reserveClock();
   }
   for (const id of todo) reasons.set(id,'缺少可连接的已摆锚点');
 }
@@ -252,5 +282,7 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
     ...state.warnings,
     ...retained.map(([id, why]) => `${id}：${why}，保留原位`),
     ...missing.map(([id, why]) => `${id}：${why}`)].join('\n');
-  return { rows:[...rows.values()], summary };
+  const result = [...rows.values()];
+  const layout = layoutChecks(positionedFrame(data, result).ex);
+  return { rows:result, summary:summary + '\n' + layoutText(layout) };
 }

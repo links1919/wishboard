@@ -352,6 +352,12 @@ function placeBoard(local) {
   const { info, status, stats } = page, before = lastStats;
   lastStats = stats;
   document.body.dataset.stage = 'place';
+  $('layoutTotals').textContent = info.layout.totals;
+  $('layoutFailures').replaceChildren(...info.layout.failures.map(text => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    return item;
+  }));
   $('groundLabel').textContent = '地飞线';
   const toggle = $('aiArrange');
   toggle.onchange = () => {

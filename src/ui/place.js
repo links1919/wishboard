@@ -5,7 +5,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as G from '../geom/index.js';
 import { load, json } from '../exam/pack.js';
-import { check, frame } from '../exam/placement.js';
+import { layoutChecks } from '../placement/checks.js';
+import { check, positionedFrame } from '../exam/placement.js';
 import { snapshot, placementKey } from '../exam/run.js';
 import { wireDetails } from '../exam/metrics.js';
 import { placementView, writePlacement } from '../placement/view.js';
@@ -19,7 +20,6 @@ export const NEED = ['器件.json', '网络.json', '板子.json', 'placement.jso
 const rnd = x => +x.toFixed(3);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const short = text => createHash('sha256').update(text).digest('hex').slice(0, 8);
-const OK = (r) => Number.isFinite(r?.x) && Number.isFinite(r.y) && [0,90,180,270].includes(r.rot) && ['top','bottom'].includes(r.side);
 
 /** 摆放目录必须有四个文件；缺什么说什么。 */
 export function checkPlaceDir(dir) {
@@ -48,15 +48,12 @@ export function readPlacement(dir) {
 export function evaluate(data, rows) {
   const invalid = new Set(), notes = [];
   const errors = check(data, rows, invalid, notes);
-  const positioned = new Map();
-  for (const row of rows) if (OK(row) && !positioned.has(row.ref)) positioned.set(row.ref, row);
-  const parts = data.parts.filter(p => positioned.has(p.位号));
-  const missing = data.parts.filter(p => !positioned.has(p.位号)).map(p => p.位号);
-  const ex = frame({ ...data, parts }, [...positioned.values()]);
+  const { parts, missing, ex } = positionedFrame(data, rows);
+  const { failures, totals } = layoutChecks(ex);
   const ctx = buildContext(ex);
   const groundLines = [];
   const { stats, lines } = wireDetails(ctx, { ground: groundLines });
-  return { rows, errors, notes, invalid, parts, missing, ex, ctx, lines, groundLines,
+  return { rows, errors, notes, invalid, parts, missing, ex, ctx, lines, groundLines, layout: { failures, totals },
     legal: !errors.length, key: short(placementKey(rows)),
     stats: { wire: stats.非地飞线, ground: stats.地飞线, cross: stats.飞线交叉, back: stats.背面器件 } };
 }
@@ -84,7 +81,7 @@ export function pageOf(dir, data, ev, { snapshotNo = null, rawSha, history } = {
     board: { version, routesHash: 'place', boardHash: rawSha.slice(0, 16) },
     snapshot: snapshotNo, legal: ev.legal, stats: ev.stats, missing: ev.missing,
     status: { dirty: history.cursor > 0, redo: history.cursor < history.states.length - 1, exportable: false },
-    info: { pads: ctx.pads.map(p => ({ ref: p.ref, id: `${p.ref}.${p.num}`, net: p.net, at: point(p.at), layers: [] })),
+    info: { layout: ev.layout, pads: ctx.pads.map(p => ({ ref: p.ref, id: `${p.ref}.${p.num}`, net: p.net, at: point(p.at), layers: [] })),
       parts, nets: [], errors, bad: [...ev.invalid], unconnected: [],
       lines: ev.lines.map(w => wire(ctx, w)), ground: ev.groundLines.map(w => wire(ctx, w)),
       groundNets: [...new Set(ctx.pads.filter(p => p.net && ctx.isGround(p.net)).map(p => p.net))] } };

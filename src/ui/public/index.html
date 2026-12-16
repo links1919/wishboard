@@ -42,6 +42,10 @@
     <footer><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span><output id="size"></output></footer>
   </section>
   <aside>
+    <details id="layoutChecks">
+      <summary>布局检查（不影响合法性）</summary>
+      <div id="layoutTotals"></div><ul id="layoutFailures"></ul>
+    </details>
     <div class="row tabs"><button id="questions" aria-pressed="true">问题列表</button><button id="messages" aria-pressed="false">消息 <span id="total">0</span></button></div>
     <div id="empty" hidden>还没有消息</div><div id="history" hidden aria-live="polite"></div>
     <div id="editor">

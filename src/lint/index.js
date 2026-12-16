@@ -37,9 +37,10 @@ export function summarize(results) {
  * @param {object} p.design design.json 对象
  * @param {object|null} p.geometry --geometry 输出（可选）
  * @param {object} p.rulesDoc rules.json 对象
+ * @param {boolean} [p.placementOnly] 只运行摆放阶段可判定的子项
  * @param {string[]} [p.only] 只检查这些规则 ID
  */
-export function runLint({ design, geometry = null, rulesDoc, only = null }) {
+export function runLint({ design, geometry = null, rulesDoc, only = null, placementOnly = false }) {
   const warnings = registryWarnings(rulesDoc);
   let rules = rulesDoc.rules;
   if (only && only.length) {
@@ -50,6 +51,7 @@ export function runLint({ design, geometry = null, rulesDoc, only = null }) {
     rules = rules.filter((r) => want.has(r.id));
   }
   const ctx = buildContext({ design, geometry });
+  ctx.placementOnly = placementOnly;
   const results = [];
   for (const rule of rules) {
     const base = { id: rule.id, title: rule.title, category: rule.category, priority: rule.priority, severity: rule.severity };

@@ -65,7 +65,7 @@ function thm002(ctx) {
       if (d < 200) bad.push(`${h.id} 与 ${c.id} ${f1(d)} mil`);
     }
   }
-  if (bad.length) return fail([how, `热源与怕热器件外框间距 < 200 mil：${listText(bad)}`], '把怕热器件移到热源 200 mil（5 mm）以外');
+  if (bad.length) return fail([ctx.placementOnly ? null : how, `热源与怕热器件外框间距 < 200 mil：${listText(bad)}`], '把怕热器件移到热源 200 mil（5 mm）以外');
   if (!min) return na([how]);
   return pass([how, `最近的是 ${min.h.id} 与 ${min.c.id} ${f1(min.d)} mil ≥ 200 mil`]);
 }

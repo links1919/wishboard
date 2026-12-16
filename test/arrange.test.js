@@ -6,9 +6,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { buildFixture } from './fixtures/import/make-fixture.js';
 import { pack, load, json, read } from '../src/exam/pack.js';
-import { baseline, check } from '../src/exam/placement.js';
+import { baseline, check, frame } from '../src/exam/placement.js';
 import { attempt } from '../src/exam/run.js';
 import { resolveGroups } from '../src/placement/choices.js';
+import { layoutChecks, layoutText } from '../src/placement/checks.js';
 import { arrange } from '../src/placement/arrange.js';
 import { placePoint } from '../src/geom/index.js';
 
@@ -56,14 +57,25 @@ test('去耦电源脚朝内，小电容更近；主件和其他组原样，重�
   assert.ok(rows.every(r => !(r.x%5 || r.y%5)));
 });
 
-test('晶振在时钟脚旁，负载在外侧，留足 20 mil 禁布扩边', () => {
+test('晶振在时钟脚旁，负载在朝芯片的一侧，留足 20 mil 禁布扩边', () => {
   const d = dataOf(part('U1',[['a',-20,85],['b',20,85]],200,200),two('X1','a','b'),two('C1','a','Z'),two('C2','b','Z'));
   const {rows} = arrange(d,[at('U1',500,400)],resolveGroups(d));
   assert.deepEqual(check(d,rows),[]);
   const x = pick(rows,'X1');
   assert.equal(x.x,500);
   assert.equal(x.y,535);
-  for (const ref of ['C1','C2']) assert.ok(pick(rows,ref).y > x.y);
+  const clock = () => layoutChecks(frame(d,rows)).results.find(r => r.id === 'WL-SIG-002');
+  for (const ref of ['C1','C2']) {
+    const c = pick(rows,ref), leg = pos(x,ref === 'C1' ? -20 : 20);
+    assert.ok(c.y < x.y);
+    const signal = c.side === 'bottom' ? 20 : -20;
+    assert.ok(dist(pos(c,signal),leg) < dist(pos(c,-signal),leg));
+  }
+  assert.equal(clock().status,'pass');
+  pick(rows,'C1').y = x.y + 100;
+  assert.equal(clock().status,'fail');
+  assert.match(clock().evidence[0],/负载电容 C1.*>.*10 mil/);
+  assert.doesNotMatch(clock().evidence.join(),/走线|过孔|C2/);
 });
 
 function clockBoard(blocked) {
@@ -76,7 +88,7 @@ function clockBoard(blocked) {
   return d;
 }
 
-for (const blocked of [false,true]) test(`QFP 与直插晶振：${blocked ? '严格避让会超距，改压通道' : '两脚均衡，负载在外侧'}`, () => {
+for (const blocked of [false,true]) test(`QFP 与直插晶振：${blocked ? '严格避让会超距，改压通道' : '两脚均衡，负载在朝芯片的一侧'}`, () => {
   const d = clockBoard(blocked), input = [at('U1',600,250)], g = resolveGroups(d);
   const result = arrange(d,input,g), x = pick(result.rows,'X1');
   assert.equal(json(result),json(arrange(d,input,g)));
@@ -85,7 +97,7 @@ for (const blocked of [false,true]) test(`QFP 与直插晶振：${blocked ? '严
   assert.equal(x.side,'top');
   assert.ok(dist([x.x,x.y],[585,440]) <= 300);
   assert.ok(Math.abs(dist(pos(x,-96),[585,440])-dist(pos(x,96),[615,440])) < 5);
-  for (const ref of ['C1','C2']) assert.ok(pick(result.rows,ref).y > x.y);
+  for (const ref of ['C1','C2']) assert.ok(pick(result.rows,ref).y < x.y);
 });
 
 test('晶振两轮都超距时，选最近的合法中心并给出建议', () => {
@@ -259,11 +271,13 @@ function tightBoard() {
   return {u,d,input};
 }
 
-test('正面无解先严格试背面，摆放和摘要与放宽通道前逐字节相同', () => {
+test('正面无解先严格试背面，保留原摆放并附布局检查', () => {
   const {d,input} = tightBoard();
   const res = arrange(d,input,resolveGroups(d));
   assert.equal(json(res.rows),json([...input,{ ref:'R1', x:210, y:110, rot:180, side:'bottom' }]));
-  assert.equal(res.summary,'放了 1 件，其中背面 1 件；没放 0 件。');
+  const layout = layoutChecks(frame(d,res.rows));
+  assert.ok(layout.failures.length);
+  assert.equal(res.summary,'放了 1 件，其中背面 1 件；没放 0 件。\n' + layoutText(layout));
   assert.deepEqual(check(d,res.rows),[]);
 });
 
@@ -276,9 +290,9 @@ test('两面都无空通道才按压脚数、距离选位，摘要列出异网�
   assert.deepEqual(check(d,res.rows),[]);
   // 最近的 (210,110) 压两脚；正面还会多压 U1.4。
   assert.deepEqual(pick(res.rows,'R1'),{ref:'R1',x:210,y:95,rot:180,side:'bottom'});
-  assert.match(res.summary,/R1：压了 U1\.2 的出线通道$/);
+  assert.match(res.summary,/R1：压了 U1\.2 的出线通道$/m);
   const top = arrange(d,input,g,{only:'U1',side:'top'});
   assert.deepEqual(check(d,top.rows),[]);
   assert.equal(pick(top.rows,'R1').side,'top');
-  assert.match(top.summary,/R1：压了 U1\.2、U1\.4 的出线通道$/);
+  assert.match(top.summary,/R1：压了 U1\.2、U1\.4 的出线通道$/m);
 });

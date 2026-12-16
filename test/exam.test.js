@@ -2,6 +2,7 @@ import { browserSetting } from './setup.js';
 import { buildContext } from '../src/lint/context.js';
 import { parseRegion } from '../src/route/ref.js';
 import { findHeadlessBrowser, previewViewport, renderRouteSvg } from '../src/route/preview.js';
+import { layoutChecks, layoutText } from '../src/placement/checks.js';
 import { placementView } from '../src/placement/view.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,6 +57,21 @@ test('check 累计缺失、重复、未摆、角度、面、板边、圆角、�
   const back = frame(data,[{...c,side:'bottom'},...rows.slice(1)]).geometry.footprints[0];
   assert.equal(back.pads[0].layer,2);
   assert.equal(back.pads[0].at[0],-data.parts[0].焊盘[0].at[0]);
+});
+
+test('未开分组的 place check 只列摆放失败项，不影响合法性', t => {
+  const { dir,file,rows,data } = setup(t);
+  fs.writeFileSync(file,json(rows));
+  const text = attempt(dir,'check'), layout = layoutChecks(frame(data,rows));
+  assert.match(text,/^合法/);
+  assert.ok(text.endsWith(layoutText(layout)));
+  assert.ok(layout.failures.length);
+  assert.match(layout.totals,/通过 \d+，未通过 \d+，需人工确认 \d+/);
+  for (const r of layout.results) {
+    assert.doesNotMatch(r.id,/WL-(RTE|SILK|SIG-00[136]|MECH-00[47]|PWR-00[23])/);
+    assert.equal(text.includes(r.id),r.status === 'fail');
+    if (r.status === 'fail') assert.ok(text.includes(`${r.id} ${r.title}：${r.evidence[0]}。建议：${r.fix}`));
+  }
 });
 
 test('check 不用额度，非法 try 也记录，拒绝第九次', t => {

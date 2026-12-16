@@ -16,17 +16,22 @@ test('WL-SIG-001 不通过：反馈网络 FB 走线 800 mil > 500 mil', () => {
 });
 
 // ---------------------------------------------------------------- WL-SIG-002
-// 晶振 X1 在 (700, 700)，芯片 U1 在 (1000, 700)；负载电容 C1、C2 在晶振上下
+// 晶振 X1 在 (700, 700)，芯片 U1 在 (1000, 700)；负载电容 C1、C2 在晶振朝芯片的一侧
 const xtalParts = [
   { id: 'X1', fp: 'XTAL', at: [700, 700, 0], pins: { 2: 'XIN', 3: 'XOUT', 1: 'GND', 4: 'GND' } },
   { id: 'U1', fp: 'SOIC8', at: [1000, 700, 0], ic: 'TEST_MCU', pins: { 3: 'XIN', 2: 'XOUT', 8: 'VCC', 4: 'GND' } },
-  { id: 'C1', fp: 'R0603', at: [700, 560, 0], pins: { 1: 'XIN', 2: 'GND' } },
-  { id: 'C2', fp: 'R0603', at: [700, 840, 0], pins: { 1: 'XOUT', 2: 'GND' } }
+  { id: 'C1', fp: 'R0603', at: [810, 560, 180], pins: { 1: 'XIN', 2: 'GND' } },
+  { id: 'C2', fp: 'R0603', at: [810, 840, 180], pins: { 1: 'XOUT', 2: 'GND' } }
 ];
 const xtalTracks = [track('XIN', [[745, 665], [900, 665]], 8), track('XOUT', [[745, 735], [900, 735]], 8)];
 const guardVias = [[575, 500], [700, 470], [820, 470], [575, 700], [575, 900], [700, 930], [820, 930], [560, 800]].map(([x, y]) => via('GND', x, y));
 test('WL-SIG-002 通过：晶振紧靠芯片，走线 165 mil，周围 8 个 GND 过孔包地', () => {
   expectStatus(makeBoard({ parts: xtalParts, tracks: xtalTracks, vias: guardVias }), 'WL-SIG-002', 'pass');
+});
+test('WL-SIG-002 不通过：走线和包地不变，但负载电容在远侧', () => {
+  const parts = xtalParts.map(p => p.id === 'C1' ? { ...p, at: [700, 560, 0] } : p);
+  const r = expectStatus(makeBoard({ parts, tracks: xtalTracks, vias: guardVias }), 'WL-SIG-002', 'fail');
+  assert.match(r.evidence.join(), /负载电容 C1\.1 到 U1\.3 .* > X1\.2 .*10 mil/);
 });
 test('WL-SIG-002 不通过：包地没有打 GND 过孔（单点接地或悬空的包地会变成天线）', () => {
   const r = expectStatus(makeBoard({ parts: xtalParts, tracks: xtalTracks }), 'WL-SIG-002', 'fail');

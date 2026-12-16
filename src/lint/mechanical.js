@@ -2,7 +2,7 @@
 import { reach } from '../geom/overhang.js';
 import * as G from '../geom/index.js';
 import {
-  fail, unknown, na, needGeometry, combine, listText, f1, pt, rectText, nearestEdge, EDGE_CN,
+  fail, unknown, na, needGeometry, combine, itemEvidence, listText, f1, pt, rectText, nearestEdge, EDGE_CN,
   screwSpec, mountingHoles, holeCenter, segCopperDistToRect, trackName, PASS, FAIL, UNKNOWN
 } from './common.js';
 
@@ -53,7 +53,7 @@ function mech001(ctx) {
     }
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '对照规格书确定插口方向，写进 meta.layout.connectors（role、edge、facing）；对外连接器贴最近的板边、插口朝外，焊盘留在板框内' };
+  return { status, evidence: itemEvidence(ctx, items), fix: status === PASS ? null : '对照规格书确定插口方向，写进 meta.layout.connectors（role、edge、facing）；对外连接器贴最近的板边、插口朝外，焊盘留在板框内' };
 }
 
 /**
@@ -72,7 +72,7 @@ function mech002(ctx) {
   const ev = [why];
   if (!holes.length) {
     ev.push('parts 中没有位号以 H、MH 开头的器件，也没有只有一个钻孔焊盘的器件');
-    return fail(ev, `按 ${spec.name}（${spec.how}）在四角各放一个 Φ${spec.clearanceMm} mm 的安装孔，作为 parts[] 中的器件 H1…H4；空间不够时至少对角放两个，并在 meta.layout.mounting.count 中写明`);
+    return fail(ctx.placementOnly ? ev.slice(1) : ev, `按 ${spec.name}（${spec.how}）在四角各放一个 Φ${spec.clearanceMm} mm 的安装孔，作为 parts[] 中的器件 H1…H4；空间不够时至少对角放两个，并在 meta.layout.mounting.count 中写明`);
   }
   // 每项 [状态, 文字, 级别]；级别 'should' 的不通过只算 should
   const items = [];
@@ -93,7 +93,7 @@ function mech002(ctx) {
   }
   const status = combine(items.map((i) => i[0]));
   const mustFail = items.some((i) => i[0] === FAIL && i[2] !== 'should');
-  const out = { status, evidence: ev.concat(items.map((i) => i[1])), fix: status === PASS ? null : `孔数和孔径按 ${spec.name} 修正` };
+  const out = { status, evidence: ctx.placementOnly ? itemEvidence(ctx, items) : ev.concat(items.map((i) => i[1])), fix: status === PASS ? null : `孔数和孔径按 ${spec.name} 修正` };
   if (status === FAIL && !mustFail) out.severity = 'should';
   return out;
 }
@@ -221,7 +221,7 @@ function mech003(ctx) {
   function mech003Result(list, fix) {
     const status = combine(list.map((i) => i[0]));
     const mustFail = list.some((i) => i[0] === FAIL && i[2] === 'must');
-    const out = { status, evidence: [head, ...list.map((i) => i[1])], fix: status === PASS ? null : fix };
+    const out = { status, evidence: ctx.placementOnly ? itemEvidence(ctx, list) : [head, ...list.map((i) => i[1])], fix: status === PASS ? null : fix };
     if (status === FAIL && !mustFail) out.severity = 'should';
     return out;
   }
@@ -323,7 +323,7 @@ function mech005(ctx) {
     else items.push([PASS, `${base}${depthIn <= 20 ? '，基本落在板外' : '，板内部分没有其他器件'}`]);
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '确认朝向（写进 meta.layout.connectors[].facing）；插口前方 5 mm 内不放器件' };
+  return { status, evidence: itemEvidence(ctx, items), fix: status === PASS ? null : '确认朝向（写进 meta.layout.connectors[].facing）；插口前方 5 mm 内不放器件' };
 }
 
 /** WL-MECH-006 开关和按键朝外，可以操作 */
@@ -353,7 +353,7 @@ function mech006(ctx) {
     }
   }
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status !== FAIL ? null : '把侧拨开关、侧按键贴到操作一侧的板边，拨杆或按键朝外，并在 meta.layout.connectors 中写明 facing' };
+  return { status, evidence: itemEvidence(ctx, items), fix: status !== FAIL ? null : '把侧拨开关、侧按键贴到操作一侧的板边，拨杆或按键朝外，并在 meta.layout.connectors 中写明 facing' };
 }
 
 /** WL-MECH-007 接地安装孔的过孔环 */
@@ -406,7 +406,7 @@ function mech008(ctx) {
     return [r.ok ? PASS : FAIL, `${c.ref}：${r.text}`];
   });
   const status = combine(items.map(([s]) => s));
-  return { status, evidence: items.map(([, text]) => text), fix: status === PASS ? null : '按封装本体前沿定位，再检查拨杆伸出量和铜边距' };
+  return { status, evidence: itemEvidence(ctx, items), fix: status === PASS ? null : '按封装本体前沿定位，再检查拨杆伸出量和铜边距' };
 }
 
 export const rules = {

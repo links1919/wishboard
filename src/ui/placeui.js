@@ -49,7 +49,7 @@ export function createPlaceSession(ctx, messages, startRoute) {
     page.info.groups = overlay.groups;
     page.board.groupHash = overlay.hash;
     model = { sha, raw, rows, ev, page, pick: makePicker(ev.ex.design, ev.ex.geometry), hotspots: [],
-      board: { ...page.board, placement: snapshotNo, key: ev.key, stats: ev.stats, legal: ev.legal } };
+      board: { ...page.board, placement: snapshotNo, key: ev.key, stats: ev.stats, legal: ev.legal, layoutFailures: ev.layout.failures } };
     draft = draftFor(ctx.dir, model);
     return model;
   }

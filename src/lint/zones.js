@@ -2,6 +2,9 @@ import * as G from '../geom/index.js';
 
 export const ZONE_MARGIN = 20;
 export const CRYSTAL_LIMIT = 300; // WL-SIG-002，mil
+export const LOAD_TOLERANCE = 10; // WL-SIG-002，两个 5 mil 格点
+export const DECOUPLING_TARGET = 150; // WL-PWR-001，两层板，mil
+
 export function sensitiveZones(ctx) {
   const shielded = new Set(ctx.layout.classes.shielded);
   return ctx.partList.filter(p => p.kind === 'crystal' || (p.kind === 'inductor' && !shielded.has(p.id)))

@@ -1,6 +1,6 @@
 // 功能分区类规则：WL-PART-001～007。
 import * as G from '../geom/index.js';
-import { pass, fail, na, unknown, needGeometry, combine, listText, f1, pt, PASS, FAIL } from './common.js';
+import { pass, fail, na, unknown, needGeometry, combine, itemEvidence, listText, f1, pt, PASS, FAIL } from './common.js';
 
 /** 两脚无源件与小器件（R、C、L、磁珠、二极管、LED、保险丝等），供 WL-PART-005～007 与 wish tidy 共用。 */
 export const PASSIVE_TWO_PIN_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
@@ -59,7 +59,7 @@ function part001(ctx) {
   pairs.sort((x, y) => x.gap - y.gap);
   if (pairs.length) ev.push(`重叠或间隔 < ${GAP} mil 的块 ${pairs.length} 对：${listText(pairs.map((p) => p.text), 8)}`);
   if (intruders.length) ev.push(`闯入者：${listText(intruders, 10)}`);
-  return fail(ev, '去耦电容归入它所服务的芯片所在的块；把闯入别的块的器件移回本块区域；块与块之间留 ≥ 50 mil');
+  return fail(ctx.placementOnly ? ev.slice(1) : ev, '去耦电容归入它所服务的芯片所在的块；把闯入别的块的器件移回本块区域；块与块之间留 ≥ 50 mil');
 }
 
 /** WL-PART-002 按功率流和信号流排布，不折返 */
@@ -101,7 +101,7 @@ function part002(ctx) {
   if (!crosses.length && !sandwiched.length) return pass(ev.concat('折线不自交；流向上相邻的两块之间没有夹着第三块（以中心连线是否穿过第三块的矩形近似判断）'));
   if (crosses.length) ev.push(`折线自交：${crosses.join('；')}`);
   if (sandwiched.length) ev.push(`夹着第三块：${sandwiched.join('；')}`);
-  return fail(ev, '按“输入 → 保护 → 充电或稳压 → 电池和开关 → 负载”的顺序重新排列功能块，或在 meta.layout.flow 中写明实际流向');
+  return fail(ctx.placementOnly ? ev.slice(1) : ev, '按“输入 → 保护 → 充电或稳压 → 电池和开关 → 负载”的顺序重新排列功能块，或在 meta.layout.flow 中写明实际流向');
 }
 
 const ANCHOR = new Set(['ic', 'transistor']);
@@ -143,7 +143,7 @@ function part003(ctx) {
   }
   if (!items.length) return na(['没有同时包含 IC 或晶体管与支撑器件的功能块，也没有 CC 下拉电阻']);
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : `把支撑器件移到所服务的 IC 外框外扩 ${LIMIT} mil 内；CC 下拉电阻距连接器 CC 脚 ≤ ${CC_LIMIT} mil` };
+  return { status, evidence: itemEvidence(ctx, items), fix: status === PASS ? null : `把支撑器件移到所服务的 IC 外框外扩 ${LIMIT} mil 内；CC 下拉电阻距连接器 CC 脚 ≤ ${CC_LIMIT} mil` };
 }
 
 const NOISY_NET = /^(SW|LX|PH|SWN|SW_?NODE)\d*$|_(SW|LX)\d*$/i;
@@ -177,7 +177,7 @@ function part004(ctx) {
     }
   }
   const ev = [`${how}`, '模拟与数字器件 100 mil 的间隔无法从数据区分，没有检查'];
-  if (bad.length) return fail(ev.concat(`噪声源与敏感器件间距 < ${LIMIT} mil：${listText(bad)}`), '把噪声源和敏感电路分开摆放；只有一个 GND 时不要割地');
+  if (bad.length) return fail((ctx.placementOnly ? [] : ev).concat(`噪声源与敏感器件间距 < ${LIMIT} mil：${listText(bad)}`), '把噪声源和敏感电路分开摆放；只有一个 GND 时不要割地');
   if (!min) return na(ev);
   return pass(ev.concat(`最近的是 ${min.a.id} 与 ${min.b.id} ${f1(min.d)} mil ≥ ${LIMIT} mil`));
 }
@@ -282,7 +282,7 @@ function part005(ctx) {
   if (bad.length) {
     bad.sort((a, b) => a.dev - b.dev || a.text.localeCompare(b.text));
     ev.push(`“差一点对齐”共 ${bad.length} 对：${listText(bad.map((x) => x.text), 12)}`);
-    return fail(ev, `把差一点对齐的无源件中心对齐到同一条 X 或 Y 轴（偏差 ≤ ${alignTol} mil），或拉开明确间距；可用 wish tidy 自动整理`);
+    return fail(ctx.placementOnly ? ev.slice(1) : ev, `把差一点对齐的无源件中心对齐到同一条 X 或 Y 轴（偏差 ≤ ${alignTol} mil），或拉开明确间距；可用 wish tidy 自动整理`);
   }
   return pass(ev.concat(`没有中心偏差落在 (${alignTol}, ${nearMax}] mil 的无源件对`));
 }
@@ -323,7 +323,7 @@ function part006(ctx) {
   const status = combine(items.map((x) => x[0]));
   return {
     status,
-    evidence: ev,
+    evidence: ctx.placementOnly ? itemEvidence(ctx, items) : ev,
     fix: status === PASS ? null : `调整同一排无源件的坐标使相邻中心间距差 ≤ ${pitchTol} mil，且本体外框间隙 ≥ ${minGap} mil（便于手工焊接）；可用 wish tidy 自动整理`
   };
 }
@@ -371,7 +371,7 @@ function part007(ctx) {
   const status = combine(items.map((x) => x[0]));
   return {
     status,
-    evidence: ev,
+    evidence: ctx.placementOnly ? itemEvidence(ctx, items) : ev,
     fix: status === PASS ? null : `收紧松散功能块内无源件的外接矩形（填充率 ≥ ${(minFill * 100).toFixed(1)}%），把掉队的无源件靠拢到本块其余无源件 ${stragglerMax} mil 内；可用 wish tidy 自动整理`
   };
 }

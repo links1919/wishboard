@@ -53,6 +53,18 @@ function footprint(p, back) {
   return { pads, pins: Object.fromEntries(pads.map(q => [q.num, q.net || 'NC'])) };
 }
 
+export function positionedFrame(data, rows) {
+  // 有错误也展开所有能定位的器件，绝不把空坐标当作原点。
+  const positioned = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (Number.isFinite(row?.x) && Number.isFinite(row.y) && [0,90,180,270].includes(row.rot) && ['top','bottom'].includes(row.side) && !positioned.has(row.ref)) positioned.set(row.ref, row);
+  }
+  const parts = data.parts.filter(p => positioned.has(p.位号));
+  const missing = data.parts.filter(p => !positioned.has(p.位号)).map(p => p.位号);
+  const ex = frame({ ...data, parts }, [...positioned.values()]);
+  return { parts, missing, ex };
+}
+
 // 每个器件是一个原点为封装原点的独立实例，不引入功能块内部约束。
 export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []) {
   const refMap = Object.fromEntries([1,2,3,4].map(i => [`mh${i}.H1`, `H10${i}`]));

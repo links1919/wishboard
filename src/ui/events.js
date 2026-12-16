@@ -206,6 +206,9 @@ function formatPlaceMessage(r, board, flag, dir, placeDir) {
     `出发摆放：${path.join(dir, 'requests', r.id + '.placement.json')}（新摆放从它改，格式同 placement.json）`];
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
   if (r.relatedTo) lines.unshift(...related(r, '出发摆放已是最新。'));
+  const failures = r.board.layoutFailures || [];
+  if (failures.length) lines.push('布局检查（不影响合法性）', ...failures.slice(0, 8));
+  if (failures.length > 8) lines.push('其余见 place check');
   for (const issue of r.issues) {
     const { items, region, rect, parts, nets } = issue.selection;
     const list = [...parts.map(id => `器件 ${id}`), ...nets.map(net => `网络 ${net}`)];

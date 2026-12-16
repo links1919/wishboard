@@ -185,3 +185,9 @@ body[data-stage=place] .board { grid-template-rows: auto auto auto 34px minmax(0
 #placebar .primary { margin-left: auto; background: var(--green); color: white; font-weight: 600; padding: 6px 14px; }
 #placebar .primary:disabled { background: #cfd9dc; color: #70818a; }
 #placebar .primary:not(:disabled):hover { background: #066a56; }
+
+body:not([data-stage="place"]) #layoutChecks { display: none; }
+#layoutChecks { padding: 10px 16px; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; border-bottom: 1px solid var(--rule); }
+#layoutChecks summary { cursor: pointer; font-weight: 600; }
+#layoutTotals, #layoutFailures li { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+#layoutFailures { padding-left: 16px; margin: 0; }

@@ -18,7 +18,8 @@ import { parseArgs } from '../cli/args.js';
 import { resolveGroups, describeGroups } from '../placement/choices.js';
 import { arrange } from '../placement/arrange.js';
 import { load, read, json } from './pack.js';
-import { check, frame } from './placement.js';
+import { layoutChecks, layoutText } from '../placement/checks.js';
+import { check, frame, positionedFrame } from './placement.js';
 import { plain, save } from '../util/atomic.js';
 import { measure } from './metrics.js';
 
@@ -244,14 +245,7 @@ function placementCheck(dir, data, raw, entry, log, zoom) {
   else try { rows = JSON.parse(raw.toString().replace(/^\uFEFF/,'')); }
   catch (e) { errors = [`placement.json 不是合法的 JSON：${e.message}`]; }
   errors ??= check(data, rows, invalid);
-  // 有错误也展开所有能定位的器件，绝不把空坐标当作原点。
-  const positioned = new Map();
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (Number.isFinite(row?.x) && Number.isFinite(row.y) && [0,90,180,270].includes(row.rot) && ['top','bottom'].includes(row.side) && !positioned.has(row.ref)) positioned.set(row.ref, row);
-  }
-  const parts = data.parts.filter(p => positioned.has(p.位号));
-  const missing = data.parts.filter(p => !positioned.has(p.位号)).map(p => p.位号);
-  const ex = frame({ ...data, parts }, [...positioned.values()]);
+  const { parts, missing, ex } = positionedFrame(data, rows);
   const view = placementView(ex, { parts, missing, invalid, errors: errors.length, zoom });
   const last = fs.existsSync(log) && fs.readFileSync(log, 'utf8').split('\n').filter(Boolean)
     .map(l => JSON.parse(l)).findLast(r => r.命令 === 'check' && r.指标);
@@ -260,7 +254,9 @@ function placementCheck(dir, data, raw, entry, log, zoom) {
   entry.指标 = view.stats;
   entry.已摆器件 = view.placedRefs;
   if (!errors.length) entry.摆放编号 = snapshot(dir, rows, raw);
-  const text = view.summary({ previous, number: entry.摆放编号, note });
+  const summary = view.summary({ previous, number: entry.摆放编号, note });
+  // arrange 已在自己的摘要中列过同一份检查。
+  const text = entry.整理 ? summary : summary + '\n' + layoutText(layoutChecks(ex));
   if (errors.length) throw Error([text, ...errors].join('\n'));
   return text;
 }

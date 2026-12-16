@@ -40,7 +40,7 @@ function dfm001(ctx) {
   if (general.length) ev.push(`间隙 < 12 mil 的 ${general.length} 对：${listText(general.map((x) => x.t), 10)}`);
   if (smallBig.length) ev.push(`小件到连接器、开关、IC 在 12–20 mil 之间的 ${smallBig.length} 对：${listText(smallBig.map((x) => x.t), 10)}`);
   ev.push('未检查：0402 以下密集阵列可以降到 8 mil 的例外');
-  return fail(ev, '拉开这些器件，外框间隙 ≥ 12 mil；0603 及以下小件离连接器、开关、大 IC ≥ 20 mil');
+  return fail(ctx.placementOnly ? ev.slice(1, -1) : ev, '拉开这些器件，外框间隙 ≥ 12 mil；0603 及以下小件离连接器、开关、大 IC ≥ 20 mil');
 }
 
 const orient = (angle) => (Math.round(G.normAngle(angle)) % 180 === 0 ? '横' : '竖');
@@ -77,7 +77,7 @@ function dfm002(ctx) {
   if (mixed.length) ev.push(`块内横竖混放：${mixed.join('；')}`);
   if (flipped.length) ev.push(`用了 180° 或 270° 的 ${flipped.length} 颗：${flipped.map((p) => p.id).join('、')}`);
   ev.push('为贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先），lint 不自动豁免，需要人工确认');
-  if (mixed.length || flipped.length) return fail(ev, '每个块内同类件统一成一个方向，全板只用 0° 和 90°；改角度后焊盘位置会互换，走线端点要同步修改');
+  if (mixed.length || flipped.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '每个块内同类件统一成一个方向，全板只用 0° 和 90°；改角度后焊盘位置会互换，走线端点要同步修改');
   return pass(ev);
 }
 
@@ -91,7 +91,7 @@ function dfm003(ctx) {
     ['IC 和晶体管的 1 脚', (p) => (p.kind === 'ic' || p.kind === 'transistor'), () => '1']
   ];
   const ev = [];
-  let bad = false;
+  const conflicts = [];
   let any = false;
   for (const [name, sel, pinOf] of classes) {
     const dirs = new Map();
@@ -110,12 +110,16 @@ function dfm003(ctx) {
     if (!dirs.size) continue;
     any = true;
     const txt = [...dirs.entries()].map(([d, ids]) => `${ids.join('、')} 朝 ${d}`).join('；');
-    if (dirs.size > 1) { bad = true; ev.push(`${name}有 ${dirs.size} 种朝向：${txt}`); } else ev.push(`${name}朝向一致：${txt}`);
+    if (dirs.size > 1) {
+      const conflict = `${name}有 ${dirs.size} 种朝向：${txt}`;
+      conflicts.push(conflict);
+      ev.push(conflict);
+    } else ev.push(`${name}朝向一致：${txt}`);
     if (skipped.length) ev.push(`${name}：${skipped.join('、')} 找不到对应焊盘或焊盘在中心，未计入`);
   }
   if (!any) return na(['没有带 polarity 的二极管、有极性电容，也没有 IC 和晶体管']);
   ev.push('方向取焊盘相对焊盘包络中心的主方向（+X、−X、+Y、−Y）');
-  if (bad) return fail(ev, '至少在功能块内统一阴极和 1 脚方向，优先调整位置自由度大的器件');
+  if (conflicts.length) return fail(ctx.placementOnly ? conflicts : ev, '至少在功能块内统一阴极和 1 脚方向，优先调整位置自由度大的器件');
   return pass(ev);
 }
 
@@ -144,7 +148,7 @@ function dfm004(ctx) {
     }
     if (hit) ok.push(hit); else bad.push(p.id);
   }
-  if (bad.length) return fail(ev.concat(`既不在网格上、也没有焊盘与同网络焊盘对齐：${bad.join('、')}`), '把这些器件的原点放到 5 mil 网格上，或让一个焊盘与相连焊盘对齐');
+  if (bad.length) return fail((ctx.placementOnly ? [] : ev).concat(`既不在网格上、也没有焊盘与同网络焊盘对齐：${bad.join('、')}`), '把这些器件的原点放到 5 mil 网格上，或让一个焊盘与相连焊盘对齐');
   return pass(ev.concat(`不在网格上的器件都有焊盘与同网络焊盘对齐：${listText(ok, 5)}`));
 }
 
@@ -164,7 +168,7 @@ function dfm005(ctx) {
   if (found.length) ev.push(`有测试点：${found.join('；')}`);
   if (missing.length) {
     ev.push(`没有测试点（parts 中没有 TP 或单焊盘器件，meta.layout.testPoints 中也没有登记）：${missing.join('、')}`);
-    return fail(ev, '每个电源轨和 GND 加一个测试焊盘（≥ 40 mil），或把可探测的通孔焊盘登记进 meta.layout.testPoints 并在旁边标丝印');
+    return fail(ctx.placementOnly ? ev.slice(-1) : ev, '每个电源轨和 GND 加一个测试焊盘（≥ 40 mil），或把可探测的通孔焊盘登记进 meta.layout.testPoints 并在旁边标丝印');
   }
   return pass(ev);
 }

@@ -521,14 +521,14 @@
       "severity": "should",
       "appliesWhen": "有无源晶振或有源振荡器",
       "rationale": "振荡回路长了会起振不良、频率偏移，还会向外辐射。包地铜必须多点接地：只有一点接地、甚至悬空的包地铜本身会变成天线，反而把噪声辐射出去或耦合进来，所以要沿包地每隔 ≤ 200 mil 打一个 GND 过孔。",
-      "howToApply": "晶振中心到芯片振荡引脚 ≤ 300 mil，晶振到 MCU 引脚的走线尽量短（目标 ≤ 300 mil，WishBoard 默认值）；两颗负载电容紧挨晶振；晶振周围 200 mil 内只放晶振和负载电容。在晶振和负载电容周围用 GND 铜或 GND 走线围一圈，并且每隔 ≤ 200 mil 打一个 GND 过孔（写进 pcb.vias）。晶振下方的铜和走线按 WL-SIG-006 处理。",
+      "howToApply": "晶振中心到芯片振荡引脚 ≤ 300 mil，晶振到 MCU 引脚的走线尽量短（目标 ≤ 300 mil，WishBoard 默认值）；负载电容放在晶振和芯片之间，信号端紧贴对应晶振脚，地端朝外、就近接地；晶振周围 200 mil 内只放晶振和负载电容。在晶振和负载电容周围用 GND 铜或 GND 走线围一圈，并且每隔 ≤ 200 mil 打一个 GND 过孔（写进 pcb.vias）。晶振下方的铜和走线按 WL-SIG-006 处理。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：由位号 X、Y 或型号识别的晶振、parts.pins、--geometry、pcb.tracks、pcb.vias。判定：晶振中心到相连芯片焊盘的距离 ≤ 300 mil；晶振每个信号焊盘到芯片焊盘的走线长度 ≤ 300 mil；晶振 bbox 外扩 200 mil 内除负载电容和所接芯片外没有其他器件；晶振 bbox 投影内没有其他网络的走线；晶振和负载电容外接矩形外扩 100 mil 的环带内，GND 过孔数 ≥ 外扩 50 mil 处的周长 / 200 mil（至少 2 个）。",
+        "method": "数据：由位号 X、Y 或型号识别的晶振、parts.pins、--geometry、pcb.tracks、pcb.vias。判定：晶振中心到相连芯片焊盘的距离 ≤ 300 mil；负载电容的信号焊盘到同网时钟脚的直线距离 ≤ 对应晶振焊盘到该脚的直线距离 + 10 mil（两个 5 mil 格点的容差，多个同网时钟脚取离晶振焊盘最近者）；晶振每个信号焊盘到芯片焊盘的走线长度 ≤ 300 mil；晶振 bbox 外扩 200 mil 内除负载电容和所接芯片外没有其他器件；晶振 bbox 投影内没有其他网络的走线；晶振和负载电容外接矩形外扩 100 mil 的环带内，GND 过孔数 ≥ 外扩 50 mil 处的周长 / 200 mil（至少 2 个）。",
         "limits": "包地铜是否连续、过孔是否沿包地均匀分布，要在客户端铺铜后确认"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §7.1、§10 第 6 条改写；WishBoard 作者经验（E6）",
+      "source": "常见晶振布局做法；作者 51 板",
       "baselineFinding": null
     },
     {

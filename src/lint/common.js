@@ -35,6 +35,12 @@ export function combine(statuses) {
   return NA;
 }
 
+// 摆放摘要只取失败子项；完整 lint 保留原有顺序和全部证据。
+export function itemEvidence(ctx, items) {
+  const failed = ctx.placementOnly ? items.filter(([status]) => status === FAIL) : [];
+  return (failed.length ? failed : items).map(([, text]) => text);
+}
+
 /** 列表太长时只显示前 n 项。 */
 export function listText(items, n = 8, sep = '；') {
   if (items.length <= n) return items.join(sep);
