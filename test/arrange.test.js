@@ -317,3 +317,45 @@ test('间距是硬条件：通道可放宽，直插件的背面也不能挤；�
   assert.equal(r.status,'fail');
   assert.doesNotMatch(r.evidence.join(), /R1/);
 });
+
+test('晶振净空跨面硬避让；已有主件冲突另列，放不下说明原因', () => {
+  const d = dataOf(two('U1','a','P'),two('X1','b','c'),two('R1','a','Z'));
+  const input = [at('U1',160,160),at('X1',250,160)];
+  const groups = resolveGroups(d);
+  const res = arrange(d,input,groups,{only:'U1',side:'bottom'});
+  const r = pick(res.rows,'R1');
+  assert.equal(r.side,'bottom');
+  assert.match(res.summary,/主件之间：晶振净空 X1–U1/);
+  const sig = layoutChecks(frame(d,res.rows)).results.find(r => r.id === 'WL-SIG-002');
+  assert.doesNotMatch(sig.evidence.join(),/R1/);
+  d.board.width = 430;
+  d.board.height = 320;
+  const blocked = arrange(d,input,groups);
+  assert.equal(pick(blocked.rows,'R1').x,null);
+  assert.match(blocked.summary,/R1：.*晶振净空 WL-SIG-002/);
+});
+
+test('晶振第一轮优先净空干净的候选，无干净解仍可放并列出冲突', () => {
+  const d = dataOf(part('U1',[['a',-20,85],['b',20,85]],200,200),two('X1','a','b'),two('U2','p','q'));
+  const input = [at('U1',500,400),at('U2',710,535)];
+  const g = resolveGroups(d);
+  const res = arrange(d,input,g);
+  assert.ok(pick(res.rows,'X1').x != null);
+  assert.match(res.summary,/由晶振位置引起的 无冲突/);
+  assert.doesNotMatch(res.summary,/其他器件 U2/);
+  input[0] = at('U1',200,110);
+  input[1] = at('U2',200,240);
+  d.board.width = 400;
+  d.board.height = 450;
+  const tight = arrange(d,input,g);
+  assert.ok(pick(tight.rows,'X1').x != null);
+  assert.match(tight.summary,/由晶振位置引起的 X1–U2/);
+});
+
+test('考场的安装孔块不遮住确定分组，也不能单独算作功能块', () => {
+  const d = dataOf(two('U1','a','P'),two('U2','b','P'),two('R1','a','Z'),two('R2','b','Z'));
+  const ex = frame(d,[at('U1',300,300),{...at('U2',800,300),rot:180},at('R1',300,500),{...at('R2',800,500),rot:90}]);
+  const status = groups => layoutChecks(ex,groups).results.filter(r => ['WL-DFM-002','WL-DFM-003'].includes(r.id)).map(r => r.status);
+  assert.deepEqual(status(),['unknown','unknown']);
+  assert.deepEqual(status([{main:'U1',refs:['U1','U2','R1','R2']}]),['fail','fail']);
+});

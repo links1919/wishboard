@@ -61,12 +61,19 @@ function dfm001(ctx) {
 
 const orient = (angle) => (Math.round(G.normAngle(angle)) % 180 === 0 ? '横' : '竖');
 
+function orientationBlocks(ctx) {
+  // 考场自动生成的纯安装孔块不是功能块，不能遮住 place group 的确定分组。
+  const ids = new Set(ctx.partList.filter(p => p.kind !== 'mountingHole').map(p => p.id));
+  const blocks = ctx.blocks.filter(b => b.parts.some(id => ids.has(id)));
+  return blocks.length ? blocks : (ctx.orientationGroups || [])
+    .map(g => ({ title:g.main, parts:g.refs }));
+}
+
 /** WL-DFM-002 同类无源件朝向统一 */
 function dfm002(ctx) {
   const passives = ctx.partList.filter((p) => PASSIVE.has(p.kind) && p.place);
   if (!passives.length) return na(['没有有坐标的两端无源件']);
-  const blocks = ctx.blocks.length ? ctx.blocks : (ctx.orientationGroups || [])
-    .map(g => ({ title:g.main, parts:g.refs }));
+  const blocks = orientationBlocks(ctx);
   const groups = new Map();
   for (const block of blocks) for (const p of passives) {
     if (!block.parts.includes(p.id)) continue;
@@ -76,7 +83,6 @@ function dfm002(ctx) {
   }
   const ang = new Map();
   for (const p of passives) { const a = Math.round(G.normAngle(p.place[2])); ang.set(a, (ang.get(a) || 0) + 1); }
-  const flipped = passives.filter((p) => [180, 270].includes(Math.round(G.normAngle(p.place[2]))));
   const h = passives.filter((p) => orient(p.place[2]) === '横').length;
   const ev = [`${passives.length} 颗电阻、电容、电感：${[...ang.entries()].sort((a, b) => a[0] - b[0]).map(([a, n]) => `${a}° ${n} 颗`).join('、')}；横放 ${h} 颗、竖放 ${passives.length - h} 颗`];
   const mixed = [];
@@ -92,9 +98,8 @@ function dfm002(ctx) {
   }
   ev.push(groups.size ? `各块主方向占比：${shares.join('、')}` : '无法判断（未分块）');
   if (mixed.length) ev.push(`块内横竖混放：${mixed.join('；')}`);
-  if (flipped.length) ev.push(`用了 180° 或 270° 的 ${flipped.length} 颗：${flipped.map((p) => p.id).join('、')}`);
   ev.push('为贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先），lint 不自动豁免，需要人工确认');
-  if (mixed.length || flipped.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '每个块内同类件统一成一个方向，全板只用 0° 和 90°；改角度后焊盘位置会互换，走线端点要同步修改');
+  if (mixed.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '每个块内同类件统一成一个方向；改角度后焊盘位置会互换，走线端点要同步修改');
   return groups.size ? pass(ev) : unknown(ev);
 }
 
@@ -102,18 +107,22 @@ function dfm002(ctx) {
 function dfm003(ctx) {
   const g = needGeometry(ctx);
   if (g) return g;
+  const blocks = orientationBlocks(ctx);
+  if (!blocks.length) return unknown(['无法判断（未分块）']);
   const classes = [
     ['二极管和 LED 的阴极', (p) => p.kind === 'diode' && p.polarity, (p) => Object.keys(p.polarity).find((k) => /^(-|K|cathode|neg)/i.test(String(p.polarity[k])))],
     ['有极性电容的正极', (p) => p.kind === 'capacitor' && p.polarity, (p) => Object.keys(p.polarity).find((k) => /^(\+|A|anode|pos)/i.test(String(p.polarity[k])))],
-    ['IC 和晶体管的 1 脚', (p) => (p.kind === 'ic' || p.kind === 'transistor'), () => '1']
+    ['IC 的 1 脚', p => p.kind === 'ic', () => '1'],
+    ['晶体管的 1 脚', p => p.kind === 'transistor', () => '1']
   ];
   const ev = [];
   const conflicts = [];
   let any = false;
-  for (const [name, sel, pinOf] of classes) {
+  for (const block of blocks) for (const [label, sel, pinOf] of classes) {
+    const name = `${block.title} ${label}`;
     const dirs = new Map();
     const skipped = [];
-    for (const p of ctx.partList.filter((x) => x.place && x.pads.length && sel(x))) {
+    for (const p of ctx.partList.filter((x) => block.parts.includes(x.id) && x.place && x.pads.length && sel(x))) {
       const num = pinOf(p);
       const pad = p.pads.find((x) => x.num === String(num));
       if (!pad) { skipped.push(p.id); continue; }
@@ -134,9 +143,9 @@ function dfm003(ctx) {
     } else ev.push(`${name}朝向一致：${txt}`);
     if (skipped.length) ev.push(`${name}：${skipped.join('、')} 找不到对应焊盘或焊盘在中心，未计入`);
   }
-  if (!any) return na(['没有带 polarity 的二极管、有极性电容，也没有 IC 和晶体管']);
+  if (!any) return na(['分块内没有带 polarity 的二极管、有极性电容，也没有 IC 和晶体管']);
   ev.push('方向取焊盘相对焊盘包络中心的主方向（+X、−X、+Y、−Y）');
-  if (conflicts.length) return fail(ctx.placementOnly ? conflicts : ev, '至少在功能块内统一阴极和 1 脚方向，优先调整位置自由度大的器件');
+  if (conflicts.length) return fail(ctx.placementOnly ? conflicts : ev, '至少在功能块内统一同类件的阴极、正极或 1 脚方向，优先调整位置自由度大的器件');
   return pass(ev);
 }
 

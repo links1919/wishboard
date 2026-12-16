@@ -38,7 +38,7 @@ test('must 级规则：没有不通过，也没有无法判断', () => {
   assert.deepEqual(bad.map((x) => `${x.id} ${x.status}`), []);
 });
 
-test('lint 通过率 ≥ 80 %（基线 13/39）；64 条规则下为 41/43（95.3 %，WL-RTE-014～018 全通过、整板 0 非地过孔）', () => {
+test('lint 通过率 ≥ 80 %（基线 14/39）；64 条规则下为 41/43（95.3 %，WL-RTE-014～018 全通过、整板 0 非地过孔）', () => {
   const pr = summary.passRate;
   assert.ok(pr.ratio >= 0.8, `${pr.pass}/${pr.of}`);
   assert.deepEqual([pr.pass, pr.of], [41, 43]);

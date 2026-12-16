@@ -819,7 +819,7 @@ export function evaluateBlockTidy(block, geomMap, ctx, { blockAnchors = [], focu
       }
     }
   }
-  // 块内朝向一致（WL-DFM-002）、全板同类极性一致（WL-DFM-003）与网格/焊盘对齐（WL-DFM-004）
+  // 块内朝向一致（WL-DFM-002）、全板同类极性偏好（比 WL-DFM-003 的块内要求更严）与网格/焊盘对齐（WL-DFM-004）
   const np = passives.filter((p) => ['resistor', 'capacitor', 'inductor', 'ferrite'].includes(p.kind));
   const flipped = np.filter((p) => [180, 270].includes(Math.round(G.normAngle(p.place[2])))).length;
   const hCount = np.filter((p) => Math.round(G.normAngle(p.place[2])) % 180 === 0).length;
@@ -863,7 +863,7 @@ function scoreCandidate(ev, valMetrics, disp, axisMatched, { preserveDfm002 = fa
   s += (ev.fillOk ? 50000 : -50000);
   s -= (ev.bodyBlocks || 0) * 55000;
   s -= (ev.polConflict || 0) * 45000;
-  // 若整理前全板 WL-DFM-002 已无 180°/270° 无极性件，则新引入 180° 翻转会令 WL-DFM-002 退化，应排在 0°/90° 无交叉解之后
+  // 整理工具保留原有 0°/90° 偏好；翻转不再影响 WL-DFM-002 判定。
   s -= ev.flipped * (preserveDfm002 ? 150000 : 40000);
   s -= ev.mixed * 40000;
   s -= ev.dfm4Viol * 30000;

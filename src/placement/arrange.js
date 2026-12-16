@@ -2,7 +2,9 @@
 import { confirmedGroups } from './confirmed.js';
 import * as G from '../geom/index.js';
 import { clearanceBox, partClearance, spacingPairs, spacingViolation } from '../lint/dfm.js';
-import { classify } from '../lint/context.js';
+import { CRYSTAL_CLEARANCE, crystalClearance } from '../lint/signal.js';
+import { examNetlist } from './choices.js';
+import { buildContext, classify } from '../lint/context.js';
 import { CRYSTAL_LIMIT, DECOUPLING_TARGET, LOAD_TOLERANCE, ZONE_MARGIN } from '../lint/zones.js';
 import { layoutChecks, layoutText } from './checks.js';
 import { check, mirror, positionedFrame } from '../exam/placement.js';
@@ -85,12 +87,16 @@ function search(state, p, anchor, clock, crystal, decoupling) {
   const same = anchor.row.side, sides = state.side ? [state.side] : through(p) ? ['top'] : [same, same === 'top' ? 'bottom' : 'top'];
   const lanes = state.lanes.filter(l => !own.has(l.net));
   const reserved = corridors.filter(l => !own.has(l.net));
+  const neighbors = occupied.concat(state.holes);
+  const crystals = occupied.filter(o => o.kind === 'crystal');
   function scan(side, soft, radius = RADIUS, inner = 0) {
     const candidates = [];
     for (const rot of [0,90,180,270]) {
       const local = geometry(p, { ref:p.位号, x:0, y:0, rot, side }), b = local.bbox;
-      const spacing = occupied.concat(state.holes).map(o => ({ o, limit:partClearance(local,o) })).filter(pair => pair.limit);
-      const candidate = { bbox:null };
+      const spacing = neighbors.map(o => ({ o, limit:partClearance(local,o) })).filter(pair => pair.limit);
+      const candidate = { ...local };
+      const zones = crystal ? [] : crystals.map(x => crystalClearance(x,[candidate],state.ctx));
+      const ownZone = crystal && !soft && crystalClearance(local,neighbors,state.ctx);
       const blockers = occupied.filter(o => o.tht || local.tht || o.row.side === side || local.sensitive || o.sensitive)
         .map(o => local.sensitive || o.sensitive ? G.expandRect(o.bbox, ZONE_MARGIN) : o.bbox);
       // 两轮用同一套通道几何；晶振、电感的扩边也影响另一面。
@@ -120,6 +126,10 @@ function search(state, p, anchor, clock, crystal, decoupling) {
           if (box.x1 < 0 || box.y1 < 0 || box.x2 > board.width || box.y2 > board.height) continue;
           if (blockers.some(q => G.rectsOverlap(box,q)) || board.安装孔.some(h => G.pointRectDist(h.at, box) < h.r)) continue;
           candidate.bbox = box;
+          if (zones.some(z => z.conflicts().length)) {
+            state.crystalBlocked.add(p.位号);
+            continue;
+          }
           if (spacing.some(({o,limit}) => spacingViolation(candidate,o,limit))) continue;
           if (clock && !facesClock(clock,pair,local,x,y)) continue;
           if (reserved.some(l => G.segRectDist(l.from,l.to,box) < 5)) continue;
@@ -143,7 +153,7 @@ function search(state, p, anchor, clock, crystal, decoupling) {
           const edge = edgeOf(anchor,x,y), axis = 'LR'.includes(edge) ? 'x' : 'y';
           const line = lines.get(`${anchor.row.ref}:${side}:${edge}`);
           if (line && !crystal && !clock) score += Math.min(32, Math.abs(line[axis] - (axis === 'x' ? x : y))) + (line.rot === rot ? 0 : 12);
-          candidates.push({ score, row });
+          candidates.push({ score, row, crowded:ownZone && ownZone.conflicts(box).length > 0 });
         }
       }
     }
@@ -161,10 +171,13 @@ function search(state, p, anchor, clock, crystal, decoupling) {
     if (best) return best;
   }
   // 第一轮仍逐面优先；两面都无解才放宽通道，跨所有允许的面一起择优。
+  let fallback;
   for (const side of sides) {
-    const best = scan(side,false).sort((a,b) => a.score-b.score).find(legal);
-    if (best) return best;
+    const best = scan(side,false).sort((a,b) => a.crowded-b.crowded || a.score-b.score).find(legal);
+    if (best && !best.crowded) return best;
+    fallback ??= best; // 晶振另一面也无干净解时，保留原来的逐面优先顺序。
   }
+  if (fallback) return fallback;
   if (lanes.length) {
     const best = sides.flatMap(side => scan(side,true)).sort(byPins).find(legal);
     if (best) return best;
@@ -229,7 +242,8 @@ function fill(state, unit, ids, root) {
     if (!best) {
       const face = state.side === 'bottom' ? '背面' : state.side === 'top' || through(p) ? '正面' : '两面';
       const area = id === unit.核心 ? face : `相关脚 ${RADIUS} mil 内${face}`;
-      reasons.set(id, `${area}无合法位置（需满足器件间距 WL-DFM-001、板边和禁布区等限制）`);
+      const zone = state.crystalBlocked.has(id) ? `晶振净空 WL-SIG-002（${CRYSTAL_CLEARANCE} mil）、` : '';
+      reasons.set(id, `${area}无合法位置（需满足器件间距 WL-DFM-001、${zone}板边和禁布区等限制）`);
       if (id === unit.核心) reserveClock();
       if (id === core) break;
       continue;
@@ -262,6 +276,7 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
     return { row:{ ref }, kind:'mountingHole', pads:[{ layers:[1,2] }], bbox:clearanceBox([...at,0], G.rect(-a,-a,a,a)) };
   });
   const state = { board:data.board, parts, fixed, holes, reasons, moved, lanes, warnings:[], side, redo:redo || !!side,
+    crystalBlocked:new Set(), ctx:buildContext({ design:examNetlist(data.parts,data.nets) }),
     types:new Map(data.nets.map(n => [n.网络,n.类型])), lines:new Map(), corridors:[] };
   function schedule(u, ids, root, skip) {
     if (skip) {
@@ -292,9 +307,21 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
   const missing = [...reasons].filter(([id]) => !fixed.has(id));
   const retained = [...reasons].filter(([id]) => fixed.has(id));
   const movedRefs = new Set(moved.map(r => r.ref));
-  const existing = spacingPairs([...fixed.values(), ...holes].filter(o => !movedRefs.has(o.row.ref)));
+  const all = [...fixed.values(), ...holes];
+  const existing = spacingPairs(all.filter(o => !movedRefs.has(o.row.ref)));
+  const main = [], placed = [], caused = [];
+  for (const x of all.filter(o => o.kind === 'crystal')) {
+    for (const o of crystalClearance(x,all,state.ctx).conflicts()) {
+      const list = movedRefs.has(o.row.ref) ? placed : movedRefs.has(x.row.ref) ? caused : main;
+      list.push(`${x.row.ref}–${o.row.ref}`);
+    }
+  }
   const summary = [`放了 ${moved.length} 件，其中背面 ${moved.filter(r => r.side === 'bottom').length} 件；没放 ${missing.length} 件。`,
     `主件之间：间距不足 ${existing.length} 对` + (existing.length ? '：' + existing.map(([a,b]) => `${a.row.ref}–${b.row.ref}`).join('、') : ''),
+    ...(all.some(o => o.kind === 'crystal') ? [
+      `主件之间：晶振净空 ${main.join('、') || '无冲突'}`,
+      `晶振净空：新摆小件 ${placed.join('、') || '无冲突'}；由晶振位置引起的 ${caused.join('、') || '无冲突'}`
+    ] : []),
     ...state.warnings,
     ...retained.map(([id, why]) => `${id}：${why}，保留原位`),
     ...missing.map(([id, why]) => `${id}：${why}`)].join('\n');

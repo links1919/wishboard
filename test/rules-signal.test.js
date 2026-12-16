@@ -43,6 +43,15 @@ test('WL-SIG-002 不通过：晶振 200 mil 内有无关器件', () => {
   expectStatus(makeBoard({ parts, tracks: xtalTracks, vias: guardVias }), 'WL-SIG-002', 'fail');
 });
 
+test('WL-SIG-002 仅共用电源或接时钟但不接地的电容不算负载', () => {
+  const x = { ...xtalParts[0], pins:{ ...xtalParts[0].pins, 1:'VCC' } };
+  const parts = [x,...xtalParts.slice(1),
+    { id:'C3', fp:'R0603', at:[500,700,0], pins:{ 1:'VCC', 2:'GND' } },
+    { id:'C4', fp:'R0603', at:[500,820,0], pins:{ 1:'XIN', 2:'OUT' } }];
+  const r = layoutChecks(makeBoard({ parts })).results.find(r => r.id === 'WL-SIG-002');
+  assert.match(r.evidence.join(),/其他器件 C3、C4/);
+});
+
 // ---------------------------------------------------------------- WL-SIG-003
 const pairBoard = (dnLayer) => makeBoard({
   expect: { pairs: [['DP', 'DN']] },

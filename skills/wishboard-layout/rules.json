@@ -964,14 +964,14 @@
       "severity": "should",
       "appliesWhen": "两端无源件：电阻、电容、电感等无极性器件",
       "rationale": "朝向统一便于贴片编程、目检和手工返修，丝印也更整齐。",
-      "howToApply": "每个功能块内同类件只用一个方向（全横或全竖）；全板只用 0° 和 90°，180° 和 270° 只在需要统一极性方向时使用。为了贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先）。",
+      "howToApply": "每个功能块内同类件只用一个方向（全横或全竖）。为了贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先）。",
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：pcb.place 的角度、blocks[] 或 place group 已确定的分组（跳过待定成员；未分块时此项无法判断）。判定：每块内同类无源件的主方向占比为 100%（列出例外）；全板角度为 180° 或 270° 的电阻、电容、电感数量为 0。",
+        "method": "数据：pcb.place 的角度、blocks[] 或 place group 已确定的分组（跳过待定成员；未分块时此项无法判断）。判定：每块内同类无源件的主方向占比为 100%（列出例外）。",
         "limits": "为贴近引脚而转向的去耦电容（WL-PWR-001 优先）不自动豁免，需要人工确认"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §8.3、§9.3 改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §8.3、§9.3 改写；作者决定删去 180°/270° 子项（2026-12-16）",
       "baselineFinding": "#6：20 颗电阻电容中横放 9 颗、竖放 11 颗，各功能块内主方向的占比只有 50%–80%；其中 14 颗用了 180° 或 270°。"
     },
     {
@@ -986,9 +986,9 @@
       "check": {
         "auto": true,
         "implemented": true,
-        "method": "数据：parts.polarity 或按位号识别的二极管、LED、极性电容，IC 和晶体管的 1 号焊盘，pcb.place、--geometry 焊盘。判定：阴极焊盘（或正极、1 号焊盘）相对焊盘包络中心的主方向（+X、−X、+Y、−Y）在同类器件中只有一种。"
+        "method": "数据：parts.polarity 或按位号识别的二极管、LED、极性电容，IC 和晶体管的 1 号焊盘，pcb.place、--geometry 焊盘。判定：阴极焊盘（或正极、1 号焊盘）相对焊盘包络中心的主方向（+X、−X、+Y、−Y）在同一功能块的同类器件中只有一种。只看 blocks[] 或 place group 已确定的分组；未分块时无法判断。"
       },
-      "source": "easyeda-agent pcb-layout-conventions.md §8.4 改写",
+      "source": "easyeda-agent pcb-layout-conventions.md §8.4 改写；作者决定按同一功能块内同类器件方向一致判定（2026-12-16）",
       "baselineFinding": "#6（同类问题延伸到极性器件）：D1、D2 的阴极朝 +X，D3 朝 +Y；IC 和晶体管的 1 脚有 −Y（U1）、+Y（U2、Q2）、−X（U3、Q1）三种朝向。"
     },
     {

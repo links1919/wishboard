@@ -75,6 +75,23 @@ export function loadPositions(ctx, xp, targets) {
   return items;
 }
 
+export const CRYSTAL_CLEARANCE = 200; // mil，自晶振外框起算
+
+// 净空跨面。预先筛掉所接芯片和信号对地负载，搜索时只需平移外框。
+export function crystalClearance(x, parts, { isGround, powerUp }) {
+  const nets = new Set(x.pads.map(p => p.net).filter(n => n && n !== 'NC' && !isGround(n) && !powerUp.has(n)));
+  const connected = p => p.pads.some(q => nets.has(q.net));
+  const loadCaps = parts.filter(p => p.kind === 'capacitor' && connected(p) && p.pads.some(q => isGround(q.net)));
+  const ics = parts.filter(p => p.kind === 'ic' && connected(p));
+  const allowed = new Set([x, ...ics, ...loadCaps]);
+  const unrelated = parts.filter(p => p.bbox && !allowed.has(p));
+  function conflicts(box = x.bbox) {
+    const zone = G.expandRect(box, CRYSTAL_CLEARANCE);
+    return unrelated.filter(p => G.rectsOverlap(p.bbox, zone));
+  }
+  return { ics, loadCaps, conflicts };
+}
+
 /** WL-SIG-002 晶振紧靠芯片，周围只放负载电容，并打过孔包地 */
 function sig002(ctx) {
   const xs = ctx.partList.filter((p) => p.kind === 'crystal');
@@ -86,8 +103,7 @@ function sig002(ctx) {
     if (!x.bbox) { items.push([UNKNOWN, `${x.id}：没有坐标或封装数据`]); continue; }
     const sigNets = [...new Set(x.pads.map((p) => p.net).filter((n) => n && !ctx.isGround(n)))];
     const icPads = ctx.pads.filter((p) => sigNets.includes(p.net) && p.part.kind === 'ic');
-    const ics = [...new Set(icPads.map((p) => p.part))];
-    const loadCaps = ctx.partList.filter((p) => p.kind === 'capacitor' && p.pads.some((pd) => sigNets.includes(pd.net)));
+    const { ics, loadCaps, conflicts } = crystalClearance(x, ctx.partList, ctx);
     const sub = [];
     const center = G.rectCenter(x.bbox);
     if (!icPads.length) sub.push([UNKNOWN, '没有找到与晶振信号网络相连的 IC 焊盘']);
@@ -104,10 +120,8 @@ function sig002(ctx) {
         else sub.push([r.length <= CRYSTAL_TRACE_TARGET ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ ${CRYSTAL_TRACE_TARGET}）`]);
       }
     }
-    const zone = G.expandRect(x.bbox, 200);
-    const allowed = new Set([x.id, ...loadCaps.map((c) => c.id), ...ics.map((i) => i.id)]);
-    const others = ctx.partList.filter((p) => p.bbox && !allowed.has(p.id) && G.rectsOverlap(p.bbox, zone)).map((p) => p.id);
-    sub.push([others.length ? FAIL : PASS, others.length ? `外框外扩 200 mil 内有其他器件 ${others.join('、')}` : `外框外扩 200 mil 内只有晶振、负载电容${ics.length ? `和所接芯片 ${ics.map((i) => i.id).join('、')}` : ''}`]);
+    const others = conflicts().map(p => p.id);
+    sub.push([others.length ? FAIL : PASS, others.length ? `外框外扩 ${CRYSTAL_CLEARANCE} mil 内有其他器件 ${others.join('、')}` : `外框外扩 ${CRYSTAL_CLEARANCE} mil 内只有晶振、负载电容${ics.length ? `和所接芯片 ${ics.map((i) => i.id).join('、')}` : ''}`]);
     if (ctx.placementOnly) {
       for (const [status, text] of sub) items.push([status, `${x.id}：${text}`]);
       continue;
