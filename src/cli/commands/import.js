@@ -4,9 +4,9 @@ import { parseArgs } from '../args.js';
 import { InputError, displayPath } from '../../lint/load.js';
 
 async function importCmd(argv, io) {
-  const a = parseArgs(argv, { values: ['out', 'netlist', 'label-alias', 'power-alias'], flags: ['allow-netlist-diff', 'json'], positional: 1 });
+  const a = parseArgs(argv, { values: ['out', 'board', 'netlist', 'label-alias', 'power-alias'], flags: ['allow-netlist-diff', 'json'], positional: 1 });
   const file = a._[0];
-  if (!file) throw new InputError('wish import 需要一个 .epro2 工程文件：wish import <工程.epro2> --out <目录>');
+  if (!file) throw new InputError('wish import 需要一个 .epro2 工程文件：wish import <工程.epro2> [--board <板名>] --out <目录>');
   if (!a.out) throw new InputError('wish import 需要 --out <目录>（写 design.json、geometry.json、import-report.json/.md）');
   if (a.netlist !== undefined && !['sch', 'pcb'].includes(a.netlist)) throw new InputError(`--netlist 只能是 sch 或 pcb，收到 ${a.netlist}`);
   if (a['label-alias'] !== undefined && !['none', 'slash'].includes(a['label-alias'])) throw new InputError(`--label-alias 只能是 none 或 slash，收到 ${a['label-alias']}`);
@@ -14,7 +14,7 @@ async function importCmd(argv, io) {
   const { importProject, writeImport, ImportError } = await import('../../import/index.js');
   let r;
   try {
-    r = importProject(path.resolve(file), { netlist: a.netlist || 'sch', labelAlias: a['label-alias'] || 'slash', powerAlias: a['power-alias'] || 'flag', allowNetlistDiff: !!a['allow-netlist-diff'] });
+    r = importProject(path.resolve(file), { board: a.board, netlist: a.netlist || 'sch', labelAlias: a['label-alias'] || 'slash', powerAlias: a['power-alias'] || 'flag', allowNetlistDiff: !!a['allow-netlist-diff'] });
   } catch (e) {
     if (e instanceof ImportError) throw new InputError(`${e.code}：${e.message}`);
     if (e && e.code === 'ENOENT') throw new InputError(`找不到文件：${file}`);
@@ -42,9 +42,10 @@ export const command = {
   name: 'import',
   order: 83,
   summary: '读嘉立创 EDA 专业版工程（.epro2）→ design.json + geometry.json + 导入报告（离线，不启动客户端）',
-  usage: ['node bin/wish.js import <工程.epro2> --out <目录> [--netlist sch|pcb] [--label-alias slash|none] [--power-alias flag|none] [--allow-netlist-diff] [--json]'],
+  usage: ['node bin/wish.js import <工程.epro2> [--board <板名>] --out <目录> [--netlist sch|pcb] [--label-alias slash|none] [--power-alias flag|none] [--allow-netlist-diff] [--json]'],
   options: [
     '--out 目录             写 design.json、geometry.json、import-report.json、import-report.md',
+    '--board 板名           多板工程必填，只导入该板的原理图和 PCB',
     '--netlist sch|pcb      design.json 的网络取自原理图（默认）还是 PCB 的 PAD_NET',
     '--label-alias none     关掉标签别名（默认 slash：名字含 "/" 的标签 T2/P1.0 和只写一段的标签 P1.0 当同一个网络，对照作者工程的推断）',
     '--power-alias none     关掉电源符号别名（默认 flag：Power-5V 符号上改名成通用的 VCC/VDD，这个 VCC 就是 +5V，对照作者工程的推断）',

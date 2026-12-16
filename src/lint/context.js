@@ -39,7 +39,7 @@ export function classify(part) {
   return 'other';
 }
 
-const HEADER_NAME = /HDR|PIN[-_ ]?HEADER|BOARD[-_ ]?TO[-_ ]?BOARD|BTB|排针|排母|插针/i;
+export const HEADER_NAME = /HDR|PIN[-_ ]?HEADER|BOARD[-_ ]?TO[-_ ]?BOARD|BTB|排针|排母|插针/i;
 
 /**
  * 排针、板对板插针（header 类）：型号像排针、并且是 2.54 mm（100 mil）间距的通孔器件。

@@ -33,3 +33,28 @@ export function openProject(source, maxOutputLength) {
     files: entries.map((e) => ({ name: e.name, size: e.size })), epruName: epru[0].name
   };
 }
+
+// 在读网表、比对和建模之前一次性选板。封装、器件库等工程级文档仍由各板共享。
+export function selectBoard(project, title) {
+  const meta = doc => doc.records.get('META\u0001META')?.body ?? {};
+  const boards = project.docs.filter(d => d.docType === 'BOARD');
+  if (boards.length <= 1 && title === undefined) return project;
+  const matches = boards.filter(d => title !== undefined && meta(d).title === title);
+  if (matches.length !== 1) {
+    const names = boards.map(d => meta(d).title || '（未命名）');
+    const why = title === undefined ? '多板工程需要指定板名' : `板名“${title}”不存在或不唯一`;
+    const example = names.length ? `。命令行示例：wish import "工程.epro2" --board "${names[0]}" --out <目录>` : '';
+    throw new ImportError(`${why}。可选板名：${names.join('、') || '无'}${example}`, 'IMP-E05');
+  }
+  if (boards.length === 1) return project;
+  const board = matches[0];
+  const belongs = d => meta(d).board === board.uuid;
+  const sch = new Set(project.docs.filter(d => d.docType === 'SCH' && belongs(d)).map(d => d.uuid));
+  const docs = project.docs.filter(d => {
+    if (d.docType === 'BOARD') return d === board;
+    if (d.docType === 'SCH' || d.docType === 'PCB') return belongs(d);
+    if (d.docType === 'SCH_PAGE') return sch.has(meta(d).schematic);
+    return true;
+  });
+  return { ...project, title: `${project.title} / ${title}`, docs };
+}

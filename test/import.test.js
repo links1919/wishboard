@@ -17,6 +17,8 @@ import { runDrcLite } from '../src/drc-lite/check.js';
 import { runLint } from '../src/lint/index.js';
 import { loadRules, DEFAULT_RULES } from '../src/lint/load.js';
 import { routeDesign } from '../src/route/router.js';
+import { buildEpro2 } from '../src/import/export.js';
+import { importBoard } from '../src/ui/library.js';
 import { main } from '../src/cli/main.js';
 import { REPO_ROOT } from './helpers.js';
 
@@ -418,4 +420,28 @@ test('导入的 meta 字段符合 schemas/import.schema.json（wish schema impor
   const c = capture();
   assert.equal(await main(['schema', 'import'], c.io), 0);
   assert.match(c.out(), /cornerRadius/);
+});
+
+test('多板导入：按 BOARD 关联选页和 PCB；CLI、上传和导出不默认选第一块', async () => {
+  const bytes = buildFixture({ multi: true });
+  assert.throws(() => importProject(bytes), /甲板、乙板.*wish import.*--board/);
+  assert.throws(() => importProject(bytes, { board: '丙板' }), /丙板.*甲板、乙板/);
+  assert.throws(() => importBoard('两块.epro2', bytes), /甲板、乙板.*wish import.*--board/);
+  assert.throws(() => buildEpro2(bytes), /暂不支持多板工程/);
+  for (const [board, ref] of [['甲板', 'R3'], ['乙板', 'R4']]) {
+    const r = importProject(bytes, { board });
+    assert.equal(r.ok, true);
+    assert.equal(r.design.parts.find(p => p.id === ref).pins[2], 'N_R2_1');
+    assert.deepEqual(r.sch.parts.map(p => p.ref).sort(), ['C1', 'J1', 'R2', ref]);
+    assert.deepEqual(r.sch.parts.find(p => p.ref === ref).position, { page: 0, x: 300, y: -100 });
+    assert.deepEqual(r.pcb.comps.map(p => p.designator).sort(), ['C1', 'P1', 'R2', ref]);
+  }
+  await withTmp(async dir => {
+    const file = path.join(dir, 'multi.epro2');
+    fs.writeFileSync(file, bytes);
+    const c = capture(), args = ['import', file, '--out', dir];
+    assert.equal(await main(args, c.io), 2);
+    assert.match(c.err(), /甲板、乙板/);
+    assert.equal(await main([...args, '--board', '乙板'], c.io), 0);
+  });
 });

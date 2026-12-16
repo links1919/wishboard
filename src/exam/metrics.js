@@ -50,6 +50,12 @@ export function wireDetails(ctx, { include, onCross, ground: groundLines } = {})
   return { stats, lines };
 }
 
+/** 俯视投影下同网焊盘的边缘间距，考试与分组验证共用。 */
+export function sameNetGaps(q, pads) {
+  return pads.filter(t => t.net === q.net).map(t => ({ ref: t.ref, pin: `${t.ref}.${t.num}`, gap: G.rectGap(q.rect, t.rect) }))
+    .sort((a, b) => a.gap - b.gap);
+}
+
 export function distances(ctx, parts, { gaps, directions } = {}) {
   const caps = {}, crystal = {}, edge = {}, values = [];
   const chips = ctx.pads.filter(q => q.part.kind === 'ic');
@@ -60,7 +66,7 @@ export function distances(ctx, parts, { gaps, directions } = {}) {
       const xtal = /^(XTAL|XIN|XOUT)/i.test(q.net);
       if (!xtal && !(cap && ctx.powerUp.has(q.net))) continue;
       const key = xtal ? `${p.id}.${q.num}` : p.id;
-      const targets = chips.filter(t => t.net === q.net).map(t => ({ pin: `${t.ref}.${t.num}`, gap: G.rectGap(q.rect,t.rect) })).sort((a,b) => a.gap-b.gap);
+      const targets = sameNetGaps(q, chips);
       const t = targets[0];
       gaps?.push({ xtal, key, pin: t?.pin, gap: t && r(t.gap) });
       (xtal ? crystal : caps)[key] = t ? `${t.pin}: ${r(t.gap)}` : '无同网芯片脚';

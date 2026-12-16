@@ -83,7 +83,7 @@ const clean = (v) => (v === undefined || v === null ? '' : String(v));
 /**
  * 读原理图。
  * @returns {{parts: object[], nets: object[], warnings: string[], stats: object}}
- *   parts：{ ref, id（COMPONENT 记录 id）, name（器件名）, deviceUuid, footprintUuid, value, lcsc, uid, symbolUuid, partId, attrs, pins: [{number, name, at}] }
+ *   parts：{ ref, id（COMPONENT 记录 id）, position（page、x、y）, name（器件名）, deviceUuid, footprintUuid, value, lcsc, uid, symbolUuid, partId, attrs, pins: [{number, name, at}] }
  *   nets：{ name, aliases: [名字…], pins: ["ref.pin"…]（排序） }
  */
 export function readSchematic(project, opts = {}) {
@@ -121,7 +121,8 @@ export function readSchematic(project, opts = {}) {
     for (const s of segs) uf.find(s.wire);
     for (const w of wireIds) uf.find(`p${pi}:${w}`);
     for (const [pid, at] of attrsBy) {
-      if (at.NET !== undefined && at.NET !== null && wireIds.has(pid)) {
+      // 空 NET 是未命名导线；否则汇总时多个不同网络都会叫空串，建模时引脚会丢成 NC。
+      if (clean(at.NET) && wireIds.has(pid)) {
         const node = `p${pi}:${pid}`;
         if (!wireNames.has(node)) wireNames.set(node, []);
         wireNames.get(node).push(clean(at.NET));
@@ -146,6 +147,7 @@ export function readSchematic(project, opts = {}) {
         const ref = designator;
         const part = {
           ref, id: c.id, page: pi, name: dev ? clean(dev.meta.title) : '', deviceUuid: at.Device || null,
+          position: { page: pi, x: Number(c.body.x), y: Number(c.body.y) },
           footprintUuid: clean(at.Footprint || devAttrs.Footprint) || null,
           value: clean(at.Value ?? devAttrs.Value) || null,
           lcsc: clean(at['Supplier Part'] ?? devAttrs['Supplier Part']) || null,

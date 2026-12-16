@@ -3,9 +3,7 @@ import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { declaredWidth } from '../metrics/widths.js';
 import { pass, fail, na, unknown, needGeometry, combine, listText, f1, pt, PASS, FAIL, UNKNOWN } from './common.js';
-import { protectionCircuit, inferredPowerNets } from './power-nets.js';
-
-const SUPPLY_NET = /(^|_)(V(CC|DD)\w*|AVDD|DVDD|VIN|VBUS|VBAT|VSYS|VREG|VDDIO|\dV\d?|\dV\dA?)(_|$)/i;
+import { SUPPLY_NET, protectionCircuit, inferredPowerNets } from './power-nets.js';
 
 /** 一个 IC 的电源网络：powers 中的 up 网络，或按网络名推断（VCC、VDD、VIN、VBUS、VBAT、VSYS、3V3 等）。 */
 function supplyNetsOf(ctx, ic) {

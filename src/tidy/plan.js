@@ -1,12 +1,12 @@
 // wish tidy 的摆放规划模块：功能块内聚类、朝向与极性统一、行列判断、引脚对齐、等间距、约束核对与丝印位号侧规划。
 // 完全确定性：不使用随机数、不依赖时间戳，所有排序都有确定的次级键。
+import { SUPPLY_NET } from '../lint/power-nets.js';
 import * as G from '../geom/index.js';
 import { screwSpec, mountingHoles, holeCenter } from '../lint/common.js';
 import { isTwoPinPassive, passiveCenter, alignedLines } from '../lint/partition.js';
 
 const BIG_KINDS = new Set(['connector', 'switch', 'ic']);
 const ANCHOR_KINDS = new Set(['ic', 'transistor']);
-const SUPPLY_NET = /(^|_)(V(CC|DD)\w*|AVDD|DVDD|VIN|VBUS|VBAT|VSYS|VREG|VDDIO|\dV\d?|\dV\dA?)(_|$)/i;
 const CC_NET = /(^|_)CC\d?$/i;
 
 export const r1 = (v) => Math.round(v * 10) / 10;

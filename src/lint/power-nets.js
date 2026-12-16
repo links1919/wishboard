@@ -1,3 +1,5 @@
+export const SUPPLY_NET = /(^|_)(V(CC|DD)\w*|AVDD|DVDD|VIN|VBUS|VBAT|VSYS|VREG|VDDIO|\dV\d?|\dV\dA?)(_|$)/i;
+
 // 电源网络的推断。没有 meta.layout.powerPaths 时，lint（WL-PWR-002）和 trace-width 用同一套规则，
 // 保证“按 trace-width 生成的声明”正好覆盖 lint 要求声明的网络。
 

@@ -14,7 +14,12 @@ const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.010000001;
 const connected = net => net && net !== 'NC';
 
 function read(bytes) {
-  const r = importProject(bytes, { netlist: 'pcb', allowNetlistDiff: true });
+  let r;
+  try { r = importProject(bytes, { netlist: 'pcb', allowNetlistDiff: true }); }
+  catch (e) {
+    if (e.code === 'IMP-E05') throw new Error('export-epro2 暂不支持多板工程，请使用单板底稿');
+    throw e;
+  }
   check(!r.project.parseErrors.length, r.project.parseErrors[0]);
   check(r.pcb && r.project.docs.filter(d => d.docType === 'PCB').length === 1, '需要恰好一个 PCB 文档');
   const stream = readZipEntries(bytes).find(e => e.name === r.project.epruName);
