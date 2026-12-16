@@ -12,7 +12,7 @@ node tools/bench-route.js B3,T1 --no-img  # 只跑指定项，不写图；--json
 
 B1、B2 带阈值断言写在 `npm test` 里（`test/route-pipeline.test.js`）；B3 不设硬指标，测试里只查它自己的结果（全部布通、drc-lite 0、
 没有 90° 拐角、导热过孔保留、补了缝合过孔、WL-RTE-009 和 WL-THM-001 不比基线差），T1 演示基线先整理摆放再从头重布，数字在这里如实记录。
-B4（客户端自动布线）需要嘉立创EDA客户端，不在 `npm run bench:route` 里，单独用 `node tools/bench-b4.js` 运行，见第 9 节。
+B4 是客户端自动布线的历史对照，不在 `npm run bench:route` 里，见第 9 节。
 B5（用户手工板对照）需要用户自己的 `.epro2`，只在设了环境变量 `WISHBOARD_USER_REF` 时运行，见第 10 节；S1/S2（规模压力）用 `npm run bench:scale`，不在 `npm test` 里，见第 11 节。
 
 ## 1. 结果
@@ -393,21 +393,18 @@ WL-RTE-015（工具 0 非地过孔、0 短跳线）、WL-THM-001（4 导热过�
   长度只进代价、不设上限，层受限时可能绕得很远（[route.md](route.md) 第 7 节的例子里 TMR_OUT 绕了 6.4 倍，流水线列为提醒 RTE-W01，不判失败）；
   没有人工沿块边走的那种规整。
 
-## 9. B4：客户端自动布线（任务 04，备用方案）
+## 9. B4：客户端自动布线（任务 04，历史对照）
 
 B4 沿用 SW1 修正前的实测记录，未重跑。两次自动布线使用相同旧位置，结果不可重复的结论不受影响；下表 B1 也采用当时的输入。
 
 要回答的问题：`wish route` 布不通时，能不能用嘉立创EDA客户端自带的自动布线兜底。在用例 01 的 L2 布线之前的设计上实测。
 
-```bash
-# 先把用例 01 的 L2 跑到第 7 步之前，再在副本上让客户端自动布线（需要嘉立创EDA专业版 ≥ 4.1.126，约 8 分钟）
-node tools/bench-b4.js --work <L2 第 7 步之前的工作目录> --out <B4 输出目录>
-```
+B4 的记录保留在 `runs/2026-12-12_gpt-6.3-astra_case01-L2/b4-autoroute/`，脚本已删除，因为客户端自动布线不再使用。
 
 **输入**：用例 01 L2 走到第 7 步之前（`wish check expand` 通过）的 `design.json`、`geometry.json`。功能块模板走线 71 条（132 段）、过孔 61 个；
 4 个块间网络（TMR_OUT、VBAT、VBUS、VSYS）没布；GND 要靠铺铜连通，这时还没铺。
 
-**步骤**（`tools/bench-b4.js`，只在 B4 目录里的副本上操作）：
+**当时的步骤**（只在 B4 目录里的副本上操作）：
 
 1. 把副本的 `pcb.mode` 从 `placed-only` 改成 `routed`（官方 build 不允许 `placed-only` 带走线），用 `build.js --allow-drc` 生成工程；
 2. 回读一次（布线前）；
@@ -476,7 +473,7 @@ lint 从 29/42 变成 28/42，drc-lite 从 27 处变成 10 处。客户端自动
   - 结果不可重复；
   - lint 降到 66.7 %，按设计规则还有 10 处间距不够；
 - **怎么检查它布了什么**：`wish readback --design <原 design.json> --from <回读 JSON> --geometry <geometry.json> --out <新 design.json>`
-  把客户端的铜写回 design.json，再看 lint 和 drc-lite。`tools/bench-b4.js` 导出的 `compareCopper` 会列出丢了哪些模板段、每个网络新增了多少铜。
+  把客户端的铜写回 design.json，再看 lint 和 drc-lite。`src/client/copper.js` 导出的 `compareCopper` 统计丢失的模板段数和每个网络新增的铜。
 
 ![B4：客户端自动布线、铺铜后的整板截图](../runs/2026-12-12_gpt-6.3-astra_case01-L2/b4-autoroute/reports/img/pcb.png)
 

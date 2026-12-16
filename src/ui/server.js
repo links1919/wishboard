@@ -10,6 +10,7 @@ import { draftFor } from './draft.js';
 import { current, home, library, thumbnail, openBoard, importBoard, uploadLimit } from './library.js';
 import { startService } from './cli.js';
 import { makePicker, displaySelection } from './selection.js';
+import { assist } from '../assist.js';
 import { read, plain, queue, formatMessage } from './events.js';
 
 import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
@@ -114,7 +115,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         } else return deny();
         return send(200, { url: await startService(target) });
       }
-      if (!post && route === 'state') return send(200, place ? place.state() : { ...messages.state(), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
+      if (!post && route === 'state') return send(200, place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -128,6 +129,11 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       const body = await jsonBody(req, limit);
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
+      if (route === 'ai-arrange') {
+        fields(body, ['enabled']);
+        if (typeof body.enabled !== 'boolean') throw Error('开关值须为布尔值');
+        return send(200, { enabled: assist(dir, body.enabled) });
+      }
       if (place) return send(200, await place.post(route, body));
       let request;
       if (route === 'withdraw' || route === 'copy') {
@@ -150,7 +156,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
           model = snapshot(board, openChanges(reviewDir, board, ctx.workDir));
           draft = draftFor(dir, model);
         }
-        return send(200, { ...model.page, done: loadReviewState(reviewDir).done, draft: draft.view() });
+        return send(200, { ...model.page, aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view() });
       }
       // 对比和决定只绑定已送回的快照。当前版在对比期间变化时，由 decide 在锁内提示差异。
       if (route === 'compare' || route === 'decide') {
@@ -185,7 +191,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
           model?.worker?.terminate();
           model = snapshot(next, pcb || openChanges(reviewDir, next, ctx.workDir));
           draft = draftFor(dir, model);
-          return send(200, { ...model.page, done: loadReviewState(reviewDir).done, draft: draft.view(), note, result });
+          return send(200, { ...model.page, aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view(), note, result });
         } finally { writing = false; }
       }
       if (route === 'export') {

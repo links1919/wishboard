@@ -260,7 +260,7 @@ function fill(state, unit, ids, root) {
   for (const id of todo) reasons.set(id,'缺少可连接的已摆锚点');
 }
 
-export function arrange(data, input, groups, { only, redo = false, side } = {}) {
+export function arrange(data, input, groups, { only, redo = false, side, assist } = {}) {
   if (side !== undefined && !only) throw Error('--side 只能和 --only 一起用');
   if (side !== undefined && !['top','bottom'].includes(side)) throw Error('--side 限 top 或 bottom');
   if (only !== undefined && !groups.主件.includes(only)) throw Error(`未知主件 ${only}`);
@@ -326,6 +326,6 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
     ...retained.map(([id, why]) => `${id}：${why}，保留原位`),
     ...missing.map(([id, why]) => `${id}：${why}`)].join('\n');
   const result = [...rows.values()];
-  const layout = layoutChecks(positionedFrame(data, result).ex, confirmedGroups(groups));
+  const layout = layoutChecks(positionedFrame(data, result).ex, confirmedGroups(groups), assist);
   return { rows:result, summary:summary + '\n' + layoutText(layout) };
 }

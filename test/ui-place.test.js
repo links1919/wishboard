@@ -133,6 +133,7 @@ test('看板和 ui wait 使用发送时的布局检查，最多列八条失败',
   assert.equal(advice.length,1);
   await ask(web);
   const got = await queue(ctx.dir).wait(0);
+  assert.doesNotMatch(formatMessage(got,ctx), /place arrange|wish tidy|wishboard-layout/);
   const { board } = got.request;
   assert.deepEqual(board.layoutFailures,layout.failures);
   assert.equal(formatMessage(got,ctx).split(advice[0]).length,2);
@@ -535,10 +536,10 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   const id = await ask(web);
   assert.equal(web.page.place.aiArrange,false);
   const copy = async () => (await web.post('copy',{ id })).text;
-  assert.doesNotMatch(await copy(),/place arrange/);
+  assert.doesNotMatch(await copy(),/place arrange|wish tidy|wishboard-layout/);
   const toggle = async enabled => assert.equal((await web.post('ai-arrange',{ enabled })).enabled,enabled);
   await toggle(true);
-  assert.equal(read(path.join(dir,'ui','ai-arrange.json')).enabled,true);
+  assert.equal(read(path.join(dir,'ui','assist.json')).enabled,true);
   const reopened = await serve(t,dir);
   assert.equal(reopened.page.place.aiArrange,true);
   const text = await copy();
@@ -548,9 +549,11 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   let message;
   await runUi('wait',{ place:dir,timeout:0 },{ stdout: s => { message=s; } });
   assert.equal(message,text);
+  assert.match(message,/wish tidy/);
+  assert.match(message,/wishboard-layout\/references/);
   await toggle(false);
   assert.equal((await reopened.state()).place.aiArrange,false);
-  assert.doesNotMatch(await copy(),/place arrange/);
+  assert.doesNotMatch(await copy(),/place arrange|wish tidy|wishboard-layout/);
   assert.deepEqual((await web.refresh()).info.groups,[{ main:'J1',refs:['J1','C1'] }]);
   await toggle(true);
   fs.unlinkSync(file);

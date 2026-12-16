@@ -1,16 +1,60 @@
 ---
 name: wishboard
-description: 许愿式硬件开发：把用户的一句话需求（“做一块锂电池供电的 555 呼吸灯板”）一步步变成经过检查的嘉立创EDA工程。模型只做选择和填空，数值由 wish calc 算，每一步由 wish check 验收，进度存在工作目录里，可以断点续跑。
+description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户协作摆放与布线，导出新的 .epro2；也可从原理图开始摆放，或用一句话演示硬件设计流水线。
 ---
 
 # WishBoard 许愿板
 
-## 1. 什么时候用
+模型负责提出方案，WishBoard 负责检查、记录用户决定、读写嘉立创工程。下文 `wish` 是在仓库根目录执行的 `node bin/wish.js`。
 
-用户用自然语言描述一块想要的电路板（功能、供电、接口、尺寸、预算），希望得到原理图、PCB 和生产文件时用。
-适合两层、器件不多的小板。用户只是问电路知识、或者已经有完整原理图只想画 PCB 时，不需要走这套流程。
+## 已有 .epro2，要检查或改好
 
-## 2. 铁律
+```sh
+wish import 原板.epro2 --out imported
+wish lint-pcb --design imported/design.json --geometry imported/geometry.json
+wish route review start --design imported/design.json --geometry imported/geometry.json --dir review --keep
+wish ui start --dir review
+wish ui wait --dir review
+```
+
+多板工程导入加 `--board 板名`。`--keep` 保留原布线；已有复查目录就直接打开，不重复初始化。
+用户圈选后，读请求、整板图和选区，按题号改，不顺手改别处。下面的请求号、题号和版本号以实际输出为准：
+
+```sh
+wish route review show --dir review --version v0
+wish route review try --dir review --request r1 --issue 1 --edits edits.json
+wish route review show --dir review --version v1
+wish ui reply --dir review --request r1 --file reply.json
+wish ui wait --dir review
+```
+
+挪器件用 `--moves moves.json` 代替 `--edits`。逐题验图后再回复，等用户采用或退回。消息格式见 [看板文档](docs/ui.md)。
+只导出用户采用且布完的版本。例：`review.json` 的 `current` 为 `v1`，若有 `review/v1/geometry.json` 则用它替换下面的公共几何文件。
+
+```sh
+wish export-epro2 --base 原板.epro2 --design review/v1/design.json --geometry review/geometry.json --out 改后.epro2
+```
+
+不要覆盖原工程。请用户在嘉立创 EDA 打开新文件，重建全部铺铜，再做正式 DRC。
+
+## 有原理图，还没有 PCB
+
+给用户的正式入口在计划中。目前用空 PCB 的原理图副本，经方式 C 创建摆放目录，输出到整个项目文件夹之外：
+
+```sh
+wish exam pack 原理图副本.epro2 --mode C --out D:/board-place
+wish ui start --place D:/board-place
+wish ui wait --place D:/board-place
+wish place propose --place D:/board-place --request r1 --issue 1 --file 新摆放.json
+wish ui reply --place D:/board-place --request r1 --file reply.json
+```
+
+在请求给出的出发摆放副本上改，回复写 `placement` 编号。等用户确认摆放，再在摆放目录运行 `.\wish.cmd route review start` 进入布线。
+
+## 一句话许愿
+
+这是辅助档的十步演示路径，例如 555 呼吸灯。全程使用同一个 `--work` 目录。
+### 铁律
 
 1. **每一步先运行 `wish next`**，照着打印出来的步骤卡做。步骤卡说写什么文件、什么格式、怎么验收；不要凭记忆做。
 2. **写完运行 `wish check`**。不通过就按每条问题的“修改”逐条改，再 check。连续 3 次不通过时，按 `wish next` 给的二选一处理，不要继续猜。
@@ -28,64 +72,19 @@ wish check --work <目录>     # 验收当前步骤；确认步骤无人可问�
 wish status --work <目录>    # 十个步骤的状态
 ```
 
-## 3. 十个步骤
+## 只想检查
 
-| # | 步骤 | 谁做 | 产出 |
-|---|---|---|---|
-| 1 | spec | 模型 | `spec.json`：规格、量化指标、约束、问题 |
-| 2 | confirm | 模型问用户 | `spec.json` 的 `answers` |
-| 3 | architecture | 模型 | `blocks.json`：选功能块、填参数、接网络 |
-| 4 | compose | 工具 | `design.json`（无布局） |
-| 5 | floorplan | 模型（L1 跳过） | `floorplan.json` |
-| 6 | expand | 工具 | 展开布局 |
-| 7 | route | L1、L2 工具（`wish route`）；L3 模型 + 工具补齐 | 走线（`routes.json`） |
-| 8 | build | 工具（需要客户端） | `.eprj3` 工程 |
-| 9 | verify | 工具 | `reports/verify.md` |
-| 10 | export | 工具（需要客户端） | Gerber、BOM |
+- 有文件：`wish lint-pcb --design design.json --geometry geometry.json`；有已确认的分组可加 `--groups 分组.json`。
+- 有摆放目录：在目录里运行 `.\wish.cmd place check`，区分合法性与质量建议。
+- 汇总校验：`wish verify --work work/demo`，或 `wish verify --design design.json --geometry geometry.json --out reports`。
 
-当前实现情况：
+## 通用规矩
 
-- 第 1～7、9 步离线可用。功能块库有 7 个块（`wish blocks list`），L1 有一块整板模板（`wish boards list`）。
-- 第 7 步 L2 由离线布线器 `wish route` 自动布线，不再依赖客户端。布不通时检查结果给出 2～4 个选项，照选一个改，再 check。
-- 第 8 步 build、第 10 步 export 需要嘉立创EDA专业版 ≥ 4.1.126，由 `wish check` 直接调用客户端完成（构建、泪滴、铺铜、两种 DRC、截图；导出并核对）。
-  没有客户端时 `wish next`、`wish check` 会说“离线部分（第 1～7、9 步）已经完成，可以停在这里”，这不算失败。
+- 不要直接改 `placement.json`。提交候选，采用与否由用户决定。
+- 检查结论以工具为准；无法判断不算通过，离线检查不能代替客户端 DRC。
+- 用户的话不能越过 DRC、must 级规则和锁定约束。冲突时说明原因，请用户决定下一步。
 
-`wish next` 遇到需要客户端而本机没有的步骤，会明确说“现在停下”。照做即可，不要自己补，也不要自己打开客户端。
+## 辅助模式（弱模型用）
 
-## 4. 能力档位
-
-| 档位 | 什么时候用 |
-|---|---|
-| L2（默认） | 一般情况。模型写布局；块间走线由离线布线器 `wish route` 自动完成 |
-| L1 | 当前模型或平台能力较弱、上下文较短、容易写错 JSON 时。不做布局，用固定板模板（`blocks.json` 写 `"board"`，只改参数） |
-| L3 | 能力强的模型，想自己定某些走线时：只写这些，其余由 `wish route` 补齐 |
-
-切换：`wish level --work <目录> L1`。连续 3 次不通过时，`wish next` 也会建议降一档。
-
-## 5. 与其他 Skill 的关系
-
-- **官方 easyeda-eprj3 Skill**（`~/.claude/skills/easyeda-eprj3`）：负责 `design.json` 的字段、`.eprj3` 工程的生成和官方检查。
-  `wish verify` 调用它的离线检查脚本（只在临时副本上）；第 8 步（任务 04）将调用它生成工程。
-  需要查 design.json 某个字段怎么写时，读它的 `docs/format-reference.md`。平时不需要直接读它。
-- **布局子 Skill**（`skills/wishboard-layout/`）：怎样布局才合理。到第 5 步（floorplan）或用户要求检查布局时读它的 `SKILL.md`；
-  布局好不好由 `wish lint-pcb` 判断。
-- **文件格式**：`wish schema spec|blocks|block|floorplan|routes` 打印字段表；详细说明在 `docs/`。
-
-## 6. 安装和运行前提
-
-- Node.js ≥ 20。没有第三方依赖，不需要 `npm install`。
-- 官方 easyeda-eprj3 Skill：放在 `~/.claude/skills/easyeda-eprj3`（或用环境变量 `WISH_EPRJ3_DIR` 指定）。没有它时第 1～3 步照常工作，
-  `wish verify` 的官方检查记为“跳过”。
-- 嘉立创EDA 专业版客户端：第 8 步（生成工程）、第 10 步（导出生产文件）需要；其余步骤不需要（第 7 步的布线由离线的 `wish route` 完成；
-  客户端自动布线只作备用：任务 04 实测它不按声明的线宽、连 GND 也走线，lint 明显差于 `wish route`，不接进流水线，见 `docs/route.md` 第 7 节）。
-
-## 7. 出错时
-
-- `wish check` 的每条问题都有代码（例如 `SPEC-C01`）、位置、问题和修改方法，照“修改”做。
-- 退出码：0 通过，1 不通过，2 输入错误（命令写错、文件不存在、步骤尚未实现）。
-- 代码含义：
-  - `docs/spec.md`：SPEC-、CONF-；
-  - `docs/blocks-format.md`：ARCH-、L1-；
-  - `docs/layout.md`：COMP-、FP-、EXP-、RTE-、DL-；
-  - `docs/verify.md`：VER-；
-  - `docs/pipeline.md`：流水线。
+默认关。模型需要分步引导时，用户可在看板打开，或用 `wish assist on --dir review`（`off` 关闭、`status` 查询；摆放和工作目录分别用 `--place`、`--work`）。
+仅在开启时推荐阅读 [布局做法](skills/wishboard-layout/references/)，并按提示选择代摆小件、自动整理、布线规划与自解释。开关不限制手动调用，也不改变检查和十步流程的步骤卡。

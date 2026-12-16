@@ -1,3 +1,4 @@
+import { assist, placeHint } from '../assist.js';
 import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -257,7 +258,9 @@ function placementCheck(dir, data, raw, entry, log, zoom) {
   if (!errors.length) entry.摆放编号 = snapshot(dir, rows, raw);
   const summary = view.summary({ previous, number: entry.摆放编号, note });
   // arrange 已在自己的摘要中列过同一份检查。
-  const text = entry.整理 ? summary : summary + '\n' + layoutText(layoutChecks(ex, groupOverlay(dir).groups));
+  const enabled = assist(path.join(dir, 'ui'));
+  const text = entry.整理 ? summary : [summary, layoutText(layoutChecks(ex, groupOverlay(dir).groups, enabled)),
+    ...(enabled ? [placeHint] : [])].join('\n');
   if (errors.length) throw Error([text, ...errors].join('\n'));
   return text;
 }
@@ -310,7 +313,7 @@ export function arrangeFile(dir, opts) {
   if (/^(placement\.json|记录\.jsonl|摆放历史([\\/].*)?)$/i.test(relative)) throw Error('--out 不能覆盖当前摆放、记录或摆放历史');
   const groups = grouping(dir, 'arrange', opts, {});
   const data = load(dir);
-  const { rows, summary } = arrange(data, read(opts.file), groups, opts);
+  const { rows, summary } = arrange(data, read(opts.file), groups, { ...opts, assist: assist(path.join(dir, 'ui')) });
   const errors = check(data, rows);
   save(out, Buffer.from(json(rows)));
   return { ok: !errors.length, text: [summary, errors.length ? '检查不合法：' : '检查合法', ...errors].join('\n') };
@@ -339,7 +342,7 @@ export function attempt(dir, cmd, zoom = null, status, opts = {}) {
     if (!raw && cmd !== 'check') throw Error('缺少 placement.json');
     const data = load(dir);
     if (cmd === 'arrange') {
-      const result = arrange(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')), groups, opts);
+      const result = arrange(data, JSON.parse(raw.toString().replace(/^\uFEFF/,'')), groups, { ...opts, assist: assist(path.join(dir, 'ui')) });
       const updated = json(result.rows);
       fs.writeFileSync(file, updated);
       entry.SHA256 = createHash('sha256').update(updated).digest('hex');

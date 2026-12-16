@@ -1,3 +1,4 @@
+import { routeHint } from '../assist.js';
 // 看图改线的复查回路（任务 04e 第 4 节）：wish route review start / show / try / pick / done。
 // 所有版本与过程均留在复查目录里（review.json + v0/、alt1/、alt2/、v1/…），随时可退回，不覆盖原输入。
 import { locked, read, save, plain } from '../util/atomic.js';
@@ -603,7 +604,12 @@ export function placementHint(m, remaining) {
   return `过孔或跳线偏多，通常与摆放有关；改摆放后还可以重新 start ${remaining == null ? '（不限次数）' : `${remaining} 次`}`;
 }
 
-export function formatReviewStart(res) {
+// 不让提示挤掉受行数限制的检查证据。
+function reviewText(lines, enabled) {
+  return lines.join('\n') + (enabled ? `  ${routeHint}` : '');
+}
+
+export function formatReviewStart(res, enabled = false) {
   const { review, reviewDir } = res;
   const v0 = review.versions.v0;
   const L = [];
@@ -622,7 +628,7 @@ export function formatReviewStart(res) {
     }
   }
   L.push(`下一步：运行 ${reviewHintCmd(review, reviewDir, 'show')} 查看预览图与热点清单。`);
-  return L.join('\n');
+  return reviewText(L, enabled);
 }
 
 // ---------------------------------------------------------------- review show
@@ -720,7 +726,7 @@ function padHint(review, metrics) {
 }
 
 /** 格式化 show 输出：严格保证 ≤ 60 行（任务 04e 第 4.3 节）。 */
-export function formatReviewShow(res) {
+export function formatReviewShow(res, enabled = false) {
   const { review, version, routesHash: rHash, metrics, baseMetrics, cmpBase, hotspots, preview, zoom, inventory, inventoryPath } = res;
   const rem = Math.max(0, review.maxRounds - review.roundsUsed);
   const L = [];
@@ -796,9 +802,9 @@ export function formatReviewShow(res) {
   if (L.length > 60) {
     const trimmed = L.slice(0, 59);
     trimmed.push('…（其余已截断，完整清单见对应文件或用 --zoom 查看局部）');
-    return trimmed.join('\n');
+    return reviewText(trimmed, enabled);
   }
-  return L.join('\n');
+  return reviewText(L, enabled);
 }
 
 // ---------------------------------------------------------------- review try
@@ -1145,7 +1151,7 @@ async function runTry(opts) {
 }
 
 /** 格式化 try 输出：严格保证 ≤ 30 行（任务 04e 第 4.3 节）。 */
-export function formatReviewTry(res) {
+export function formatReviewTry(res, enabled = false) {
   const { review } = res;
   const rem = Math.max(0, review.maxRounds - review.roundsUsed);
   const L = [];
@@ -1164,8 +1170,8 @@ export function formatReviewTry(res) {
       }
       if (L.length >= 26) break;
     }
-    L.push('请修正 edits 或改用 --plan --only 重试（本次未消耗轮数，已记入 review.json）。');
-    return L.slice(0, 30).join('\n');
+    L.push('请修正 edits 后重试（本次未消耗轮数，已记入 review.json）。');
+    return reviewText(L.slice(0, 30), enabled);
   }
 
   const { version, from, previousCurrent, goal, autoAdopted, cmpFrom, cmpCurrent, cmpBase, groundVias, tooBroadWarning, unmetPlan, considerStopHint, beforePreview, afterPreview } = res;
@@ -1219,7 +1225,7 @@ export function formatReviewTry(res) {
   L.push(`改前图：${beforePreview.pngPath ? `${displayPath(beforePreview.pngPath)} | ` : ''}${displayPath(beforePreview.svgPath)}`);
   L.push(`改后图：${afterPreview.pngPath ? `${displayPath(afterPreview.pngPath)} | ` : ''}${displayPath(afterPreview.svgPath)}`);
   L.push(`剩余轮数：${rem}/${review.maxRounds}（${review.maxRoundsNote}）${considerStopHint ? `；${considerStopHint}` : ''}`);
-  return L.slice(0, 30).join('\n');
+  return reviewText(L.slice(0, 30), enabled);
 }
 
 // ---------------------------------------------------------------- review pick

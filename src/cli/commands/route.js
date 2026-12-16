@@ -1,3 +1,4 @@
+import { assist } from '../../assist.js';
 // wish route：布线、比较（compare）、按线段修改（edit）、最差位置清单（hotspots）与预览（preview）。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -244,7 +245,7 @@ async function runReview(argv, io) {
       noPng: !!a['no-png']
     });
     if (a.json) io.stdout(JSON.stringify({ ok: res.ok, reviewDir: displayPath(res.reviewDir), review: res.review }, null, 2));
-    else io.stdout(mod.formatReviewStart(res));
+    else io.stdout(mod.formatReviewStart(res, assist(path.join(a.work || a.dir, 'ui'))));
     return 0;
   }
 
@@ -275,7 +276,7 @@ async function runReview(argv, io) {
         alternatives: res.review.alternatives.map((id) => res.review.versions[id])
       }, null, 2));
     } else {
-      io.stdout(mod.formatReviewShow(res));
+      io.stdout(mod.formatReviewShow(res, assist(path.join(a.work || a.dir, 'ui'))));
     }
     return 0;
   }
@@ -315,7 +316,7 @@ async function runReview(argv, io) {
         afterPreview: res.afterPreview || null
       }, null, 2));
     } else {
-      io.stdout(mod.formatReviewTry(res));
+      io.stdout(mod.formatReviewTry(res, assist(path.join(a.work || a.dir, 'ui'))));
     }
     return res.ok ? 0 : 1;
   }

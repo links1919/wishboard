@@ -5,7 +5,8 @@ import { groupOverlay } from '../placement/confirmed.js';
 import { load, json } from '../exam/pack.js';
 import { draftFor } from './draft.js';
 import { makePicker, displaySelection } from './selection.js';
-import { aiArrange, formatMessage } from './events.js';
+import { assist } from '../assist.js';
+import { formatMessage } from './events.js';
 import { applyEdit, evaluate, findSnapshot, historyOf, pageOf, readPlacement, saveSnapshot, writeStep, hasReview, reviewOf } from './place.js';
 import { boardOf, confirmPlacement, placeComparison, placeDecide, placeStatus } from './placeflow.js';
 
@@ -38,7 +39,7 @@ export function createPlaceSession(ctx, messages, startRoute) {
   }
   const info = () => {
     const m = refresh();
-    return { ...placeStatus(ctx, messages, m.ev, m.raw), aiArrange: aiArrange(ctx.dir) };
+    return { ...placeStatus(ctx, messages, m.ev, m.raw), aiArrange: assist(ctx.dir) };
   };
   const full = () => ({ ...refresh().page, done: false, draft: draft.view(), place: info() });
   const guard = (body, textOk = false) => {
@@ -66,11 +67,6 @@ export function createPlaceSession(ctx, messages, startRoute) {
       }
       if (writing) throw Object.assign(Error('正在处理其他修改，请稍后刷新'), { status: 409 });
       if (route === 'board') { fields(body, []); return full(); }
-      if (route === 'ai-arrange') {
-        fields(body, ['enabled']);
-        if (typeof body.enabled !== 'boolean') throw Error('开关值须为布尔值');
-        return { enabled: aiArrange(ctx.dir, body.enabled) };
-      }
       if (route === 'compare' || route === 'decide') {
         fields(body, ['revision', 'version', 'id', 'token', 'no', ...(route === 'decide' ? ['action', 'text', 'confirmVersion'] : [])]);
         if (route === 'compare') return placeComparison(ctx, body);

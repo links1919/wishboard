@@ -388,12 +388,11 @@ design.json 里有 `meta.wishboard.floorplan`（流水线展开的设计）时�
 - **大电流网络换层只打 1 个过孔**：WL-RTE-008 要求持续电流 ≥ 500 mA 时换层用 2 个过孔。现在只是把这类网络的过孔代价调到 1400（配合 `gndLayerEntry = 600`），尽量不换层；真的换层了，lint 会报出来；
 - **地网络不走线**：两面 GND 铺铜由第 8 步 build 在客户端生成，布线器只给 GND 焊盘打扇出过孔并用 `stitchGroundVias` 见缝补地过孔（含死铜接地、晶振包地、回流孔与网格缝合）；没有声明铺铜的设计，GND 在连通性检查里会显示未连通；`chains` 第一版不支持地网络；
 - **5 mil 网格**：引脚间距很小（< 0.5 mm）的器件可能出不了线，靠收窄和“从焊盘中心方向进出”缓解；更细的网格会慢；
-- **客户端自动布线（备用方案）：任务 04 实测过（[route-bench.md](route-bench.md) 第 9 节 B4），不接进流水线。** 官方 `eda.js route`
+- **客户端自动布线（历史对照）：任务 04 实测过（[route-bench.md](route-bench.md) 第 9 节 B4），不接进流水线。** 官方 `eda.js route`
   （`pcb_Document.autoRouting()`，没有参数）在 L2 布局上 25 个网络全部布通、保留全部模板走线、客户端 DRC 0 违规，但：
   不按 `netClasses` 的线宽（电源线 10 mil，要求 20 mil），连 GND 也走线（GND 本该由铺铜连通），给已经连通的网络补 7.98 mil 的短线，
-  按 WishBoard 的 10 mil 间距有 10 处不够（试跑那次 27 处，两次结果不一样），出现 90° 拐角，lint 28/42（`wish route` 39/42）。所以只在 `wish route` 布不通、用户同意时手工使用：
-  在临时副本上 `node tools/bench-b4.js`（或 `eda.js route`），再 `wish readback --from <回读> --geometry … --out …` 写回 `pcb.tracks`、`pcb.vias`，
-  看 lint 和 drc-lite 的结果，由人决定是否采用；
+  按 WishBoard 的 10 mil 间距有 10 处不够（试跑那次 27 处，两次结果不一样），出现 90° 拐角，lint 28/42（`wish route` 39/42）。
+  B4 的记录保留在 `runs/2026-12-12_gpt-6.3-astra_case01-L2/b4-autoroute/`，脚本已删除，因为客户端自动布线不再使用。
 - **窄通道里的斜线例外**：后处理正交化尝试 L 形、Z 形、“短斜 + 直线 + 短斜”和两段阶梯，并逐段复核；如果周围通道确实太窄、所有正交候选都通不过间距或禁布复核，会保留原来的斜线并记入报告 `diagExceptions`；需要强制“焊盘到焊盘”串连顺序的网络现可通过 `route-plan.json` 的 `chains` 声明（[route-plan.md](route-plan.md) 第 3.3 节）。
 
 ## 8. 演进与后续规划

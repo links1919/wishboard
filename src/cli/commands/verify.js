@@ -11,11 +11,11 @@ import { writeReports, toText } from '../../verify/report.js';
 import { getStep } from '../../pipeline/steps.js';
 
 async function verify(argv, io) {
-  const a = parseArgs(argv, { values: ['work', 'spec', 'design', 'geometry', 'project', 'out'], flags: ['require-official', 'json'] });
+  const a = parseArgs(argv, { values: ['work', 'spec', 'design', 'geometry', 'project', 'out'], flags: ['require-official', 'json', 'assist'] });
   const work = a.work ? path.resolve(a.work) : null;
   if (work && !fs.existsSync(work)) throw new InputError(`找不到工作目录：${a.work}`);
   if (!work && !a.out) throw new InputError('没有 --work 时需要 --out <报告目录>（报告写成 verify.json 和 verify.md）');
-  const opts = { spec: a.spec, design: a.design, geometry: a.geometry, project: a.project, requireOfficial: !!a['require-official'], out: a.out ? path.resolve(a.out) : null };
+  const opts = { assist: a.assist, spec: a.spec, design: a.design, geometry: a.geometry, project: a.project, requireOfficial: !!a['require-official'], out: a.out ? path.resolve(a.out) : null };
   let report;
   let files;
   const notes = [];
@@ -43,7 +43,7 @@ export const command = {
   name: 'verify',
   order: 9,
   summary: '校验汇总：流水线、规格达标、布局质量、官方检查四个关卡，写 verify.json 和 verify.md',
-  usage: ['node bin/wish.js verify [--work <dir>] [--design f] [--spec f] [--geometry f] [--project <工程目录>] [--out <报告目录>] [--require-official] [--json]'],
+  usage: ['node bin/wish.js verify [--work <dir>] [--design f] [--spec f] [--geometry f] [--project <工程目录>] [--out <报告目录>] [--require-official] [--assist] [--json]'],
   options: [
     '--work <dir>        工作目录：自动使用其中的 spec.json、design.json、geometry.json、project/',
     '--design <file>     design.json（不用 --work 时必填）',
@@ -52,6 +52,7 @@ export const command = {
     '--project <dir>     .eprj3 工程目录或文件；官方检查在它的临时副本上运行',
     '--out <dir>         报告目录（没有 --work 时必填）',
     '--require-official  官方检查“跳过”也算不通过',
+    '--assist            仅本次附加辅助工具改法提示',
     '--json              输出完整报告 JSON'
   ],
   examples: ['node bin/wish.js verify --design test/fixtures/verify-mini/design.json --geometry test/fixtures/verify-mini/geometry.json --out work/verify-demo'],

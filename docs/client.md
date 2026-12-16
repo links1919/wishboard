@@ -183,7 +183,7 @@ node bin/wish.js readback --design <design.json> --from <reports/readback.json> 
   2. 运行 `wish readback --design <design.json> --project <工程目录> --out <after-rb.json> --geometry <geometry.json>` 读回（离线可用 `--from <readback.json>`）；
   3. 运行 `wish route --design <after-rb.json> --geometry <geometry.json> --out <final.json>` 补齐其余未布通网络——作者画的走线和过孔会被当作固定障碍逐字节保留，不会被删除或挪动（只有加 `--release <网络>` 或 `--strip-tracks` 才会放开）。
 - 给了 `--geometry` 就接着跑 lint-pcb 和 drc-lite（退出码 1 表示 drc-lite 有错误或 lint must 级不通过）。
-- 布线基准 B4（`node tools/bench-b4.js`，[route-bench.md](route-bench.md) 第 9 节）就是用它把客户端自动布线的结果读回来复核的。
+- B4 的记录保留在 `runs/2026-12-12_gpt-6.3-astra_case01-L2/b4-autoroute/`，脚本已删除，因为客户端自动布线不再使用。详见 [历史对照](route-bench.md) 第 9 节。
 
 ## 已知限制
 

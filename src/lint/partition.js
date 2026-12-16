@@ -1,6 +1,6 @@
 // 功能分区类规则：WL-PART-001～007。
 import * as G from '../geom/index.js';
-import { pass, fail, na, unknown, needGeometry, combine, itemEvidence, listText, f1, pt, PASS, FAIL } from './common.js';
+import { functionalBlocks, pass, fail, na, unknown, needGeometry, combine, itemEvidence, listText, f1, pt, PASS, FAIL } from './common.js';
 
 /** 两脚无源件与小器件（R、C、L、磁珠、二极管、LED、保险丝等），供 WL-PART-005～007 与 wish tidy 共用。 */
 export const PASSIVE_TWO_PIN_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode', 'fuse']);
@@ -18,8 +18,8 @@ export function passiveCenter(p) {
   return [Math.round(raw[0] * 100) / 100, Math.round(raw[1] * 100) / 100];
 }
 
-export function blockRects(ctx) {
-  return ctx.blocks.map((b) => {
+export function blockRects(ctx, blocks = ctx.blocks) {
+  return blocks.map((b) => {
     const members = b.parts.map((id) => ctx.parts.get(id)).filter((p) => p && p.bbox);
     return { ...b, members, rect: G.unionRect(members.map((p) => p.bbox)) };
   }).filter((b) => b.rect);
@@ -184,9 +184,9 @@ function part004(ctx) {
 
 const optHow = (opt) => (opt.declared ? opt.key : 'WishBoard 默认值，待校准');
 
-/** 每个功能块内的两脚无源件（归属与 WL-PART-001 一致，来自 blocks[].parts）。 */
-export function blockPassives(ctx) {
-  return blockRects(ctx).map((b) => ({
+/** 每个功能块内的两脚无源件（默认来自 blocks[].parts，检查时也可传入确定分组）。 */
+export function blockPassives(ctx, blocks = ctx.blocks) {
+  return blockRects(ctx, blocks).map((b) => ({
     ...b,
     passives: b.members.filter(isTwoPinPassive),
     nonPassives: b.members.filter((p) => !isTwoPinPassive(p))
@@ -238,16 +238,19 @@ export function alignedLines(block, { alignTol = 0.5, breakGap = 150 } = {}) {
   return lines;
 }
 
+const tidyHint = ctx => ctx.assist ? '；可用 wish tidy 自动整理' : '';
+
 /** WL-PART-005 同组无源件成排对齐，不允许“差一点对齐”（作者布线经验 E10） */
 function part005(ctx) {
-  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const scope = functionalBlocks(ctx);
+  if (!scope.length) return unknown(['未分块，也没有确定分组']);
   const g = needGeometry(ctx);
   if (g) return g;
   const pa = ctx.layout.passiveAlign;
   const pairMax = pa.pairMaxDist.v;
   const alignTol = pa.alignTol.v;
   const nearMax = pa.nearAlignMax.v;
-  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  const blocks = blockPassives(ctx, scope).filter((b) => b.passives.length >= 2);
   if (!blocks.length) return na(['没有包含 ≥ 2 个两脚无源件的功能块']);
   const bad = [];
   let pairs = 0;
@@ -282,14 +285,15 @@ function part005(ctx) {
   if (bad.length) {
     bad.sort((a, b) => a.dev - b.dev || a.text.localeCompare(b.text));
     ev.push(`“差一点对齐”共 ${bad.length} 对：${listText(bad.map((x) => x.text), 12)}`);
-    return fail(ctx.placementOnly ? ev.slice(1) : ev, `把差一点对齐的无源件中心对齐到同一条 X 或 Y 轴（偏差 ≤ ${alignTol} mil），或拉开明确间距；可用 wish tidy 自动整理`);
+    return fail(ctx.placementOnly ? ev.slice(1) : ev, `把差一点对齐的无源件中心对齐到同一条 X 或 Y 轴（偏差 ≤ ${alignTol} mil），或拉开明确间距${tidyHint(ctx)}`);
   }
   return pass(ev.concat(`没有中心偏差落在 (${alignTol}, ${nearMax}] mil 的无源件对`));
 }
 
 /** WL-PART-006 同一排等间距（作者布线经验 E10） */
 function part006(ctx) {
-  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const scope = functionalBlocks(ctx);
+  if (!scope.length) return unknown(['未分块，也没有确定分组']);
   const g = needGeometry(ctx);
   if (g) return g;
   const pa = ctx.layout.passiveAlign;
@@ -297,7 +301,7 @@ function part006(ctx) {
   const breakGap = pa.pairMaxDist.v;
   const pitchTol = pa.pitchTol.v;
   const minGap = pa.minBodyGap.v;
-  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  const blocks = blockPassives(ctx, scope).filter((b) => b.passives.length >= 2);
   const rows3 = [];
   for (const b of blocks) {
     for (const line of alignedLines(b, { alignTol, breakGap })) {
@@ -324,19 +328,20 @@ function part006(ctx) {
   return {
     status,
     evidence: ctx.placementOnly ? itemEvidence(ctx, items) : ev,
-    fix: status === PASS ? null : `调整同一排无源件的坐标使相邻中心间距差 ≤ ${pitchTol} mil，且本体外框间隙 ≥ ${minGap} mil（便于手工焊接）；可用 wish tidy 自动整理`
+    fix: status === PASS ? null : `调整同一排无源件的坐标使相邻中心间距差 ≤ ${pitchTol} mil，且本体外框间隙 ≥ ${minGap} mil（便于手工焊接）${tidyHint(ctx)}`
   };
 }
 
 /** WL-PART-007 组内紧凑，没有掉队的器件（作者布线经验 E10） */
 function part007(ctx) {
-  if (!ctx.blocks.length) return na(['design.json 没有 blocks[]']);
+  const scope = functionalBlocks(ctx);
+  if (!scope.length) return unknown(['未分块，也没有确定分组']);
   const g = needGeometry(ctx);
   if (g) return g;
   const pa = ctx.layout.passiveAlign;
   const minFill = pa.minFillRatio.v;
   const stragglerMax = pa.stragglerDist.v;
-  const blocks = blockPassives(ctx).filter((b) => b.passives.length >= 2);
+  const blocks = blockPassives(ctx, scope).filter((b) => b.passives.length >= 2);
   if (!blocks.length) return na(['没有包含 ≥ 2 个两脚无源件的功能块']);
   const items = [];
   for (const b of blocks) {
@@ -372,7 +377,7 @@ function part007(ctx) {
   return {
     status,
     evidence: ctx.placementOnly ? itemEvidence(ctx, items) : ev,
-    fix: status === PASS ? null : `收紧松散功能块内无源件的外接矩形（填充率 ≥ ${(minFill * 100).toFixed(1)}%），把掉队的无源件靠拢到本块其余无源件 ${stragglerMax} mil 内；可用 wish tidy 自动整理`
+    fix: status === PASS ? null : `收紧松散功能块内无源件的外接矩形（填充率 ≥ ${(minFill * 100).toFixed(1)}%），把掉队的无源件靠拢到本块其余无源件 ${stragglerMax} mil 内${tidyHint(ctx)}`
   };
 }
 

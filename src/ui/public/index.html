@@ -26,13 +26,13 @@
       <div id="layers"><button data-layer="0" aria-pressed="true">全部图层</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
       <label><input type="checkbox" id="ground" checked><span id="groundLabel">地过孔</span></label>
       <label id="groupsLabel" hidden><input type="checkbox" id="groups">分组</label>
+      <label title="给 AI 增加按分组代摆小件、自动整理、布局做法、布线规划和自解释提示；不改变检查结论"><input type="checkbox" id="aiArrange">辅助模式（弱模型用）</label>
       <div id="download" hidden><button id="export">导出 .epro2</button><small>在嘉立创 EDA 里打开后，要自己重建一次铺铜</small></div>
       <button id="finish" hidden>完成</button>
       <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
       <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
     </nav>
     <nav id="placebar" aria-label="摆放确认" hidden>
-      <label title="只建议弱模型开启；需有分组.json 才附重排提示"><input type="checkbox" id="aiArrange">AI 用工具摆小件</label>
       <b id="placeState"></b><span id="placeNote"></span>
       <button id="confirm" class="primary" disabled>摆放确认，开始布线</button>
       <button id="enter" class="primary" hidden>布线好了，进入看板</button>

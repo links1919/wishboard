@@ -1,3 +1,4 @@
+import { assist, placeHint, routeHint } from '../assist.js';
 // JSONL 是消息状态的唯一依据；请求文件供单独打开，wait.json 只记录在线状态与空等次数。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -145,12 +146,6 @@ export function queue(dir, waitRoot = dir) {
   return { list, write, send, notify, withdraw, take, wait, state };
 }
 
-export function aiArrange(dir, enabled) {
-  const file = path.join(dir, 'ai-arrange.json');
-  if (enabled !== undefined) save(file, { enabled });
-  return read(file)?.enabled === true;
-}
-
 export function boardFlag({ reviewDir, workDir, placeDir }) {
   return placeDir ? `--place "${placeDir}"` : workDir ? `--work "${workDir}"` : `--dir "${reviewDir}"`;
 }
@@ -190,6 +185,7 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
       `已知问题：${issue.hotspots.join('；') || '没有匹配的热点'}`,
       `查看：node bin/wish.js route review show ${flag} --version ${r.board.version}${region ? ` --zoom "${region}"` : ''}`);
   }
+  if (assist(dir)) lines.push(routeHint);
   if (lines.length > 40) {
     lines.splice(0, lines.length, ...lines.filter(s => s && !s.startsWith('查看：') && !s.startsWith('放大图：')),
       '逐题放大图、完整选区见请求 JSON；使用 route review show 查看对应区域。');
@@ -206,7 +202,8 @@ function formatPlaceMessage(r, board, flag, dir, placeDir) {
     `出发摆放：${path.join(dir, 'requests', r.id + '.placement.json')}（新摆放从它改，格式同 placement.json）`];
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
   if (r.relatedTo) lines.unshift(...related(r, '出发摆放已是最新。'));
-  const failures = r.board.layoutFailures || [];
+  // 旧快照可能已把工具名写进改法；按当前开关补提示，保留原检查证据。
+  const failures = (r.board.layoutFailures || []).map(line => line.replace(/；可用 wish tidy 自动整理$/, ''));
   const last = failures.at(-1);
   const shown = failures.length > 8 && last.startsWith('建议级未通过') ? [...failures.slice(0, 7), last] : failures.slice(0, 8);
   if (shown.length) lines.push('布局检查（不影响合法性）', ...shown);
@@ -220,10 +217,12 @@ function formatPlaceMessage(r, board, flag, dir, placeDir) {
       `出方案：node bin/wish.js place propose ${flag} --request ${r.id} --issue ${issue.no} --file 新摆放.json`);
   }
   lines.push('', `全部问题都出完方案后：node bin/wish.js ui reply ${flag} --request ${r.id} --file reply.json（问题里写 "placement": "编号"）。`);
-  if (aiArrange(dir) && fs.existsSync(path.join(placeDir, '分组.json'))) {
+  const enabled = assist(dir);
+  if (enabled && fs.existsSync(path.join(placeDir, '分组.json'))) {
     lines.push(`要整理某个主件的小件：先把出发摆放复制成新摆放，运行 node bin/wish.js place arrange ${flag} --file 新摆放.json --out 新摆放.json --only <主件> --redo（可加 --side top|bottom），再 place propose。`,
       '挪了主件以后，对这个主件再跑一次上面的命令，它的小件会跟过去。',
       '不要直接改 placement.json，也不要用不带 --file 的 arrange。');
   } else lines[lines.length - 1] += '不要直接改 placement.json。';
+  if (enabled) lines.push(placeHint);
   return lines.map(s => s.replace(/[\r\n\u2028\u2029]/g, ' ')).join('\n');
 }

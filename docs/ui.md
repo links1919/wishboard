@@ -4,7 +4,7 @@
 
 1. `node bin/wish.js ui wait` 跨板领取最早的新消息或决定。后续命令沿用输出里的 `--dir` 或 `--work`。`ui status` 查未回复消息；`wait` 默认 100 秒，`--timeout 0` 立即检查，最长 540 秒。连续三次空等就停下，告诉用户：要改的时候说一声，或者点“复制给 AI”。
 2. 读原话、整板图和每题选区，按提示用 `route review show` 核对位置。编号只对该版本有效，清单超过 8 项看请求 JSON。要求只适用于本题选中的东西，发现别的问题只说明，不顺手改。用户原话不能绕过 DRC、线宽、间距和功能块保护。
-3. 按题号依次 `route review try --dir … --request r3 --issue 1 --edits edits.json`，规划改用 `--plan`，挪器件改用 `--moves`。试改不占轮数，不替用户采用。**送回前自己打开 `route review show --dir … --version v4 --zoom "@B2:D3"` 生成的改后图检查**，不要拿没变化的版本交差。
+3. 按题号依次 `route review try --dir … --request r3 --issue 1 --edits edits.json`，挪器件改用 `--moves`。试改不占轮数，不替用户采用。**送回前自己打开 `route review show --dir … --version v4 --zoom "@B2:D3"` 生成的改后图检查**，不要拿没变化的版本交差。
 4. `ui reply --dir … --request r3 --file reply.json` 逐题说清改了什么。做不到就讲原因和替代办法，听不懂就追问。多种改法都说得通，用 `ui ask --dir … --request r3 --file ask.json` 让用户选。格式见下文。
 5. 再 `ui wait`。只收到决定时不用重复修改；带关联消息时按新消息处理，以新版本的图为准，旧选区仅供定位。
 
@@ -14,9 +14,11 @@
 
 用户先在看板上看摆放时，开板用 `node bin/wish.js ui start --place <摆放目录>`（要有 `器件.json`、`网络.json`、`板子.json`、`placement.json`；缺哪个会说）。板子在“我的板子”里标“摆放中”，有 `review/` 后同一张卡片变“布线中”。`wait` 的输出会写明 `--place`。
 
-**AI 用工具摆小件**默认关，建议只给弱模型打开。开关保存在这块板的 `ui/ai-arrange.json`，刷新或重开仍有效，与“分组”显示开关互不影响。打开且已有 `分组.json` 时，`wait` 和“复制给 AI”才会附重排命令。缺分组可先运行 `node bin/wish.js place group --place <摆放目录>`。
+**辅助模式（弱模型用）**默认关，与“分组”显示开关独立。可在摆放或布线看板勾选，也可用 `wish assist on|off|status` 搭配 `--place <摆放目录>`、`--dir <复查目录>` 或 `--work <工作目录>`。设置写入对应目录的 `ui/assist.json`；没有新文件时沿用 `ui/ai-arrange.json`，读取不会改文件。
 
-**看板改方案**：先把出发摆放复制成 `新摆放.json`，只在副本上挪主件，再整理它的小件（可加 `--side top|bottom`）：
+开启后，`wait` 和“复制给 AI”按阶段附加整理、布局参考或布线规划与自解释提示；已有 `分组.json` 时才附代摆命令。缺分组可先运行 `node bin/wish.js place group --place <摆放目录>`。关闭不影响手动调用和检查证据。直接对文件运行的 `lint-pcb` 和 `verify` 可用 `--assist` 临时开启。
+
+**辅助模式下的看板重排示例**：先把出发摆放复制成 `新摆放.json`，只在副本上挪主件，再整理它的小件（可加 `--side top|bottom`）：
 
 ```sh
 node bin/wish.js place arrange --place <摆放目录> --file 新摆放.json --out 新摆放.json --only U2 --redo

@@ -11,7 +11,7 @@ import { checkExports, smdRefsOf, inspectGerberZip, decodeText, parseCsv } from 
 import { toDesignCopper, holesFromReadback, holesVsGeometry } from '../src/client/readback.js';
 import { teardropFills, teardropAt } from '../src/client/teardrops.js';
 import { applyReadback } from '../src/cli/commands/readback.js';
-import { compareCopper } from '../tools/bench-b4.js';
+import { compareCopper } from '../src/client/copper.js';
 
 const FIX = path.join(REPO_ROOT, 'test', 'fixtures', 'client', 'l1');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -171,7 +171,7 @@ test('泪滴：按 meta.layout.teardrops 算同网络铜皮，离别的网络太
   assert.match(ry.problem, /没有直通的主干（0 段穿过、3 段在此结束.*梯形泪滴不适用/);
 });
 
-test('B4 对照（tools/bench-b4.js）：模板走线逐段在回读里找；自动布线新增的铜按网络汇总', () => {
+test('B4 对照：模板走线逐段在回读里找；自动布线新增的铜按网络汇总', () => {
   const d = design();
   const rb = readback();
   const same = compareCopper(d, rb);

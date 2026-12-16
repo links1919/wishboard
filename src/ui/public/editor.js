@@ -70,6 +70,17 @@ function editorBoard(local) {
   overlay = vector('g', { class: 'pcb-overlay' }); guide = vector('g', { class: 'pcb-overlay' });
   svg.append(overlay, guide);
   $('groupsLabel').hidden = !page.place || !info.groups;
+  const toggle = $('aiArrange');
+  toggle.checked = (page.place || page).aiArrange;
+  toggle.onchange = () => {
+    const enabled = toggle.checked;
+    toggle.disabled = true;
+    enqueue(async () => {
+      try { await api('ai-arrange', { enabled }); }
+      catch (e) { toggle.checked = !enabled; throw e; }
+      finally { toggle.disabled = false; }
+    });
+  };
   if (page.place) return placeBoard(local);
   for (const line of lines) overlay.append(pathLine(line.pair, '#976006', 3, '11 6'));
   for (const err of errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
@@ -359,16 +370,6 @@ function placeBoard(local) {
     return item;
   }));
   $('groundLabel').textContent = '地飞线';
-  const toggle = $('aiArrange');
-  toggle.onchange = () => {
-    const enabled = toggle.checked;
-    toggle.disabled = true;
-    enqueue(async () => {
-      try { await api('ai-arrange', { enabled }); }
-      catch (e) { toggle.checked = !enabled; throw e; }
-      finally { toggle.disabled = false; }
-    });
-  };
   $('groups').onchange = () => { groupFocus = null; paintRatsnest(); };
   if (!groundDefault) { $('ground').checked = false; groundDefault = true; }
   paintRatsnest();

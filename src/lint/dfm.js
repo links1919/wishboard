@@ -1,6 +1,6 @@
 // 可制造性类规则：WL-DFM-001～005。
 import * as G from '../geom/index.js';
-import { pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides, mountingHoles, result, MANUAL } from './common.js';
+import { functionalBlocks, pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides, mountingHoles, result, MANUAL } from './common.js';
 
 const PASSIVE = new Set(['resistor', 'capacitor', 'inductor', 'ferrite']);
 const SMALL_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode']);
@@ -61,19 +61,11 @@ function dfm001(ctx) {
 
 const orient = (angle) => (Math.round(G.normAngle(angle)) % 180 === 0 ? '横' : '竖');
 
-function orientationBlocks(ctx) {
-  // 考场自动生成的纯安装孔块不是功能块，不能遮住 place group 的确定分组。
-  const ids = new Set(ctx.partList.filter(p => p.kind !== 'mountingHole').map(p => p.id));
-  const blocks = ctx.blocks.filter(b => b.parts.some(id => ids.has(id)));
-  return blocks.length ? blocks : (ctx.orientationGroups || [])
-    .map(g => ({ title:g.main, parts:g.refs }));
-}
-
 /** WL-DFM-002 同类无源件朝向统一 */
 function dfm002(ctx) {
   const passives = ctx.partList.filter((p) => PASSIVE.has(p.kind) && p.place);
   if (!passives.length) return na(['没有有坐标的两端无源件']);
-  const blocks = orientationBlocks(ctx);
+  const blocks = functionalBlocks(ctx);
   const groups = new Map();
   for (const block of blocks) for (const p of passives) {
     if (!block.parts.includes(p.id)) continue;
@@ -107,7 +99,7 @@ function dfm002(ctx) {
 function dfm003(ctx) {
   const g = needGeometry(ctx);
   if (g) return g;
-  const blocks = orientationBlocks(ctx);
+  const blocks = functionalBlocks(ctx);
   if (!blocks.length) return unknown(['无法判断（未分块）']);
   const classes = [
     ['二极管和 LED 的阴极', (p) => p.kind === 'diode' && p.polarity, (p) => Object.keys(p.polarity).find((k) => /^(-|K|cathode|neg)/i.test(String(p.polarity[k])))],

@@ -228,7 +228,7 @@
       { "net": "GND", "at": [270, 45], "kind": "down" },
       { "net": "GND", "at": [80, 190], "kind": "down" }
     ],
-    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 2，平移 (-340, -410)；C1 归属调整见 tools/blocks-from-baseline.js 的 EDITS"
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 2，平移 (-340, -410)；C1 从 USB 框移至充电框"
   },
   "pcb": {
     "place": {

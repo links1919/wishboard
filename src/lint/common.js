@@ -133,3 +133,11 @@ export function powerLikeNets(ctx) {
   }
   return { declared: [...nets], inferred: [...inferred] };
 }
+
+export function functionalBlocks(ctx) {
+  // 考场自动生成的纯安装孔块不是功能块，不能遮住 place group 的确定分组。
+  const ids = new Set(ctx.partList.filter(p => p.kind !== 'mountingHole').map(p => p.id));
+  const blocks = ctx.blocks.filter(b => b.parts.some(id => ids.has(id)));
+  return blocks.length ? blocks : (ctx.groups || [])
+    .map(g => ({ title:g.main, parts:g.refs }));
+}

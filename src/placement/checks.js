@@ -11,10 +11,10 @@ const placementRules = {
 const only = Object.entries(placementRules).flatMap(([group, ids]) =>
   ids.map(n => `WL-${group}-${String(n).padStart(3, '0')}`));
 
-export function layoutChecks({ design, geometry }, groups) {
+export function layoutChecks({ design, geometry }, groups, assist = false) {
   // 机械禁布圆等混合检查仍要看焊盘，但不能把已有的走线或过孔算进去。
   const pcb = { ...design.pcb, tracks: [], vias: [] };
-  const { results, summary: { counts } } = runLint({ design: { ...design, pcb }, geometry, rulesDoc, only, placementOnly: true, groups });
+  const { results, summary: { counts } } = runLint({ design: { ...design, pcb }, geometry, rulesDoc, only, placementOnly: true, groups, assist });
   const failed = results.filter(r => r.status === 'fail');
   const advisory = failed.filter(r => r.severity === 'advisory').map(r => r.id);
   const failures = failed.filter(r => r.severity === 'must' || r.severity === 'should').map(r =>

@@ -157,6 +157,17 @@ test('ui：本机服务校验入口、会话、来源、版本、路径和大小
   const copy = await (await post('copy', { id: 'r1' })).json();
   const result = await queue(dir).wait(0);
   assert.equal(copy.text, formatMessage(result, { dir, reviewDir }));
+  const tools = /--plan|--explain|--sketch|--variants/;
+  assert.doesNotMatch(copy.text, tools);
+  assert.equal((await (await fetch(base + 'state')).json()).aiArrange, false);
+  assert.equal((await post('ai-arrange', { enabled: 'yes' })).status, 400);
+  assert.equal((await (await post('ai-arrange', { enabled: true })).json()).enabled, true);
+  assert.equal((await (await fetch(base + 'state')).json()).aiArrange, true);
+  const assisted = await (await post('copy', { id: 'r1' })).json();
+  assert.equal(assisted.text, formatMessage(result, { dir, reviewDir }));
+  assert.match(assisted.text, /--plan.*--explain.*--sketch.*--variants/);
+  await post('ai-arrange', { enabled: false });
+  assert.equal((await (await post('copy', { id: 'r1' })).json()).text, copy.text);
   assert.ok(copy.text.split('\n').length <= 40);
   assert.deepEqual(result.request.issues[0].selection.items[0].from, [10,100]);
   assert.equal((await post('withdraw', { id: 'r1' })).status, 400);

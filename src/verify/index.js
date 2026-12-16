@@ -1,3 +1,4 @@
+import { assist } from '../assist.js';
 // wish verify：把各项检查汇总成一个结论。通过时工作目录进入“已校验”（verified）；done 要等第 10 步 export。
 // 关卡：流水线（前面的步骤都通过了吗）、规格达标（从实际器件值反算指标）、布局质量（wish lint-pcb）、官方检查（临时副本上运行），
 // 有 --work 时还有客户端检查（第 8 步的客户端 PCB DRC、原理图 DRC、铺铜结果；没有结果时跳过）。
@@ -87,10 +88,10 @@ export const NO_GEOMETRY_FIX = '缺少 geometry.json，先运行 compose，或�
  *   - must 级“不通过”和“无法判断”都算不通过，“无法判断”的修改建议写明在 meta.layout 里补什么声明；
  *   - should 级的不通过和无法判断不卡关，只计入通过率（质量分）。
  */
-function layoutGate(design, geometryFile) {
+function layoutGate(design, geometryFile, enabled) {
   const geometry = geometryFile ? loadGeometry(geometryFile) : null;
   const rulesDoc = loadRules(DEFAULT_RULES);
-  const report = runLint({ design, geometry, rulesDoc });
+  const report = runLint({ design, geometry, rulesDoc, assist: enabled });
   const of = (status, sev) => report.results.filter((r) => r.status === status && r.severity === sev);
   const [mustFail, mustUnknown, shouldFail, shouldUnknown] = [of('fail', 'must'), of('unknown', 'must'), of('fail', 'should'), of('unknown', 'should')];
   const pr = report.summary.passRate;
@@ -236,7 +237,7 @@ export function topFixes(gates, n = TOP_N) {
 
 /**
  * 运行全部关卡。
- * @param {{work?, spec?, design?, geometry?, project?, requireOfficial?, skillOptions?, now?}} o
+ * @param {{work?, assist?, spec?, design?, geometry?, project?, requireOfficial?, skillOptions?, now?}} o
  */
 export function runVerify(o) {
   const inputs = resolveInputs(o);
@@ -244,7 +245,7 @@ export function runVerify(o) {
   const gates = [
     pipelineGate(inputs.work),
     specGate(inputs.spec, design),
-    layoutGate(design, inputs.geometry),
+    layoutGate(design, inputs.geometry, o.assist || (inputs.work && assist(path.join(inputs.work, 'ui')))),
     officialGate(inputs.project, inputs.design, { requireOfficial: !!o.requireOfficial, skillOptions: o.skillOptions })
   ];
   if (inputs.work) gates.push(clientGate(inputs.work));

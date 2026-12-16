@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-// 看板和块内朝向检查共用，已选定的成员与自动确定的成员同等处理。
+// 看板与块内朝向、整齐度检查共用，已选定的成员与自动确定的成员同等处理。
 export function confirmedGroups(data) {
   const groups = data.分组.map(g => ({ main:g.主件, refs:[g.主件, ...g.小组.flatMap(u =>
     u.成员.filter(m => m.状态 === '确定').map(m => m.位号))] }));

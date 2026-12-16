@@ -933,7 +933,7 @@ function rte015(ctx) {
   if (info.suspicious.length) {
     const sorted = [...info.suspicious].sort((a, b) => a.length - b.length || a.net.localeCompare(b.net));
     ev.push(`可疑短跳线 ${sorted.length} 处（≤ ${jumpMax} mil）：${listText(sorted.map(fmt), 10)}`);
-    return fail(ev, '检查能否在同一层绕过去；可用 wish route --explain 对比');
+    return fail(ev, '检查能否在同一层绕过去' + (ctx.assist ? '；可用 wish route --explain 对比' : ''));
   }
   return pass(ev.concat(info.longJumpers.length
     ? `没有未豁免的 ≤ ${jumpMax} mil 短跳线（另有 ${info.longJumpers.length} 处 > ${jumpMax} mil 的长跨层走线）`

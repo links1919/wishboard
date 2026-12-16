@@ -139,7 +139,7 @@
       { "net": "GND", "at": [115, 15], "kind": "down" },
       { "net": "VBUS", "at": [140, 90], "kind": "up" }
     ],
-    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 1，平移 (-30, -410)；C1 归属调整见 tools/blocks-from-baseline.js 的 EDITS"
+    "source": "runs/2026-12-06_opus-5.5_555/design/design.json（sch.frames） 框 1，平移 (-30, -410)；C1 从 USB 框移至充电框"
   },
   "pcb": {
     "throughHole": ["J1.1", "J1.2", "J1.3", "J1.4"],

@@ -1,7 +1,8 @@
 // 布线类规则（WL-RTE-001～005、007～010、012～015）：每条至少一个通过、一个不通过的用例。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBoard, holeFootprint, expectStatus, lintRule, track, via } from './helpers.js';
+import { runLint } from '../src/lint/index.js';
+import { RULES, makeBoard, holeFootprint, expectStatus, lintRule, track, via } from './helpers.js';
 import { mm2mil } from '../src/geom/index.js';
 
 const R = (id, x, y, pins = { 1: 'VCC', 2: 'GND' }, rot = 0) => ({ id, fp: 'R0603', at: [x, y, rot], pins });
@@ -331,7 +332,9 @@ test('WL-RTE-015 触发：同一网络两个过孔之间底层跳线 ≤ 300 mil
   const txt = r.evidence.join('\n');
   assert.match(txt, /SIG：过孔 \(400\.0, 500\.0\) ↔ \(520\.0, 500\.0\)，层 2 跳线长度 120\.0 mil/);
   assert.match(txt, /jumpMax = 300 mil（WishBoard 默认值，待校准）/);
-  assert.equal(r.fix, '检查能否在同一层绕过去；可用 wish route --explain 对比');
+  assert.equal(r.fix, '检查能否在同一层绕过去');
+  const [on] = runLint({ ...b, rulesDoc: RULES, only: [r.id], assist: true }).results;
+  assert.deepEqual(on, { ...r, fix: r.fix + '；可用 wish route --explain 对比' });
 });
 
 test('WL-RTE-015 通过：无换层过孔、或底层跨层段 > 300 mil、或大电流换层点并联过孔不误判', () => {

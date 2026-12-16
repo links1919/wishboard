@@ -386,9 +386,10 @@ function card(message) {
 }
 async function refresh() {
   try {
-    const { messages, ai, since, board, done, place } = await api('state');
+    const { messages, ai, since, board, done, place, aiArrange } = await api('state');
     finishState(done);
     if (place) placeBar(place);
+    else if (!$('aiArrange').disabled) $('aiArrange').checked = aiArrange;
     if (comparing && !messages.some(m => m.response?.token === comparing.token && !!m.decision === comparing.decided)) enqueue(exitComparison);
     if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash || board.groupHash !== page.board.groupHash)) {
       loading = true;

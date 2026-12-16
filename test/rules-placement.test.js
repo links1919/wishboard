@@ -1,6 +1,8 @@
 // 功能分区（WL-PART-001～004）、电源（WL-PWR-001～005）和热（WL-THM-001、002）规则：每条至少一个通过、一个不通过的用例。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { layoutChecks } from '../src/placement/checks.js';
+import { confirmedGroups } from '../src/placement/confirmed.js';
 import { makeBoard, expectStatus, track, via } from './helpers.js';
 
 const R = (id, x, y, pins = { 1: 'VCC', 2: 'GND' }, rot = 0) => ({ id, fp: 'R0603', at: [x, y, rot], pins });
@@ -146,6 +148,24 @@ test('WL-THM-001 通过：外露焊盘接 GND，焊盘内 2 个 GND 过孔', () 
 });
 test('WL-THM-001 不通过：外露焊盘内没有过孔', () => {
   expectStatus(makeBoard({ parts: [epIc] }), 'WL-THM-001', 'fail');
+});
+
+test('E10：优先功能块，否则只用确定分组；没有分组则无法判断；辅助仅改变改法', () => {
+  const parts = [R('R1',500,400), R('R2',500,480), R('R3',500,560), R('R4',500,660), R('R5',508,760), R('R6',1600,900)];
+  const board = makeBoard({ parts });
+  const check = (groups, assist) => layoutChecks(board, groups, assist).results.filter(x => /^WL-PART-00[567]$/.test(x.id));
+  const status = groups => check(groups).map(x => x.status);
+  assert.deepEqual(status([]), ['unknown','unknown','unknown']);
+  const group = n => confirmedGroups({ 分组: [{ 主件:'R1', 小组:[{ 成员: parts.slice(1).map(({ id }, i) =>
+    ({ 位号:id, 状态:i < n - 1 ? '确定' : '待定' })) }] }] });
+  assert.deepEqual(status(group(3)), ['pass','pass','pass']);
+  const all = group(6);
+  assert.deepEqual(status(all), ['fail','fail','fail']);
+  const off = check(all, false);
+  for (const r of off) assert.doesNotMatch(r.fix, /wish tidy/);
+  assert.deepEqual(check(all, true), off.map(r => ({ ...r, fix:r.fix + '；可用 wish tidy 自动整理' })));
+  board.design.blocks = [{ title:'A', parts:['R1','R2','R3'] }];
+  assert.deepEqual(status(all), ['pass','pass','pass']);
 });
 
 // ---------------------------------------------------------------- WL-PART-005
