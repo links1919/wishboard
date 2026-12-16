@@ -145,6 +145,12 @@ export function queue(dir, waitRoot = dir) {
   return { list, write, send, notify, withdraw, take, wait, state };
 }
 
+export function aiArrange(dir, enabled) {
+  const file = path.join(dir, 'ai-arrange.json');
+  if (enabled !== undefined) save(file, { enabled });
+  return read(file)?.enabled === true;
+}
+
 export function boardFlag({ reviewDir, workDir, placeDir }) {
   return placeDir ? `--place "${placeDir}"` : workDir ? `--work "${workDir}"` : `--dir "${reviewDir}"`;
 }
@@ -168,8 +174,7 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
   if (r.kind === 'confirm') return `${r.summary}\n${board ? board.name + ' · ' : ''}${flag}`;
   if (r.pending) return `${r.decision.summary.replace(/[\r\n\u2028\u2029]/g, ' ')}\n${board ? board.name + ' · ' : ''}${flag}`;
   const { placeDir } = board?.ctx || ctx;
-  if (placeDir) return formatPlaceMessage(r, board, flag, dir) + (fs.existsSync(path.join(placeDir, '分组.json'))
-    ? '\n可以用 place arrange --only <主件> --redo 重新整理某个主件的小件。\n配合 --only 可加 --side top 或 --side bottom 重摆整组小件到指定面，直插件只能正面。' : '');
+  if (placeDir) return formatPlaceMessage(r, board, flag, dir, placeDir);
   const lines = [`共 ${r.issues.length} 个问题，请分开处理，逐个回复`,
     `${r.id} · ${r.board.version} · routesHash ${r.board.routesHash}`,
     `整板图：${path.join(dir, r.image)}`, `完整请求：${path.join(dir, 'requests', r.id + '.json')}`];
@@ -193,7 +198,7 @@ export function formatMessage({ request: r, more = [], empty, board }, ctx) {
 }
 
 // 摆放阶段的消息：AI 要的是出发摆放、选了哪些器件，以及下一步该运行的命令。
-function formatPlaceMessage(r, board, flag, dir) {
+function formatPlaceMessage(r, board, flag, dir, placeDir) {
   const { stats, legal, placement } = r.board;
   const lines = [`共 ${r.issues.length} 个问题，请分开处理，逐个回复`,
     `${r.id} · 摆放${placement ? ' ' + placement : '（有错误，未存快照）'} · 非地飞线 ${stats?.wire} mil，交叉 ${stats?.cross}${legal === false ? '，当前摆放不合法' : ''}`,
@@ -209,6 +214,11 @@ function formatPlaceMessage(r, board, flag, dir) {
       `放大图：${issue.image ? path.join(dir, issue.image) : '见整板图'}`,
       `出方案：node bin/wish.js place propose ${flag} --request ${r.id} --issue ${issue.no} --file 新摆放.json`);
   }
-  lines.push('', `全部问题都出完方案后：node bin/wish.js ui reply ${flag} --request ${r.id} --file reply.json（问题里写 "placement": "编号"）。不要直接改 placement.json。`);
+  lines.push('', `全部问题都出完方案后：node bin/wish.js ui reply ${flag} --request ${r.id} --file reply.json（问题里写 "placement": "编号"）。`);
+  if (aiArrange(dir) && fs.existsSync(path.join(placeDir, '分组.json'))) {
+    lines.push(`要整理某个主件的小件：先把出发摆放复制成新摆放，运行 node bin/wish.js place arrange ${flag} --file 新摆放.json --out 新摆放.json --only <主件> --redo（可加 --side top|bottom），再 place propose。`,
+      '挪了主件以后，对这个主件再跑一次上面的命令，它的小件会跟过去。',
+      '不要直接改 placement.json，也不要用不带 --file 的 arrange。');
+  } else lines[lines.length - 1] += '不要直接改 placement.json。';
   return lines.map(s => s.replace(/[\r\n\u2028\u2029]/g, ' ')).join('\n');
 }

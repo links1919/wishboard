@@ -1,4 +1,4 @@
-import { sensitiveZones, foreignCopper } from './zones.js';
+import { CRYSTAL_LIMIT, sensitiveZones, foreignCopper } from './zones.js';
 // 信号类规则：WL-SIG-001、002、003、005、006（WL-SIG-004 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph } from './netgraph.js';
@@ -79,13 +79,13 @@ function sig002(ctx) {
     if (!icPads.length) sub.push([UNKNOWN, '没有找到与晶振信号网络相连的 IC 焊盘']);
     else {
       const best = icPads.map((p) => ({ p, d: G.dist(center, p.at) })).sort((a, b) => a.d - b.d)[0];
-      sub.push([best.d <= 300 ? PASS : FAIL, `中心到 ${best.p.ref}.${best.p.num} ${f1(best.d)} mil（≤ 300）`]);
+      sub.push([best.d <= CRYSTAL_LIMIT ? PASS : FAIL, `中心到 ${best.p.ref}.${best.p.num} ${f1(best.d)} mil（≤ ${CRYSTAL_LIMIT}）`]);
       for (const xp of x.pads.filter((p) => sigNets.includes(p.net))) {
         const targets = icPads.filter((p) => p.net === xp.net);
         if (!targets.length) continue;
         const r = netGraph(ctx, xp.net).shortest(xp, targets);
         if (!r) sub.push([UNKNOWN, `${x.id}.${xp.num}（${xp.net}）到芯片在 pcb.tracks 中没有连通`]);
-        else sub.push([r.length <= 300 ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ 300）`]);
+        else sub.push([r.length <= CRYSTAL_LIMIT ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ ${CRYSTAL_LIMIT}）`]);
       }
     }
     const zone = G.expandRect(x.bbox, 200);

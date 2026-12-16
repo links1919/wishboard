@@ -353,6 +353,16 @@ function placeBoard(local) {
   lastStats = stats;
   document.body.dataset.stage = 'place';
   $('groundLabel').textContent = '地飞线';
+  const toggle = $('aiArrange');
+  toggle.onchange = () => {
+    const enabled = toggle.checked;
+    toggle.disabled = true;
+    enqueue(async () => {
+      try { await api('ai-arrange', { enabled }); }
+      catch (e) { toggle.checked = !enabled; throw e; }
+      finally { toggle.disabled = false; }
+    });
+  };
   $('groups').onchange = () => { groupFocus = null; paintRatsnest(); };
   if (!groundDefault) { $('ground').checked = false; groundDefault = true; }
   paintRatsnest();
@@ -372,6 +382,7 @@ function placeBoard(local) {
 }
 function placeBar(info) {
   if (!page?.place || !info) return;
+  if (!$('aiArrange').disabled) $('aiArrange').checked = info.aiArrange;
   const bar = $('placebar');
   bar.hidden = false; bar.dataset.phase = info.phase;
   const busy = !!comparing;

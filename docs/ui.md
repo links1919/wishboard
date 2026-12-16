@@ -14,6 +14,16 @@
 
 用户先在看板上看摆放时，开板用 `node bin/wish.js ui start --place <摆放目录>`（要有 `器件.json`、`网络.json`、`板子.json`、`placement.json`；缺哪个会说）。板子在“我的板子”里标“摆放中”，有 `review/` 后同一张卡片变“布线中”。`wait` 的输出会写明 `--place`。
 
+**AI 用工具摆小件**默认关，建议只给弱模型打开。开关保存在这块板的 `ui/ai-arrange.json`，刷新或重开仍有效，与“分组”显示开关互不影响。打开且已有 `分组.json` 时，`wait` 和“复制给 AI”才会附重排命令。缺分组可先运行 `node bin/wish.js place group --place <摆放目录>`。
+
+**看板改方案**：先把出发摆放复制成 `新摆放.json`，只在副本上挪主件，再整理它的小件（可加 `--side top|bottom`）：
+
+```sh
+node bin/wish.js place arrange --place <摆放目录> --file 新摆放.json --out 新摆放.json --only U2 --redo
+```
+
+`--file` 和 `--out` 必须成对，可同一路径，已有输出会被覆盖。只打印摘要和合法性检查，不改当前摆放、不存快照、不计次。修好错误后再走下面的 `propose` 流程。**考场独立摆**才用 `.\wish.cmd place arrange`：它直接改 `placement.json`，合法时存快照，不支持文件参数。
+
 1. `wait` 给出摆放问题后，按题号用 `node bin/wish.js place propose --place <摆放目录> --request r1 --issue 1 --file 新摆放.json` 出新摆放。合法才存成 `摆放历史/NNN.json` 并给出前后对比；不合法就拒绝并列原因，不计次数。同题最多 8 次，后一题默认从前一题的方案出发。
 2. 全部做完用 `ui reply --place <摆放目录> --request r1 --file reply.json`，每题写 `"placement": "003"`（不要写 `version`）。回复前自己看一眼 `ui/proposals/` 里的对比图。
 3. 用户在看板上点“摆放确认，开始布线”后，`wait` 会把排着的决定一次给出，每条一行、按发生顺序，“用户确认摆放（摆放历史/003），请运行 route review start”在最后。照做，页面会自己提示用户进入布线看板。

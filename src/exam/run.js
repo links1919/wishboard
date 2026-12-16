@@ -19,6 +19,7 @@ import { resolveGroups, describeGroups } from '../placement/choices.js';
 import { arrange } from '../placement/arrange.js';
 import { load, read, json } from './pack.js';
 import { check, frame } from './placement.js';
+import { plain, save } from '../util/atomic.js';
 import { measure } from './metrics.js';
 
 export function resolveExamVariants(override = undefined) {
@@ -302,6 +303,20 @@ function grouping(dir, cmd, opts, entry) {
     fs.writeFileSync(path.join(dir, '分组.md'), describeGroups(groups));
   }
   return groups;
+}
+
+// 看板候选只读考场，不进入 attempt 的计时、日志、预览和快照流程。
+export function arrangeFile(dir, opts) {
+  const out = path.resolve(opts.out);
+  const target = plain(out) ? fs.realpathSync(out) : path.join(fs.realpathSync(path.dirname(out)), path.basename(out));
+  const relative = path.relative(fs.realpathSync(dir), target);
+  if (/^(placement\.json|记录\.jsonl|摆放历史([\\/].*)?)$/i.test(relative)) throw Error('--out 不能覆盖当前摆放、记录或摆放历史');
+  const groups = grouping(dir, 'arrange', opts, {});
+  const data = load(dir);
+  const { rows, summary } = arrange(data, read(opts.file), groups, opts);
+  const errors = check(data, rows);
+  save(out, Buffer.from(json(rows)));
+  return { ok: !errors.length, text: [summary, errors.length ? '检查不合法：' : '检查合法', ...errors].join('\n') };
 }
 
 export function attempt(dir, cmd, zoom = null, status, opts = {}) {

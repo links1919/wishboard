@@ -66,6 +66,39 @@ test('晶振在时钟脚旁，负载在外侧，留足 20 mil 禁布扩边', () 
   for (const ref of ['C1','C2']) assert.ok(pick(rows,ref).y > x.y);
 });
 
+function clockBoard(blocked) {
+  const pins = [['a',-15,190],['b',15,190],['left',-190,0],['right',190,0],['base',0,-190]];
+  if (blocked) pins.push(['c',-50,190],['d',50,190]);
+  const u = part('U1',pins,400,400), x = part('X1',[['a',-96,0],['b',96,0]],600,250);
+  for (const pad of x.焊盘) pad.layer = 12;
+  const d = dataOf(u,x,two('C1','a','Z'),two('C2','b','Z'));
+  d.board.height = 1100;
+  return d;
+}
+
+for (const blocked of [false,true]) test(`QFP 与直插晶振：${blocked ? '严格避让会超距，改压通道' : '两脚均衡，负载在外侧'}`, () => {
+  const d = clockBoard(blocked), input = [at('U1',600,250)], g = resolveGroups(d);
+  const result = arrange(d,input,g), x = pick(result.rows,'X1');
+  assert.equal(json(result),json(arrange(d,input,g)));
+  assert.deepEqual(check(d,result.rows),[]);
+  assert.equal(result.summary.includes('X1：压了'),blocked);
+  assert.equal(x.side,'top');
+  assert.ok(dist([x.x,x.y],[585,440]) <= 300);
+  assert.ok(Math.abs(dist(pos(x,-96),[585,440])-dist(pos(x,96),[615,440])) < 5);
+  for (const ref of ['C1','C2']) assert.ok(pick(result.rows,ref).y > x.y);
+});
+
+test('晶振两轮都超距时，选最近的合法中心并给出建议', () => {
+  const x = part('X1',[['a',-96,0],['b',96,0]],400,160);
+  for (const pad of x.焊盘) pad.layer = 12;
+  const d = dataOf(part('U1',[['a',-15,0],['b',15,0]],660,660),x);
+  // 只有左右有空间，中心到最近时钟脚为 330 + 20 + 80 - 15。
+  const result = arrange(d,[at('U1',600,400)],resolveGroups(d));
+  assert.deepEqual(check(d,result.rows),[]);
+  assert.equal(Math.abs(pick(result.rows,'X1').x-600),430);
+  assert.match(result.summary,/X1 离时钟脚 415 mil，超过 300，建议挪开旁边的件或主件/);
+});
+
 test('同面放不下才翻面，两面都被挡时报告原因；直插不翻面', () => {
   const d = dataOf(part('U1',[['a',0,0]],760,760),two('R1','a','Z'));
   const input = [at('U1',600,400)];
@@ -124,6 +157,43 @@ test('考场默认逐字节相同；分组版白名单、位置、选择重置�
   assert.deepEqual(log.map(e => e.命令),[...Array(5).fill('group'),'arrange']);
   assert.equal(log.at(-1).整理.指定面,'top');
   assert.equal(log.at(-1).摆放编号,'001');
+});
+
+test('看板文件重排：只改输出，可原地覆盖，检查不编号、不记日志', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'wish-file-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const dir = path.join(root,'考场'), file = f => path.join(dir,f);
+  pack(buildFixture({blank:true}),dir,'C',{},true);
+  const data = load(dir), rows = baseline(data);
+  fs.writeFileSync(file('placement.json'),json(rows));
+  attempt(dir,'group'); attempt(dir,'check');
+  const snapshot = () => fs.readdirSync(dir,{ recursive:true }).filter(f => fs.statSync(file(f)).isFile())
+    .map(f => [f,fs.readFileSync(file(f))]);
+  const before = snapshot(), src = path.join(root,'起 点.json'), out = path.join(root,'新摆放.json');
+  const run = (...args) => spawnSync(process.execPath,['bin/wish.js','place','arrange','--place',dir,...args],{ encoding:'utf8',windowsHide:true });
+  const input = rows.map(r => r.ref === 'J1' ? { ...r, y:1000 } : r);
+  fs.writeFileSync(src,json(input));
+  for (const flag of ['--file','--out']) assert.match(run(flag,src).stderr,/--file 和 --out 必须一起用/);
+  for (const target of ['placement.json','记录.jsonl','摆放历史/001.json','摆放历史/002.json']) {
+    assert.notEqual(run('--file',src,'--out',file(target)).status,0);
+  }
+  fs.writeFileSync(out,'旧稿');
+  const result = run('--file',src,'--out',out,'--only','J1','--redo','--side','bottom');
+  assert.equal(result.status,0,result.stderr+result.stdout);
+  assert.match(result.stdout,/检查合法/);
+  assert.doesNotMatch(result.stdout,/编号|还剩/);
+  assert.deepEqual(read(src),input);
+  assert.deepEqual(read(out),arrange(data,input,read(file('分组.json')),{ only:'J1',redo:true,side:'bottom' }).rows);
+  assert.equal(pick(read(out),'C1').side,'bottom');
+  fs.writeFileSync(out,json(rows.filter(r => r.ref !== 'J1')));
+  const invalid = run('--file',out,'--out',out);
+  assert.equal(invalid.status,1);
+  assert.match(invalid.stdout,/检查不合法[\s\S]*J1 未摆/);
+  assert.equal(pick(read(out),'J1').x,null);
+  assert.deepEqual(snapshot(),before);
+  const win = process.platform === 'win32';
+  const denied = spawnSync(win ? 'cmd.exe' : 'sh',[...(win ? ['/d','/c','.\\wish.cmd'] : ['./wish']),'place','arrange','--file','x','--out','y'],{cwd:dir,windowsHide:true,encoding:'utf8'});
+  assert.match(denied.stderr,/未知参数：--file/);
 });
 
 test('允许压同网通道；--only 也要避开其他主件的异网通道，通孔两面都避开', () => {
