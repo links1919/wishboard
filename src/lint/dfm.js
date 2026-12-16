@@ -1,6 +1,6 @@
 // 可制造性类规则：WL-DFM-001～005。
 import * as G from '../geom/index.js';
-import { pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides } from './common.js';
+import { pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides, mountingHoles, result, MANUAL } from './common.js';
 
 const PASSIVE = new Set(['resistor', 'capacitor', 'inductor', 'ferrite']);
 const SMALL_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'ferrite', 'diode']);
@@ -14,6 +14,28 @@ export function partClearance(a, b) {
   return (isSmall(a) && BIG_KINDS.has(b.kind)) || (isSmall(b) && BIG_KINDS.has(a.kind)) ? 20 : 12;
 }
 
+// 先镜像封装，再按摆放坐标旋转、平移；不可用本体框代替占位框。
+export function clearanceBox(place, localBBox) {
+  return localBBox ? G.placeRect(place, localBBox) : null;
+}
+
+// 预筛候选时同一旋转、同一面的限值可以复用。对角间距按两框的欧氏距离算。
+export function spacingViolation(a, b, limit = partClearance(a, b)) {
+  if (!limit) return false;
+  const x = a.bbox, y = b.bbox;
+  if (x.x1-y.x2 >= limit || y.x1-x.x2 >= limit || x.y1-y.y2 >= limit || y.y1-x.y2 >= limit) return false;
+  return G.rectGap(x, y) < limit;
+}
+
+export function spacingPairs(list) {
+  const pairs = [];
+  for (let i = 0; i < list.length; i++) for (let j = i+1; j < list.length; j++) {
+    const a = list[i], b = list[j];
+    if (spacingViolation(a, b)) pairs.push([a, b]);
+  }
+  return pairs;
+}
+
 /** WL-DFM-001 器件间距满足贴片和返修 */
 function dfm001(ctx) {
   const g = needGeometry(ctx);
@@ -22,16 +44,10 @@ function dfm001(ctx) {
   if (list.length < 2) return na(['板上器件少于两个']);
   const general = [];
   const smallBig = [];
-  for (let i = 0; i < list.length; i += 1) {
-    for (let j = i + 1; j < list.length; j += 1) {
-      const a = list[i]; const b = list[j];
-      if (oppositeSides(a, b)) continue; // 一个只在顶面、一个只在底面：不在同一面贴片，间距不适用（背面器件，wish import）
-      const ov = G.intersectRect(a.bbox, b.bbox);
-      const gap = ov ? 0 : G.rectGap(a.bbox, b.bbox);
-      const tag = ov ? '外框重叠（官方 D013）' : `${f1(gap)} mil`;
-      if (gap < 12) general.push({ gap, t: `${a.id}–${b.id} ${tag}` });
-      else if (gap < partClearance(a, b)) smallBig.push({ gap, t: `${a.id}–${b.id} ${tag}` });
-    }
+  for (const [a, b] of spacingPairs(list)) {
+    const gap = G.rectGap(a.bbox, b.bbox);
+    const tag = G.intersectRect(a.bbox, b.bbox) ? '外框重叠（官方 D013）' : `${f1(gap)} mil`;
+    (gap < 12 ? general : smallBig).push({ gap, t: `${a.id}–${b.id} ${tag}` });
   }
   const ev = [`检查 ${list.length} 个器件、${list.reduce((n, a, i) => n + list.slice(i + 1).filter((b) => !oppositeSides(a, b)).length, 0)} 对同面外框间隙（外框是 --geometry 的 bbox，可能包含丝印框，比真实本体略大；一面在顶、一面在底的不比较）`];
   if (!general.length && !smallBig.length) return pass(ev.concat('所有外框间隙 ≥ 12 mil，小件到连接器、开关、IC ≥ 20 mil'));
@@ -49,11 +65,12 @@ const orient = (angle) => (Math.round(G.normAngle(angle)) % 180 === 0 ? '横' : 
 function dfm002(ctx) {
   const passives = ctx.partList.filter((p) => PASSIVE.has(p.kind) && p.place);
   if (!passives.length) return na(['没有有坐标的两端无源件']);
-  const blockOf = new Map();
-  for (const b of ctx.blocks) for (const id of b.parts) blockOf.set(id, b.title);
+  const blocks = ctx.blocks.length ? ctx.blocks : (ctx.orientationGroups || [])
+    .map(g => ({ title:g.main, parts:g.refs }));
   const groups = new Map();
-  for (const p of passives) {
-    const k = blockOf.get(p.id) || '（未分块）';
+  for (const block of blocks) for (const p of passives) {
+    if (!block.parts.includes(p.id)) continue;
+    const k = `${block.title} ${p.kind}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(p);
   }
@@ -73,12 +90,12 @@ function dfm002(ctx) {
     shares.push(`${k} ${Math.round(share * 100)}%`);
     if (minor.length) mixed.push(`${k}：主方向${main === hh ? '横' : '竖'} ${main.length}/${list.length}，例外 ${minor.map((p) => p.id).join('、')}`);
   }
-  ev.push(`各块主方向占比：${shares.join('、')}`);
+  ev.push(groups.size ? `各块主方向占比：${shares.join('、')}` : '无法判断（未分块）');
   if (mixed.length) ev.push(`块内横竖混放：${mixed.join('；')}`);
   if (flipped.length) ev.push(`用了 180° 或 270° 的 ${flipped.length} 颗：${flipped.map((p) => p.id).join('、')}`);
   ev.push('为贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先），lint 不自动豁免，需要人工确认');
   if (mixed.length || flipped.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '每个块内同类件统一成一个方向，全板只用 0° 和 90°；改角度后焊盘位置会互换，走线端点要同步修改');
-  return pass(ev);
+  return groups.size ? pass(ev) : unknown(ev);
 }
 
 /** WL-DFM-003 极性器件和 IC 的 1 脚方向一致 */
@@ -125,8 +142,10 @@ function dfm003(ctx) {
 
 /** WL-DFM-004 坐标落在网格上，或与相连焊盘对齐 */
 function dfm004(ctx) {
-  const list = ctx.partList.filter((p) => p.place);
-  if (!list.length) return na(['pcb.place 为空']);
+  const fixed = new Set(mountingHoles(ctx).filter(p => p.place));
+  const list = ctx.partList.filter(p => p.place && !fixed.has(p));
+  const skipped = fixed.size ? [`固定件不计：${[...fixed].map(p => p.id).join('、')}`] : [];
+  if (!list.length) return na(fixed.size ? skipped : ['pcb.place 为空']);
   // wish import 把原点平移到了板框左下角（meta.wishboard.import.origin，工程坐标 = design 坐标 + origin）；网格按作者原来的坐标判断，否则板高不是 5 mil 整数倍时全部器件都“不在网格上”
   const meta = ctx.design && ctx.design.meta;
   const org = meta && meta.wishboard && meta.wishboard.import && Array.isArray(meta.wishboard.import.origin) && meta.wishboard.import.origin.length === 2 ? meta.wishboard.import.origin.map(Number) : null;
@@ -135,6 +154,7 @@ function dfm004(ctx) {
   const onG = (v) => Math.abs(v / 5 - Math.round(v / 5)) < gridTol;
   const off = list.filter((p) => !onG(p.place[0] + ox) || !onG(p.place[1] + oy));
   const ev = [`${list.length} 个器件中 ${off.length} 个坐标不在 5 mil 网格上${org ? '（按导入前工程里的坐标判断）' : ''}${off.length ? `：${off.map((p) => p.id).join('、')}` : ''}`];
+  ev.push(...skipped);
   if (!off.length) return pass(ev);
   if (!ctx.hasGeometry) return unknown(ev.concat('缺少 --geometry，无法检查焊盘对齐'));
   const bad = [];
@@ -148,7 +168,7 @@ function dfm004(ctx) {
     }
     if (hit) ok.push(hit); else bad.push(p.id);
   }
-  if (bad.length) return fail((ctx.placementOnly ? [] : ev).concat(`既不在网格上、也没有焊盘与同网络焊盘对齐：${bad.join('、')}`), '把这些器件的原点放到 5 mil 网格上，或让一个焊盘与相连焊盘对齐');
+  if (bad.length) return fail((ctx.placementOnly ? skipped : ev).concat(`既不在网格上、也没有焊盘与同网络焊盘对齐：${bad.join('、')}`), '把这些器件的原点放到 5 mil 网格上，或让一个焊盘与相连焊盘对齐');
   return pass(ev.concat(`不在网格上的器件都有焊盘与同网络焊盘对齐：${listText(ok, 5)}`));
 }
 
@@ -158,19 +178,25 @@ function dfm005(ctx) {
   if (!nets.length) return na(['powers 中没有电源网络']);
   const missing = [];
   const found = [];
+  const probes = [];
   for (const net of nets) {
     const tp = ctx.partList.filter((p) => (p.kind === 'testPoint' || Object.keys(p.pins).length === 1) && Object.values(p.pins).map(String).includes(net));
     const reg = ctx.layout.testPoints.filter((t) => String(t.net) === net);
     if (tp.length || reg.length) found.push(`${net}：${[...tp.map((p) => p.id), ...reg.map((t) => `${t.pad || '登记'}（meta.layout.testPoints）`)].join('、')}`);
-    else missing.push(net);
+    else {
+      const pads = ctx.pads.filter(p => p.net === net && p.tht && ['connector', 'header'].includes(p.part.kind));
+      if (pads.length) probes.push(`${net}：${[...new Set(pads.map(p => `${p.ref}.${p.num}`))].join('、')}`);
+      else missing.push(net);
+    }
   }
   const ev = [];
   if (found.length) ev.push(`有测试点：${found.join('；')}`);
+  if (probes.length) ev.push(`可探测的通孔焊盘：${probes.join('；')}`, '丝印是否标出网络名，需要人工确认');
   if (missing.length) {
-    ev.push(`没有测试点（parts 中没有 TP 或单焊盘器件，meta.layout.testPoints 中也没有登记）：${missing.join('、')}`);
-    return fail(ctx.placementOnly ? ev.slice(-1) : ev, '每个电源轨和 GND 加一个测试焊盘（≥ 40 mil），或把可探测的通孔焊盘登记进 meta.layout.testPoints 并在旁边标丝印');
+    ev.unshift(`没有测试点或可探测的连接器、排针通孔焊盘：${missing.join('、')}`);
+    return fail(ev, '每个电源轨和 GND 加一个测试焊盘（≥ 40 mil），或把可探测的通孔焊盘登记进 meta.layout.testPoints 并在旁边标丝印');
   }
-  return pass(ev);
+  return probes.length ? result(MANUAL, ev) : pass(ev);
 }
 
 export const rules = { 'WL-DFM-001': dfm001, 'WL-DFM-002': dfm002, 'WL-DFM-003': dfm003, 'WL-DFM-004': dfm004, 'WL-DFM-005': dfm005 };

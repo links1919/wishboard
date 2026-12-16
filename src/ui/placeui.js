@@ -1,7 +1,7 @@
 // 摆放阶段的本机服务逻辑：和 server.js 里布线阶段的处理并列，只管摆放目录。
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { groupOverlay } from '../placement/confirmed.js';
 import { load, json } from '../exam/pack.js';
 import { draftFor } from './draft.js';
 import { makePicker, displaySelection } from './selection.js';
@@ -14,35 +14,18 @@ const fields = (body, names) => {
 };
 const idPattern = /^r[1-9]\d*$/;
 
-// 只是显示层，分组文件缺失、写入中或损坏时，不能挡住正常编辑。
-function groupOverlay(dir) {
-  const file = path.join(dir, '分组.json');
-  try {
-    if (!fs.lstatSync(file, { throwIfNoEntry:false })?.isFile()) return {};
-    const raw = fs.readFileSync(file, 'utf8'), data = JSON.parse(raw.replace(/^\uFEFF/, ''));
-    const groups = data.分组.map(g => ({ main:g.主件, refs:[g.主件, ...g.小组.flatMap(u =>
-      u.成员.filter(m => m.状态 === '确定').map(m => m.位号))] }));
-    for (const u of data.独立小组 || []) groups.push({ main:u.局部主件 || u.成员[0], refs:u.成员 });
-    return { groups, hash:createHash('sha256').update(raw).digest('hex').slice(0,16) };
-  } catch { return {}; }
-}
-
 export function createPlaceSession(ctx, messages, startRoute) {
   const dir = ctx.placeDir;
   fs.mkdirSync(ctx.dir, { recursive: true });
   let data, model, draft, writing = false;
 
-  // placement.json 的字节变了才重算；别处（AI、命令行）改过也能跟上。
+  // 摆放或分组变了才重算；别处（AI、命令行）改过也能跟上。
   function refresh() {
     data ??= load(dir);
     const { raw, rows, sha } = readPlacement(dir);
     const overlay = groupOverlay(dir);
-    if (model?.sha === sha) {
-      model.page.info.groups = overlay.groups;
-      model.page.board.groupHash = overlay.hash;
-      return model;
-    }
-    const ev = evaluate(data, rows);
+    if (model?.sha === sha && model.page.board.groupHash === overlay.hash) return model;
+    const ev = evaluate(data, rows, overlay.groups);
     const history = historyOf(dir, raw);
     const snapshotNo = ev.legal ? findSnapshot(dir, rows) : null;
     const page = pageOf(dir, data, ev, { snapshotNo, rawSha: sha, history });

@@ -1,4 +1,5 @@
 // 信号类规则（WL-SIG-001、002、003、005、006）：每条至少一个通过、一个不通过的用例。
+import { layoutChecks } from '../src/placement/checks.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBoard, expectStatus, track, via } from './helpers.js';
@@ -101,4 +102,13 @@ test('WL-SIG-006 自网非引出段和过孔不拦截，外扩带内检查异网
   expectStatus(board('XIN','XOUT'),'WL-SIG-006','pass');
   expectStatus(board('LED','XOUT'),'WL-SIG-006','fail');
   expectStatus(board('XIN','LED'),'WL-SIG-006','fail');
+});
+
+test('WL-SIG-002 摆放子项：晶振中心限距 400 mil', () => {
+  for (const d of [399, 400, 401]) {
+    // U1.3 相对原点 (-100,-25)，与晶振中心同高。
+    const parts = xtalParts.map(p => p.id === 'U1' ? { ...p, at: [800 + d, 725, 0] } : p);
+    const r = layoutChecks(makeBoard({ parts })).results.find(r => r.id === 'WL-SIG-002');
+    assert.equal(r.status, d <= 400 ? 'pass' : 'fail', r.evidence.join());
+  }
 });

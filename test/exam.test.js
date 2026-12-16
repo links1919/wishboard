@@ -66,11 +66,13 @@ test('未开分组的 place check 只列摆放失败项，不影响合法性', t
   assert.match(text,/^合法/);
   assert.ok(text.endsWith(layoutText(layout)));
   assert.ok(layout.failures.length);
+  assert.equal(text.match(/建议级未通过/g)?.length,1);
   assert.match(layout.totals,/通过 \d+，未通过 \d+，需人工确认 \d+/);
   for (const r of layout.results) {
     assert.doesNotMatch(r.id,/WL-(RTE|SILK|SIG-00[136]|MECH-00[47]|PWR-00[23])/);
     assert.equal(text.includes(r.id),r.status === 'fail');
-    if (r.status === 'fail') assert.ok(text.includes(`${r.id} ${r.title}：${r.evidence[0]}。建议：${r.fix}`));
+    if (r.status === 'fail' && r.severity === 'advisory') assert.ok(!text.includes(r.title));
+    else if (r.status === 'fail') assert.ok(text.includes(`${r.id} ${r.title}：${r.evidence[0]}。建议：${r.fix}`));
   }
 });
 

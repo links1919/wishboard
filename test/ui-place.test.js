@@ -129,10 +129,13 @@ test('看板和 ui wait 使用发送时的布局检查，最多列八条失败',
   const layout = evaluate(data,rows).layout;
   assert.ok(layout.failures.length);
   assert.deepEqual(web.page.info.layout,layout);
+  const advice = layout.failures.filter(line => line.startsWith('建议级未通过'));
+  assert.equal(advice.length,1);
   await ask(web);
   const got = await queue(ctx.dir).wait(0);
   const { board } = got.request;
   assert.deepEqual(board.layoutFailures,layout.failures);
+  assert.equal(formatMessage(got,ctx).split(advice[0]).length,2);
   assert.ok(formatMessage(got,ctx).includes(layout.failures[0]));
   board.layoutFailures = Array.from({ length:8 },(_,i) => `失败 ${i+1}`);
   assert.doesNotMatch(formatMessage(got,ctx),/其余见 place check/);

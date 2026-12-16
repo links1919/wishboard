@@ -1,4 +1,5 @@
 // 摆放阶段的送回、对比、决定和“摆放确认”。流程与布线阶段（responses.js）一致，只是版本换成摆放历史里的快照。
+import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -119,7 +120,7 @@ export function placeComparison(ctx, body) {
 // ---------------------------------------------------------------- 决定
 function currentPlacement(dir) {
   const { raw, rows } = readPlacement(dir);
-  const ev = evaluate(load(dir), rows);
+  const ev = evaluate(load(dir), rows, groupOverlay(dir).groups);
   return { raw, rows, ev };
 }
 export function boardOf(dir, current) {

@@ -45,11 +45,11 @@ export function readPlacement(dir) {
 }
 
 /** 同一套检查：错误清单、每条错误涉及的器件、非地飞线、交叉和展开后的几何。 */
-export function evaluate(data, rows) {
+export function evaluate(data, rows, groups) {
   const invalid = new Set(), notes = [];
   const errors = check(data, rows, invalid, notes);
   const { parts, missing, ex } = positionedFrame(data, rows);
-  const { failures, totals } = layoutChecks(ex);
+  const { failures, totals } = layoutChecks(ex, groups);
   const ctx = buildContext(ex);
   const groundLines = [];
   const { stats, lines } = wireDetails(ctx, { ground: groundLines });

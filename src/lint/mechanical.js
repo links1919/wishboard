@@ -6,7 +6,8 @@ import {
   screwSpec, mountingHoles, holeCenter, segCopperDistToRect, trackName, PASS, FAIL, UNKNOWN
 } from './common.js';
 
-const EDGE_THRESHOLD = 20; // mil，WL-MECH-001、006：本体外沿到板边
+const EDGE_THRESHOLD = 20; // WL-MECH-001 边缘连接器，mil
+const SWITCH_THRESHOLD = 30; // WL-MECH-006 操作侧，mil
 
 function connectors(ctx) {
   return ctx.partList.filter((p) => p.kind === 'connector');
@@ -346,10 +347,10 @@ function mech006(ctx) {
       const edge = G.NORMAL_EDGE[f.facing];
       const d = ne.all[edge];
       const msg = `${p.id}：朝 ${f.facing}（${f.how}），外框距${EDGE_CN[edge]}板边 ${f1(d)} mil`;
-      items.push(d <= EDGE_THRESHOLD ? [PASS, `${msg} ≤ ${EDGE_THRESHOLD} mil`] : [FAIL, `${msg} > ${EDGE_THRESHOLD} mil`]);
+      items.push(d <= SWITCH_THRESHOLD ? [PASS, `${msg} ≤ ${SWITCH_THRESHOLD} mil`] : [FAIL, `${msg} > ${SWITCH_THRESHOLD} mil`]);
     } else {
       const msg = `${p.id}：朝向未声明（${f.how}），只判断是否贴边：距${EDGE_CN[ne.edge]}板边 ${f1(ne.dist)} mil`;
-      items.push(ne.dist <= EDGE_THRESHOLD ? [PASS, `${msg} ≤ ${EDGE_THRESHOLD} mil`] : [FAIL, `${msg} > ${EDGE_THRESHOLD} mil`]);
+      items.push(ne.dist <= SWITCH_THRESHOLD ? [PASS, `${msg} ≤ ${SWITCH_THRESHOLD} mil`] : [FAIL, `${msg} > ${SWITCH_THRESHOLD} mil`]);
     }
   }
   const status = combine(items.map((i) => i[0]));

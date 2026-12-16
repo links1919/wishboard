@@ -37,10 +37,11 @@ export function summarize(results) {
  * @param {object} p.design design.json 对象
  * @param {object|null} p.geometry --geometry 输出（可选）
  * @param {object} p.rulesDoc rules.json 对象
+ * @param {Array} [p.groups] 已确定的摆放分组，只用于块内朝向检查
  * @param {boolean} [p.placementOnly] 只运行摆放阶段可判定的子项
  * @param {string[]} [p.only] 只检查这些规则 ID
  */
-export function runLint({ design, geometry = null, rulesDoc, only = null, placementOnly = false }) {
+export function runLint({ design, geometry = null, rulesDoc, only = null, placementOnly = false, groups }) {
   const warnings = registryWarnings(rulesDoc);
   let rules = rulesDoc.rules;
   if (only && only.length) {
@@ -52,6 +53,7 @@ export function runLint({ design, geometry = null, rulesDoc, only = null, placem
   }
   const ctx = buildContext({ design, geometry });
   ctx.placementOnly = placementOnly;
+  ctx.orientationGroups = groups;
   const results = [];
   for (const rule of rules) {
     const base = { id: rule.id, title: rule.title, category: rule.category, priority: rule.priority, severity: rule.severity };

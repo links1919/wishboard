@@ -1,5 +1,6 @@
 // 把 design.json、--geometry 输出和 meta.layout 整理成规则共用的数据模型。
 import * as G from '../geom/index.js';
+import { clearanceBox } from './dfm.js';
 import { WHOLE_BOARD_SHORT } from './power-nets.js';
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -249,7 +250,7 @@ export function buildContext({ design, geometry = null }) {
       });
       part.localPadEnv = G.unionRect(padsLocal.map((x) => x.localRect));
       part.localBBox = G.rectFromBBox(part.fp.bbox) || part.localPadEnv;
-      part.bbox = part.localBBox ? G.placeRect(pl, part.localBBox) : null;
+      part.bbox = clearanceBox(pl, part.localBBox);
       part.padEnv = part.localPadEnv ? G.placeRect(pl, part.localPadEnv) : null;
       if (part.localBBox && part.localPadEnv) {
         const a = part.localBBox; const b = part.localPadEnv;

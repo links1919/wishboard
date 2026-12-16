@@ -300,6 +300,8 @@ test('WL-DFM-004 的网格按导入前工程里的坐标判断（meta.wishboard.
   // 板高不是 5 mil 整数倍：工程坐标 y = 25 mil（在网格上），平移到板框左下角后是 1000.4 + 25
   d.meta.wishboard.import.origin = [0, -1000.4];
   for (const id of Object.keys(d.pcb.place)) d.pcb.place[id] = [100, 1025.4, d.pcb.place[id][2] || 0];
+  // 安装孔不再参加网格检查。让 R1 和其他器件错开，避免同网焊盘对齐掩盖原点误差。
+  d.pcb.place.R1 = [635, 1465.4, 0];
   const withOrigin = dfm004(d);
   assert.equal(withOrigin.status, 'pass', (withOrigin.evidence || []).join(' | '));
   assert.match(withOrigin.evidence[0], /0 个坐标不在 5 mil 网格上（按导入前工程里的坐标判断）/);

@@ -1,4 +1,4 @@
-import { CRYSTAL_LIMIT, LOAD_TOLERANCE, sensitiveZones, foreignCopper } from './zones.js';
+import { CRYSTAL_LIMIT, CRYSTAL_TRACE_TARGET, LOAD_TOLERANCE, sensitiveZones, foreignCopper } from './zones.js';
 // 信号类规则：WL-SIG-001、002、003、005、006（WL-SIG-004 只能人工检查）。
 import * as G from '../geom/index.js';
 import { netGraph } from './netgraph.js';
@@ -101,7 +101,7 @@ function sig002(ctx) {
         if (ctx.placementOnly) continue;
         const r = netGraph(ctx, xp.net).shortest(xp, targets);
         if (!r) sub.push([UNKNOWN, `${x.id}.${xp.num}（${xp.net}）到芯片在 pcb.tracks 中没有连通`]);
-        else sub.push([r.length <= CRYSTAL_LIMIT ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ ${CRYSTAL_LIMIT}）`]);
+        else sub.push([r.length <= CRYSTAL_TRACE_TARGET ? PASS : FAIL, `${xp.net} 走线 ${f1(r.length)} mil（目标 ≤ ${CRYSTAL_TRACE_TARGET}）`]);
       }
     }
     const zone = G.expandRect(x.bbox, 200);

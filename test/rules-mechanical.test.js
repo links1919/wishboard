@@ -240,3 +240,10 @@ test('header：没有 geometry 时不推断', () => {
   const b = makeBoard({ parts: [hdr('HDR-M_2.54_1x4P_1')], geometry: false });
   assert.equal(buildContext(b).parts.get('H1').kind, 'other');
 });
+
+test('开关操作侧上限 30 mil，不改变连接器的 20 mil 上限', () => {
+  for (const gap of [29, 30, 31]) {
+    expectStatus(makeBoard({ parts: [sw([1000, 120 + gap, 0])] }), 'WL-MECH-006', gap <= 30 ? 'pass' : 'fail');
+  }
+  expectStatus(makeBoard({ parts: [conn([500, 171, 0])] }), 'WL-MECH-001', 'fail');
+});

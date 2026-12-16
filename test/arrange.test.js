@@ -10,6 +10,8 @@ import { baseline, check, frame } from '../src/exam/placement.js';
 import { attempt } from '../src/exam/run.js';
 import { resolveGroups } from '../src/placement/choices.js';
 import { layoutChecks, layoutText } from '../src/placement/checks.js';
+import { buildContext } from '../src/lint/context.js';
+import { spacingPairs } from '../src/lint/dfm.js';
 import { arrange } from '../src/placement/arrange.js';
 import { placePoint } from '../src/geom/index.js';
 
@@ -108,7 +110,7 @@ test('晶振两轮都超距时，选最近的合法中心并给出建议', () =>
   const result = arrange(d,[at('U1',600,400)],resolveGroups(d));
   assert.deepEqual(check(d,result.rows),[]);
   assert.equal(Math.abs(pick(result.rows,'X1').x-600),430);
-  assert.match(result.summary,/X1 离时钟脚 415 mil，超过 300，建议挪开旁边的件或主件/);
+  assert.match(result.summary,/X1 离时钟脚 415 mil，超过 400，建议挪开旁边的件或主件/);
 });
 
 test('同面放不下才翻面，两面都被挡时报告原因；直插不翻面', () => {
@@ -274,10 +276,10 @@ function tightBoard() {
 test('正面无解先严格试背面，保留原摆放并附布局检查', () => {
   const {d,input} = tightBoard();
   const res = arrange(d,input,resolveGroups(d));
-  assert.equal(json(res.rows),json([...input,{ ref:'R1', x:210, y:110, rot:180, side:'bottom' }]));
-  const layout = layoutChecks(frame(d,res.rows));
+  assert.equal(json(res.rows),json([...input,{ ref:'R1', x:230, y:110, rot:180, side:'bottom' }]));
+  const layout = layoutChecks(frame(d,res.rows), [{ main:'U1', refs:['U1','R1'] }]);
   assert.ok(layout.failures.length);
-  assert.equal(res.summary,'放了 1 件，其中背面 1 件；没放 0 件。\n' + layoutText(layout));
+  assert.equal(res.summary,'放了 1 件，其中背面 1 件；没放 0 件。\n主件之间：间距不足 0 对\n' + layoutText(layout));
   assert.deepEqual(check(d,res.rows),[]);
 });
 
@@ -288,11 +290,30 @@ test('两面都无空通道才按压脚数、距离选位，摘要列出异网�
   const g = resolveGroups(d);
   const res = arrange(d,input,g);
   assert.deepEqual(check(d,res.rows),[]);
-  // 最近的 (210,110) 压两脚；正面还会多压 U1.4。
-  assert.deepEqual(pick(res.rows,'R1'),{ref:'R1',x:210,y:95,rot:180,side:'bottom'});
+  // 合成板没有安装孔，不计 frame 为标准考场生成的四个孔。
+  const ctx = buildContext(frame(d,res.rows));
+  assert.deepEqual(spacingPairs(ctx.partList.filter(p => p.kind !== 'mountingHole')), []);
+  // 最近的 (230,110) 压两脚；正面还会多压 U1.4。
+  assert.deepEqual(pick(res.rows,'R1'),{ref:'R1',x:230,y:95,rot:180,side:'bottom'});
   assert.match(res.summary,/R1：压了 U1\.2 的出线通道$/m);
   const top = arrange(d,input,g,{only:'U1',side:'top'});
   assert.deepEqual(check(d,top.rows),[]);
   assert.equal(pick(top.rows,'R1').side,'top');
   assert.match(top.summary,/R1：压了 U1\.2、U1\.4 的出线通道$/m);
+});
+
+test('间距是硬条件：通道可放宽，直插件的背面也不能挤；原有冲突另列', () => {
+  const { d,input } = tightBoard();
+  d.board.width = 225; // 剩 45 mil，最窄的方向也需要 30 + 20。
+  const crowded = arrange(d,input,resolveGroups(d));
+  assert.match(crowded.summary, /没放 1 件/);
+  assert.match(crowded.summary, /R1.*间距/);
+  assert.equal(pick(crowded.rows,'R1').x,null);
+  const board = dataOf(two('U1','a','P'),two('U2','b','P'),two('R1','a','Z'));
+  const rows = [at('U1',300,300),at('U2',365,300)];
+  const result = arrange(board,rows,resolveGroups(board));
+  assert.match(result.summary, /主件之间：间距不足 1 对：U1–U2/);
+  const r = layoutChecks(frame(board,result.rows)).results.find(r => r.id === 'WL-DFM-001');
+  assert.equal(r.status,'fail');
+  assert.doesNotMatch(r.evidence.join(), /R1/);
 });

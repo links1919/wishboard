@@ -11,12 +11,15 @@ const placementRules = {
 const only = Object.entries(placementRules).flatMap(([group, ids]) =>
   ids.map(n => `WL-${group}-${String(n).padStart(3, '0')}`));
 
-export function layoutChecks({ design, geometry }) {
+export function layoutChecks({ design, geometry }, groups) {
   // 机械禁布圆等混合检查仍要看焊盘，但不能把已有的走线或过孔算进去。
   const pcb = { ...design.pcb, tracks: [], vias: [] };
-  const { results, summary: { counts } } = runLint({ design: { ...design, pcb }, geometry, rulesDoc, only, placementOnly: true });
-  const failures = results.filter(r => r.status === 'fail').map(r =>
+  const { results, summary: { counts } } = runLint({ design: { ...design, pcb }, geometry, rulesDoc, only, placementOnly: true, groups });
+  const failed = results.filter(r => r.status === 'fail');
+  const advisory = failed.filter(r => r.severity === 'advisory').map(r => r.id);
+  const failures = failed.filter(r => r.severity === 'must' || r.severity === 'should').map(r =>
     `${r.id} ${r.title}：${r.evidence[0]}。建议：${r.fix}`.replace(/[\r\n\u2028\u2029]+/g, ' '));
+  if (advisory.length) failures.push(`建议级未通过 ${advisory.length} 条：${advisory.join('、')}（详见 lint）`);
   const totals = `通过 ${counts.pass}，未通过 ${counts.fail}，需人工确认 ${counts.manual}，无法判断 ${counts.unknown}，不适用 ${counts.na}`;
   return { failures, totals, results };
 }

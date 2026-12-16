@@ -1,3 +1,4 @@
+import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,7 +116,7 @@ export function thumbnail(id) {
 }
 function placeThumbnail(placeDir) {
   const data = load(placeDir), { rows, raw, sha } = readPlacement(placeDir);
-  const page = pageOf(placeDir, data, evaluate(data, rows), { rawSha: sha, history: historyOf(placeDir, raw) });
+  const page = pageOf(placeDir, data, evaluate(data, rows, groupOverlay(placeDir).groups), { rawSha: sha, history: historyOf(placeDir, raw) });
   return page.svg.replace('class="numbers"', 'display="none"');
 }
 function createBoard({ design, geometry }, name, bytes) {

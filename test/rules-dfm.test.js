@@ -1,7 +1,9 @@
 // 可制造性类规则（WL-DFM-001～005）：每条至少一个通过、一个不通过的用例。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBoard, expectStatus } from './helpers.js';
+import { layoutChecks } from '../src/placement/checks.js';
+import { confirmedGroups } from '../src/placement/confirmed.js';
+import { makeBoard, expectStatus, holeFootprint } from './helpers.js';
 
 const R = (id, x, y, rot = 0, pins = { 1: 'VCC', 2: 'GND' }) => ({ id, fp: 'R0603', at: [x, y, rot], pins });
 const U = (id, x, y, rot) => ({ id, fp: 'SOIC8', at: [x, y, rot], pins: { 8: 'VCC', 4: 'GND' } });
@@ -15,7 +17,7 @@ test('WL-DFM-001 不通过：两颗电阻外框间隙 5 mil', () => {
 });
 
 test('WL-DFM-002 通过：无源件全部 0°', () => {
-  expectStatus(makeBoard({ parts: [R('R1', 300, 300), R('R2', 600, 300), R('C1', 900, 300)] }), 'WL-DFM-002', 'pass');
+  expectStatus(makeBoard({ blocks: [{ title:'A', parts:['R1','R2','C1'] }], parts: [R('R1', 300, 300), R('R2', 600, 300), R('C1', 900, 300)] }), 'WL-DFM-002', 'pass');
 });
 test('WL-DFM-002 不通过：横竖混放，并且用了 180°', () => {
   const r = expectStatus(makeBoard({ parts: [R('R1', 300, 300), R('R2', 600, 300, 90), R('C1', 900, 300, 180)] }), 'WL-DFM-002', 'fail');
@@ -49,4 +51,36 @@ test('WL-DFM-005 不通过：电源轨没有测试点', () => {
 test('WL-DFM-005 通过：可探测焊盘登记在 meta.layout.testPoints 中', () => {
   const b = makeBoard({ parts: [R('R1', 500, 500)], meta: { layout: { testPoints: [{ net: 'VCC', pad: 'R1.1' }, { net: 'GND', pad: 'R1.2' }] } } });
   expectStatus(b, 'WL-DFM-005', 'pass');
+});
+
+test('WL-DFM-002 只比较确定组内同类件，待定和未分块仍检查全板翻转', () => {
+  const board = makeBoard({ parts:[R('R1',300,300), R('R2',600,300,90), R('C1',900,300,90)] });
+  assert.match(expectStatus(board, 'WL-DFM-002', 'unknown').evidence.join(), /无法判断（未分块）/);
+  const status = 状态 => {
+    const 成员 = [{ 位号:'R1', 状态:'确定' }, { 位号:'C1', 状态:'确定' }, { 位号:'R2', 状态 }];
+    const groups = confirmedGroups({ 分组:[{ 主件:'U1', 小组:[{ 成员 }] }] });
+    return layoutChecks(board, groups).results.find(r => r.id === 'WL-DFM-002').status;
+  };
+  assert.equal(status('待定'), 'pass');
+  assert.equal(status('确定'), 'fail');
+  board.design.pcb.place.R2[2] = 270;
+  assert.equal(status('待定'), 'fail');
+  expectStatus(board, 'WL-DFM-002', 'fail');
+});
+
+test('WL-DFM-004 机械定位的安装孔不计，普通器件照查', () => {
+  const hole = { id:'H101', fp:holeFootprint(160,120), at:[102.36,102.36,0], pins:{} };
+  for (const x of [500,501]) {
+    const r = expectStatus(makeBoard({ parts:[hole, R('R1',x,500)] }), 'WL-DFM-004', x === 500 ? 'pass' : 'fail');
+    assert.ok(r.evidence.includes('固定件不计：H101'));
+  }
+});
+
+test('WL-DFM-005 借用排针通孔需确认丝印，缺一轨仍失败', () => {
+  const fp = { bbox:[-100,-50,100,50], pads:[-50,50].map((x,i) => ({ num:String(i+1), at:[x,0], width:80, height:80, layer:12, hole:40 })) };
+  const header = { id:'H1', ic:'HDR-M_2.54_1x2P', fp, at:[300,300,0], pins:{ 1:'VCC', 2:'GND' } };
+  const board = () => makeBoard({ parts:[header, R('R1',500,500)] });
+  assert.match(expectStatus(board(),'WL-DFM-005','manual').evidence.join(), /H1\.1.*H1\.2.*丝印是否标出网络名，需要人工确认/);
+  header.pins[2] = 'CLK';
+  assert.match(expectStatus(board(),'WL-DFM-005','fail').evidence.join(), /没有测试点.*GND/);
 });

@@ -1,12 +1,14 @@
 // 只在已放锚点附近搜索。粗筛负责提速，最终合法性始终交给考场 check。
+import { confirmedGroups } from './confirmed.js';
 import * as G from '../geom/index.js';
+import { clearanceBox, partClearance, spacingPairs, spacingViolation } from '../lint/dfm.js';
 import { classify } from '../lint/context.js';
 import { CRYSTAL_LIMIT, DECOUPLING_TARGET, LOAD_TOLERANCE, ZONE_MARGIN } from '../lint/zones.js';
 import { layoutChecks, layoutText } from './checks.js';
 import { check, mirror, positionedFrame } from '../exam/placement.js';
 import { snap5 } from '../tidy/plan.js';
 
-const RADIUS = 300; // 普通小件的焊盘搜索范围，与晶振中心限距无关。
+const RADIUS = 300; // 小件搜索半径和晶振逐圈步长；不是晶振中心限距。
 const ESCAPE_LENGTH = 150; // mil，自主件本体边缘起算
 const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 const through = p => p.焊盘.some(q => q.layer === 12);
@@ -17,10 +19,11 @@ function capacitance(value) {
 }
 function geometry(p, row) {
   const { x,y,rot,side } = row, back = side === 'bottom', place = [x,y,rot];
-  const box = G.placeRect(place, back ? mirror(p.占位框) : p.占位框);
-  const pads = p.焊盘.map(q => ({ net:q.net, at:G.placePoint(place, back ? [-q.at[0],q.at[1]] : q.at) }));
+  const box = clearanceBox(place, back ? mirror(p.占位框) : p.占位框);
+  const pads = p.焊盘.map(q => ({ net:q.net, at:G.placePoint(place, back ? [-q.at[0],q.at[1]] : q.at),
+    layers: q.layer === 12 || q.hole > 0 ? [1,2] : [(q.layer === 2) !== back ? 2 : 1] }));
   const kind = classify({ id:p.位号, ic:p.名称, value:p.值, pins:Object.fromEntries(p.焊盘.map(q => [q.num,q.net])) });
-  return { p, row, box, pads, sensitive:['crystal','inductor'].includes(kind), tht:through(p) };
+  return { p, row, bbox:box, kind, pads, sensitive:['crystal','inductor'].includes(kind), tht:through(p) };
 }
 
 // 信号优于电源，地只作最后的回退。保留同一信号上的多只焊盘供择近。
@@ -34,7 +37,7 @@ function links(pads, anchor, types) {
   return pairs.filter(l => l.rank === rank);
 }
 function edgeOf(anchor, x, y) {
-  const { x1,x2,y1,y2 } = anchor.box;
+  const { x1,x2,y1,y2 } = anchor.bbox;
   const dx = (2*x-x1-x2)/(x2-x1 || 1), dy = (2*y-y1-y2)/(y2-y1 || 1);
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'T' : 'B');
 }
@@ -61,7 +64,7 @@ function escapeLanes({ p, row, pads }, clearance) {
 // 只取晶振朝时钟脚的半平面。信号端靠近对应晶振脚，地端朝两脚外侧。
 function facesClock(clock, pair, local, x, y) {
   const { center, toward, pairs } = clock;
-  const [cx, cy] = G.rectCenter(local.box);
+  const [cx, cy] = G.rectCenter(local.bbox);
   if ((x+cx-center[0])*toward[0] + (y+cy-center[1])*toward[1] <= 0) return false;
   const signal = [x+pair.from[0], y+pair.from[1]];
   const pin = pairs.get(pair.net);
@@ -82,12 +85,14 @@ function search(state, p, anchor, clock, crystal, decoupling) {
   const same = anchor.row.side, sides = state.side ? [state.side] : through(p) ? ['top'] : [same, same === 'top' ? 'bottom' : 'top'];
   const lanes = state.lanes.filter(l => !own.has(l.net));
   const reserved = corridors.filter(l => !own.has(l.net));
-  function scan(side, soft, radius = crystal ? CRYSTAL_LIMIT : RADIUS, inner = 0) {
+  function scan(side, soft, radius = RADIUS, inner = 0) {
     const candidates = [];
     for (const rot of [0,90,180,270]) {
-      const local = geometry(p, { ref:p.位号, x:0, y:0, rot, side }), b = local.box;
+      const local = geometry(p, { ref:p.位号, x:0, y:0, rot, side }), b = local.bbox;
+      const spacing = occupied.concat(state.holes).map(o => ({ o, limit:partClearance(local,o) })).filter(pair => pair.limit);
+      const candidate = { bbox:null };
       const blockers = occupied.filter(o => o.tht || local.tht || o.row.side === side || local.sensitive || o.sensitive)
-        .map(o => local.sensitive || o.sensitive ? G.expandRect(o.box, ZONE_MARGIN) : o.box);
+        .map(o => local.sensitive || o.sensitive ? G.expandRect(o.bbox, ZONE_MARGIN) : o.bbox);
       // 两轮用同一套通道几何；晶振、电感的扩边也影响另一面。
       const active = lanes.filter(l => local.sensitive || local.tht || l.face === 'both' || l.face === side)
         .map(l => ({ pin:l.pin, box:local.sensitive ? G.expandRect(l.box, ZONE_MARGIN) : l.box }));
@@ -114,6 +119,8 @@ function search(state, p, anchor, clock, crystal, decoupling) {
           const box = { x1:x+b.x1, x2:x+b.x2, y1:y+b.y1, y2:y+b.y2 };
           if (box.x1 < 0 || box.y1 < 0 || box.x2 > board.width || box.y2 > board.height) continue;
           if (blockers.some(q => G.rectsOverlap(box,q)) || board.安装孔.some(h => G.pointRectDist(h.at, box) < h.r)) continue;
+          candidate.bbox = box;
+          if (spacing.some(({o,limit}) => spacingViolation(candidate,o,limit))) continue;
           if (clock && !facesClock(clock,pair,local,x,y)) continue;
           if (reserved.some(l => G.segRectDist(l.from,l.to,box) < 5)) continue;
           let score = 0;
@@ -165,8 +172,8 @@ function search(state, p, anchor, clock, crystal, decoupling) {
   // 仅晶振允许超距。逐圈向外找，优先中心距离，再比较压脚数和最远脚。
   if (!crystal) return;
   const diagonal = Math.hypot(board.width,board.height);
-  for (let r=CRYSTAL_LIMIT; r<diagonal; r+=CRYSTAL_LIMIT) {
-    const best = sides.flatMap(side => scan(side,true,r+CRYSTAL_LIMIT,r))
+  for (let r=RADIUS; r<diagonal; r+=RADIUS) {
+    const best = sides.flatMap(side => scan(side,true,r+RADIUS,r))
       .sort((a,b) => a.distance-b.distance || byPins(a,b)).find(legal);
     if (best) return best;
   }
@@ -191,7 +198,7 @@ function fill(state, unit, ids, root) {
     const pairs = links(crystal.pads, root, types);
     corridors.push(...pairs);
     if (!pairs.length) return;
-    const center = G.rectCenter(crystal.box);
+    const center = G.rectCenter(crystal.bbox);
     const toward = center.map((v,i) => pairs.reduce((s,l) => s+l.to[i],0)/pairs.length - v);
     // 同一时钟网有多个脚时，与 WL-SIG-002 一样取离晶振焊盘最近的脚。
     const nearest = new Map();
@@ -221,13 +228,14 @@ function fill(state, unit, ids, root) {
     const best = search(state, p, anchor, clock, id === unit.核心, unit.类型 === '去耦电容');
     if (!best) {
       const face = state.side === 'bottom' ? '背面' : state.side === 'top' || through(p) ? '正面' : '两面';
-      reasons.set(id, id === unit.核心 ? `${face}无合法位置` : `相关脚 ${RADIUS} mil 内${face}均无合法位置`);
+      const area = id === unit.核心 ? face : `相关脚 ${RADIUS} mil 内${face}`;
+      reasons.set(id, `${area}无合法位置（需满足器件间距 WL-DFM-001、板边和禁布区等限制）`);
       if (id === unit.核心) reserveClock();
       if (id === core) break;
       continue;
     }
     const { row, pins } = best;
-    if (best.distance) state.warnings.push(`${id} 离时钟脚 ${Math.round(best.distance)} mil，超过 ${CRYSTAL_LIMIT}，建议挪开旁边的件或主件`);
+    if (best.distance > CRYSTAL_LIMIT) state.warnings.push(`${id} 离时钟脚 ${Math.round(best.distance)} mil，超过 ${CRYSTAL_LIMIT}，建议挪开旁边的件或主件`);
     if (pins?.size) state.warnings.push(`${id}：压了 ${[...pins].sort(natural).join('、')} 的出线通道`);
     fixed.set(id, geometry(p,row));
     moved.push(row);
@@ -248,7 +256,12 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
   const fixed = new Map(input.filter(complete).map(r => [r.ref,geometry(parts.get(r.ref),r)]));
   const reasons = new Map(), moved = [], jobs = [];
   const lanes = groups.主件.filter(id => fixed.has(id)).flatMap(id => escapeLanes(fixed.get(id), data.board.规则.clearance));
-  const state = { board:data.board, parts, fixed, reasons, moved, lanes, warnings:[], side, redo:redo || !!side,
+  // 圆形禁布区不一定覆盖安装孔方形 bbox 的四角及其间距。
+  const holes = data.board.安装孔.map(({ ref, at, pad }) => {
+    const a = pad / 2;
+    return { row:{ ref }, kind:'mountingHole', pads:[{ layers:[1,2] }], bbox:clearanceBox([...at,0], G.rect(-a,-a,a,a)) };
+  });
+  const state = { board:data.board, parts, fixed, holes, reasons, moved, lanes, warnings:[], side, redo:redo || !!side,
     types:new Map(data.nets.map(n => [n.网络,n.类型])), lines:new Map(), corridors:[] };
   function schedule(u, ids, root, skip) {
     if (skip) {
@@ -278,11 +291,14 @@ export function arrange(data, input, groups, { only, redo = false, side } = {}) 
   for (const row of moved) rows.set(row.ref,{ ...rows.get(row.ref), ...row });
   const missing = [...reasons].filter(([id]) => !fixed.has(id));
   const retained = [...reasons].filter(([id]) => fixed.has(id));
+  const movedRefs = new Set(moved.map(r => r.ref));
+  const existing = spacingPairs([...fixed.values(), ...holes].filter(o => !movedRefs.has(o.row.ref)));
   const summary = [`放了 ${moved.length} 件，其中背面 ${moved.filter(r => r.side === 'bottom').length} 件；没放 ${missing.length} 件。`,
+    `主件之间：间距不足 ${existing.length} 对` + (existing.length ? '：' + existing.map(([a,b]) => `${a.row.ref}–${b.row.ref}`).join('、') : ''),
     ...state.warnings,
     ...retained.map(([id, why]) => `${id}：${why}，保留原位`),
     ...missing.map(([id, why]) => `${id}：${why}`)].join('\n');
   const result = [...rows.values()];
-  const layout = layoutChecks(positionedFrame(data, result).ex);
+  const layout = layoutChecks(positionedFrame(data, result).ex, confirmedGroups(groups));
   return { rows:result, summary:summary + '\n' + layoutText(layout) };
 }

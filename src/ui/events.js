@@ -207,7 +207,9 @@ function formatPlaceMessage(r, board, flag, dir, placeDir) {
   if (board) lines.unshift(`板子：${board.name} · ${flag}`);
   if (r.relatedTo) lines.unshift(...related(r, '出发摆放已是最新。'));
   const failures = r.board.layoutFailures || [];
-  if (failures.length) lines.push('布局检查（不影响合法性）', ...failures.slice(0, 8));
+  const last = failures.at(-1);
+  const shown = failures.length > 8 && last.startsWith('建议级未通过') ? [...failures.slice(0, 7), last] : failures.slice(0, 8);
+  if (shown.length) lines.push('布局检查（不影响合法性）', ...shown);
   if (failures.length > 8) lines.push('其余见 place check');
   for (const issue of r.issues) {
     const { items, region, rect, parts, nets } = issue.selection;

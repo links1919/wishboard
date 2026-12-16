@@ -1,3 +1,4 @@
+import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -256,7 +257,7 @@ function placementCheck(dir, data, raw, entry, log, zoom) {
   if (!errors.length) entry.摆放编号 = snapshot(dir, rows, raw);
   const summary = view.summary({ previous, number: entry.摆放编号, note });
   // arrange 已在自己的摘要中列过同一份检查。
-  const text = entry.整理 ? summary : summary + '\n' + layoutText(layoutChecks(ex));
+  const text = entry.整理 ? summary : summary + '\n' + layoutText(layoutChecks(ex, groupOverlay(dir).groups));
   if (errors.length) throw Error([text, ...errors].join('\n'));
   return text;
 }

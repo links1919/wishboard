@@ -2,6 +2,8 @@
 
 ## 组织者清单
 
+- 从 `a8ce4d7` 起，考场的 `place check` 显示布局检查。第一轮考试时没有这一节，所以之后几轮在摆放过程上和第一轮不能直接比较。评分方法没有变。
+
 以下命令在 WishBoard 仓库根目录运行，路径换成自己的。当前 A 卷只验收管线；正式考试首轮计划改为**只考 C**（不考 B；因为方式 C 评分的第一列「同一摆放 + 默认布线」就等于方式 A 的成绩，所以一场 C 可以同时得到 A 和 C 两个结果）。
 
 1. 生成新目录：`node bin/wish.js exam pack /input/copy.epro2 --out /exams/c1 --mode C --hole-edge-mm 2.6 --hole-drill-mm 3 --hole-pad-mm 4`。
