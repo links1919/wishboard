@@ -85,7 +85,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
     const { pads, pins } = footprint(p, back);
     const part = { id, ic: p.名称, value: p.值, pins };
     design.parts.push(part);
-    geometry.footprints.push({ ref: id, bbox, pads, title: p.封装 });
+    geometry.footprints.push({ ref: id, bbox, bodyBBox: back ? mirror(p.本体框) : p.本体框, pads, title: p.封装 });
     refMap[`${id}.${id}`] = id;
     floorplan.blocks[id] = row;
     ordered.push({ id, mapRef: x => x, inst: { parts: [part], pcb: { bbox: [bbox.x1,bbox.y1,bbox.x2,bbox.y2], place: { [id]: [0,0,0] } } } });

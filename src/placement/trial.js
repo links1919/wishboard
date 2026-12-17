@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
 import { findPad } from '../lint/netgraph.js';
-import { leads,pin,width } from './links.js';
+import { leads,pin,width,supply } from './links.js';
 
 // 保留组外焊盘的铜障碍，但断开端点，不能让同名电源把试布扩展到整板。
-function prepare({ex,items},job,board) {
+function prepare({ex,items},job,{board,ctx:netlist}) {
   const {design,geometry,holes} = structuredClone(ex);
   const absent = new Set(holes.filter(h => !board.安装孔.some(p => p.ref===h.ref)).map(h => h.ref));
   Object.assign(design.board,{width:board.width,height:board.height});
@@ -14,31 +14,46 @@ function prepare({ex,items},job,board) {
   design.parts = design.parts.filter(p => !absent.has(p.id));
   design.meta.layout.keepouts = design.meta.layout.keepouts.filter(k => !absent.has(k.ref));
   geometry.footprints = geometry.footprints.filter(f => !absent.has(f.ref));
-  for (const p of design.parts) if (!job.refs.has(p.id)) for (const n in p.pins) p.pins[n] = 'NC';
-  for (const f of geometry.footprints) if (!job.refs.has(f.ref)) for (const q of f.pads) q.net = 'NC';
   const ctx = buildContext({design,geometry}), root = ctx.parts.get(job.main);
   const members = ctx.partList.filter(p => p!==root && job.refs.has(p.id));
-  const lines = [];
+  const lines = [], terminals = [], used = new Set();
   function add(a,b) {
-    if (!a || !b || !a.net || ctx.isGround(a.net)) return;
+    if (!a?.net || a.net!==b?.net || ctx.isGround(a.net)) return;
     const pad = pin(a), target = pin(b);
-    if (!lines.some(l => l.pad===pad && l.target===target)) lines.push({pad,target,net:a.net});
+    lines.push({pad,target,net:a.net});
+    used.add(pad); used.add(target);
   }
+  // 指定目标优先；原位成员、整组移动及晶振另一脚用实物关系补齐。
   for (const r of items) add(findPad(ctx,r.pad),findPad(ctx,r.target));
-  for (const {a,b} of leads(ctx,root,members)) if (!lines.some(l => l.pad===pin(a))) add(a,b);
-  // 引线以外的组内支路（如两颗上拉的公共电源）也要试布。
-  for (const net of new Set(ctx.pads.map(p => p.net))) if (net && !ctx.isGround(net)) {
+  for (const {a,b} of leads(ctx,root,members)) {
+    if (!lines.some(l => l.pad===pin(a) || a.part.kind!=='crystal' && l.pad.startsWith(a.ref+'.'))) add(a,b);
+  }
+  // 按完整网表判断私网，未摆的组外端点也算。只补连尚未连通的分支。
+  for (const net of new Set(members.flatMap(p => p.pads.map(q => q.net)))) {
+    if (!net || ctx.isGround(net) || netlist.partsOnNet(net).some(p => !job.refs.has(p.id))) continue;
     const pads = ctx.padsOfNet(net);
     if (new Set(pads.map(q => q.ref)).size<2) continue;
-    const seen = [pads[0]];
-    for (const q of pads.slice(1)) {
-      if (!lines.some(l => l.pad===pin(q) || l.target===pin(q)))
-        add(q,seen.filter(p => p.ref!==q.ref).sort((a,b) => G.dist(a.at,q.at)-G.dist(b.at,q.at))[0]);
-      seen.push(q);
+    const components = pads.map(q => [q]);
+    const component = id => components.find(c => c.some(q => pin(q)===id));
+    function join(x,y) {
+      if (x===y) return;
+      x.push(...y); components.splice(components.indexOf(y),1);
     }
-    if (!lines.some(l => l.net===net)) add(pads.find(q => q.ref!==pads[0].ref),pads[0]);
+    for (const l of lines) if (l.net===net) join(component(l.pad),component(l.target));
+    while (components.length>1) {
+      const [a,b] = components[0].flatMap(a => components.slice(1).flat().map(b => [a,b]))
+        .sort(([a,b],[c,d]) => G.dist(a.at,b.at)-G.dist(c.at,d.at))[0];
+      add(a,b); join(components[0],component(pin(b)));
+    }
   }
-  return {design,geometry,lines};
+  for (const p of members) for (const q of p.pads) if (q.net && !used.has(pin(q))) {
+    const mode = ctx.isGround(q.net) ? '接地孔' : supply(ctx,q.net) ? '接干线' : '组外信号';
+    terminals.push({pad:pin(q),net:q.net,mode});
+  }
+  // 路由器按网工作：只筛引线还不够，同网未选焊盘也须断开，铜障碍仍保留。
+  for (const p of design.parts) for (const n in p.pins) if (!used.has(`${p.id}.${n}`)) p.pins[n] = 'NC';
+  for (const f of geometry.footprints) for (const q of f.pads) if (!used.has(`${f.ref}.${q.num}`)) q.net = 'NC';
+  return {design,geometry,lines,terminals};
 }
 
 // 不猜过孔。直连或 L 折，按板层检查异网焊盘和已接受的线段。
@@ -64,11 +79,11 @@ function geometric(input) {
     length += G.dist(a.at,b.at);
     return {...l,ok:false,blocker};
   });
-  return {lines,vias:0,length:G.round(length,3),fallback:true};
+  return {lines,terminals:input.terminals,vias:0,length:G.round(length,3),fallback:true};
 }
 
-export function trial(candidates,job,board,timeout=10000) {
-  const inputs = candidates.map(c => prepare(c,job,board));
+export function trial(candidates,job,state,timeout=10000) {
+  const inputs = candidates.map(c => prepare(c,job,state));
   if (!timeout) return inputs.map(geometric);
   const child = spawnSync(process.execPath,[fileURLToPath(new URL('./trial-worker.js',import.meta.url))],{
     input:JSON.stringify(inputs),encoding:'utf8',timeout:Math.min(timeout,10000),windowsHide:true,maxBuffer:16*1024*1024
@@ -80,6 +95,6 @@ export function trial(candidates,job,board,timeout=10000) {
       const approx = geometric(inputs[i]);
       result.lines.forEach((l,j) => { if (!l.ok) l.blocker = approx.lines[j].blocker; });
     }
-    return result;
+    return {...result,terminals:inputs[i].terminals};
   });
 }

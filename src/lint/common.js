@@ -139,5 +139,5 @@ export function functionalBlocks(ctx) {
   const ids = new Set(ctx.partList.filter(p => p.kind !== 'mountingHole').map(p => p.id));
   const blocks = ctx.blocks.filter(b => b.parts.some(id => ids.has(id)));
   return blocks.length ? blocks : (ctx.groups || [])
-    .map(g => ({ title:g.main, parts:g.refs }));
+    .map(g => ({ title:g.main, main:g.main, parts:g.refs }));
 }

@@ -1,4 +1,5 @@
 // 可制造性类规则：WL-DFM-001～005。
+import { edges } from '../placement/edges.js';
 import * as G from '../geom/index.js';
 import { functionalBlocks, pass, fail, na, unknown, needGeometry, listText, f1, placedParts, oppositeSides, mountingHoles, result, MANUAL } from './common.js';
 
@@ -61,17 +62,42 @@ function dfm001(ctx) {
 
 const orient = (angle) => (Math.round(G.normAngle(angle)) % 180 === 0 ? '横' : '竖');
 
+// 用实物中心归排，不依赖代摆明细。没有唯一主件或几何信息时仍查整个块。
+function rowKey(ctx,block) {
+  const hosts = block.parts.map(id => ctx.parts.get(id)).filter(p => ['ic','connector'].includes(p?.kind));
+  // 多个芯片/接口混在同一块时，没有各成员对应哪颗主件的信息，保留整块比较。
+  if (hosts.length!==1 || (block.main && hosts[0].id!==block.main)) return () => '';
+  const root = hosts[0];
+  if (!root?.bbox) return () => '';
+  const body = root.fp.bodyBBox ? G.placeRect(root.place,root.fp.bodyBBox) : root.bbox;
+  const edge = at => edges(ctx,{body,bbox:root.bbox},at)[0];
+  if (new Set(root.pads.map(q => edge(q.at).name)).size<2) return () => '';
+  const rows = [], tol = ctx.layout.passiveAlign.alignTol.v;
+  return p => {
+    if (!p.bbox) return '';
+    const center = G.rectCenter(p.padEnv || p.bbox), e = edge(center);
+    const face = ctx.design.meta?.wishboard?.bottomParts?.[p.id] ? '背' : '正';
+    const key = `${face}${e.name}`, n = center[e.i];
+    const found = rows.find(r => r.key===key && Math.abs(r.n-n)<=tol);
+    if (!found) rows.push({key,n});
+    return ` ${key} ${e.i?'Y':'X'}=${f1(found?.n ?? n)}`;
+  };
+}
+
 /** WL-DFM-002 同类无源件朝向统一 */
 function dfm002(ctx) {
   const passives = ctx.partList.filter((p) => PASSIVE.has(p.kind) && p.place);
   if (!passives.length) return na(['没有有坐标的两端无源件']);
   const blocks = functionalBlocks(ctx);
   const groups = new Map();
-  for (const block of blocks) for (const p of passives) {
-    if (!block.parts.includes(p.id)) continue;
-    const k = `${block.title} ${p.kind}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(p);
+  for (const block of blocks) {
+    const row = rowKey(ctx,block);
+    for (const p of passives) {
+      if (!block.parts.includes(p.id)) continue;
+      const k = `${block.title}${row(p)} ${p.kind}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(p);
+    }
   }
   const ang = new Map();
   for (const p of passives) { const a = Math.round(G.normAngle(p.place[2])); ang.set(a, (ang.get(a) || 0) + 1); }
@@ -91,7 +117,7 @@ function dfm002(ctx) {
   ev.push(groups.size ? `各块主方向占比：${shares.join('、')}` : '无法判断（未分块）');
   if (mixed.length) ev.push(`块内横竖混放：${mixed.join('；')}`);
   ev.push('为贴近引脚而转向的去耦电容可以例外（WL-PWR-001 优先），lint 不自动豁免，需要人工确认');
-  if (mixed.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '每个块内同类件统一成一个方向；改角度后焊盘位置会互换，走线端点要同步修改');
+  if (mixed.length) return fail(ctx.placementOnly ? ev.slice(2, -1) : ev, '同类件在同边同排内统一方向，非多边主件按整块统一；改角度后焊盘位置会互换，走线端点要同步修改');
   return groups.size ? pass(ev) : unknown(ev);
 }
 

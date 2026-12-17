@@ -11,7 +11,7 @@ import { through,placed,generate } from './slots.js';
 import { trial } from './trial.js';
 
 const complete = r => Number.isFinite(r?.x) && Number.isFinite(r.y) && [0,90,180,270].includes(r.rot) && ['top','bottom'].includes(r.side);
-const variants = [{margin:0},{margin:10,reverse:true},{margin:0,turn:true},{margin:0,compact:true},{margin:0,turn:true,shift:-60},{margin:0,turn:true,shift:60}];
+const variants = [{margin:0},{margin:10,reverse:true},{margin:0,turn:true},{margin:0,compact:true},{margin:0,turn:true,shift:-60},{margin:0,turn:true,shift:60,flip:true}];
 const tidy = ['WL-PART-005','WL-PART-006','WL-PART-007','WL-DFM-002'];
 function initial(data,input,groups,{only,side,targets={}}) {
   if (side!==undefined && !only) throw Error('--side 只能和 --only 一起用');
@@ -73,12 +73,21 @@ function inspect(s,data,job,index) {
     .filter(p => moved.has(p.id) || moved.has(x.id)).map(p => [x.id,p.id]));
   const ex = positionedFrame(data,rows).ex;
   const layout = layoutChecks(ex,[{main:job.main,refs:[...job.refs]}]);
-  const passes = layout.results.filter(r => tidy.includes(r.id) && r.status==='pass').length;
+  const passes = layout.results.filter(r => tidy.includes(r.id) && r.severity==='should' && r.status==='pass').length;
+  // 固定的组外主件自身不合规不能掩盖组内 must。跨组间距、净空在上面单独硬检查。
+  const local = positionedFrame(data,rows.filter(p => job.refs.has(p.ref))).ex;
+  const must = layoutChecks(local,[{main:job.main,refs:[...job.refs]}]).results.filter(r => r.severity==='must' && r.status==='fail').map(r => r.id);
   const members = all.filter(p => job.refs.has(p.id) && p.id!==job.main);
   const channels = lanes(s.ctx,fixed.get(job.main),members,all,job.refs);
   const blocked = conflicts(channels,members);
   const blockedCount = channels.filter(l => members.some(m => blocks(m,l))).length;
-  return {fixed,ex,items,reasons,detail:{index,errors,spacing,clearance,passes,channels,blocked,blockedCount,items,reasons:Object.fromEntries(reasons)}};
+  const back = members.filter(p => p.row.side==='bottom').length;
+  return {fixed,ex,items,reasons,detail:{index,must,back,errors,spacing,clearance,passes,channels,blocked,blockedCount,items,reasons:Object.fromEntries(reasons)}};
+}
+const order = ['合法且放全','合法且放全','must 级布局检查全部通过','背面件更少','局部引线全通','非地过孔更少','受阻通道更少','should 级整齐检查通过更多','线更短','序号更小'];
+export function candidateScore(d) {
+  const invalid = !!(d.errors.length || d.spacing.length || d.clearance.length), t = d.trial;
+  return [+invalid,Object.keys(d.reasons).length,+!!d.must.length,d.back,+t.lines.some(l => !l.ok),t.vias,d.blockedCount,-d.passes,t.length,d.index];
 }
 function compare(a,b) {
   const x = a.detail.score, y = b.detail.score;
@@ -102,17 +111,14 @@ function select(s,data,job,opts) {
     candidates.push(inspect(candidate,data,job,i+1));
     if (opts.transform) break;
   }
-  const results = trial(candidates,job,s.board,opts.timeout);
+  const results = trial(candidates,job,s,opts.timeout);
   candidates.forEach(({detail:d},i) => {
-    const t = results[i];
-    const invalid = !!(d.errors.length || d.spacing.length || d.clearance.length);
-    d.trial = t;
-    d.score = [+invalid,Object.keys(d.reasons).length,+t.lines.some(l => !l.ok),t.vias,d.blockedCount,-d.passes,t.length,d.index];
+    d.trial = results[i];
+    d.score = candidateScore(d);
   });
   candidates.sort(compare);
   const winner = candidates[0];
   s.fixed = winner.fixed;
-  const order = ['合法','放下更多','局部全通','过孔更少','阻挡更少','整齐度更高','线更短','序号优先'];
   const reason = candidates.length===1 ? '唯一方案' : order[winner.detail.score.findIndex((x,i) => x!==candidates[1].detail.score[i])];
   return {main:job.main,chosen:winner.detail,reason,candidates:candidates.map(c => c.detail)};
 }
@@ -135,7 +141,10 @@ function finish(s,data,input,groups,results,reasons,opts) {
   const result = [...rows.values()], layout = layoutChecks(positionedFrame(data,result).ex,confirmedGroups(groups),opts.assist);
   const lines = chosen.flatMap(c => c.trial.lines), blocked = chosen.flatMap(c => c.blocked);
   const fallback = chosen.filter(c => c.trial.fallback).length;
+  const terminals = chosen.flatMap(c => c.trial.terminals);
+  const local = {connected:lines.filter(l => l.ok).length,total:lines.length,trunk:terminals.filter(t => t.mode==='接干线').length,terminals};
   const header = [
+    `局部引线 ${local.connected}/${local.total}；接干线 ${local.trunk} 个端子`,
     `放了 ${items.length} 件，其中背面 ${items.filter(r => r.side==='bottom').length} 件；没放 ${[...reasons.keys()].filter(k => !s.fixed.has(k)).length} 件`,
     `主件之间：间距不足 ${existing.length} 对`+(existing.length?'：'+existing.join('、'):''),
     ...(all.some(o => o.kind==='crystal')?[`主件之间：晶振净空 ${main.join('、') || '无冲突'}；晶振净空：新摆小件 ${placed.join('、') || '无冲突'}；由晶振位置引起的 ${caused.join('、') || '无冲突'}`]:[]),
@@ -149,17 +158,45 @@ function finish(s,data,input,groups,results,reasons,opts) {
       const links = lines.filter(l => l.pad.startsWith(r.ref+'.') || l.target.startsWith(r.ref+'.'));
       const lead = links.find(l => l.pad.startsWith(r.ref+'.'));
       const status = !links.length?'无局部线':links.every(l => l.ok)?'通':'没布通';
-      return `${r.pad || lead?.pad || r.ref} → ${r.target || lead?.target || '—'} ${r.edge || ''}${r.row?`第${r.row}排`:''} ${r.mode} ${r.rot}° ${r.side} ${status}`;
+      return `${r.pad || lead?.pad || r.ref} → ${r.target || lead?.target || '—'} ${r.edge || ''}${r.row?`第${r.row}排`:''} ${r.mode} ${r.rot}° ${r.side} ${status}` +
+        terminals.filter(t => t.pad.startsWith(r.ref+'.')).map(t => `；${t.pad} ${t.mode}`).join('');
     })
   ];
   // 留一行给命令行的最终合法性结论。
   if (summary.length>29) summary.splice(28,Infinity,`其余 ${summary.length-28} 行见明细 JSON`);
-  return {rows:result,summary:summary.join('\n'),details:{fallback,results,reasons:Object.fromEntries(reasons),layout}};
+  return {rows:result,summary:summary.join('\n'),details:{local,fallback,results,reasons:Object.fromEntries(reasons),layout}};
+}
+
+// 只重试一次相邻两组，不移动手摆件、已有摆放或晶振组。新组合必须都合法、齐件、过 must。
+function retryDecoupling(s,data,jobs,results,before,result,opts) {
+  const job = jobs[results.length];
+  const movable = j => !j.independent && !j.units.some(u => u.核心);
+  if (opts.side || opts.redo || !movable(job) || !result.chosen.back) return;
+  const caps = new Set(job.units.filter(u => u.类型==='去耦电容').flatMap(u => u.ids));
+  const back = result.chosen.items.filter(p => caps.has(p.ref) && p.side==='bottom');
+  if (!back.length) return;
+  const index = results.findIndex((r,i) => movable(jobs[i]) && r.chosen.items.some(p =>
+    p.side==='top' && back.some(c => G.rectGap(before.get(p.ref).bbox,s.fixed.get(c.ref).bbox)<150)));
+  if (index<0) return;
+  const retry = {...s,fixed:new Map(before)};
+  for (const p of results[index].chosen.items) retry.fixed.delete(p.ref);
+  const valid = c => !c.errors.length && !c.spacing.length && !c.clearance.length && !c.must.length && !Object.keys(c.reasons).length;
+  const first = select(retry,data,job,opts);
+  if (!valid(first.chosen) || first.chosen.back>=result.chosen.back) return;
+  const second = select(retry,data,jobs[index],opts);
+  if (!valid(second.chosen) || second.chosen.back>results[index].chosen.back) return;
+  s.fixed = retry.fixed;
+  results[index] = second;
+  return first;
 }
 
 export function arrange(data,input,groups,opts={}) {
   const s = initial(data,input,groups,opts), reasons = new Map();
-  const results = jobsFor(s,groups,opts,reasons).map(job => select(s,data,job,opts));
+  const jobs = jobsFor(s,groups,opts,reasons), results = [];
+  for (const job of jobs) {
+    const before = s.fixed, result = select(s,data,job,opts);
+    results.push(retryDecoupling(s,data,jobs,results,before,result,opts) || result);
+  }
   return finish(s,data,input,groups,results,reasons,opts);
 }
 

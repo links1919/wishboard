@@ -2,6 +2,13 @@
 
 以下保留原 README 的逐项记录。
 
+## 2026-12-16 · 局部摆件补强
+
+- 同脚并联电容由小到大向外排，局部供电滤波电阻跟随电容，过长首排分排。增加 ADC 模块两种网表及可复现生成器。
+- 候选先看合法性、完整性和本组 must 检查；然后先比背面件数，再比局部全通和过孔。试布区分目标引线、私网与干线端子。
+- 密脚支路留出转弯空间，去耦与相邻组可换序让位，等距单排通孔遇阻时尝试对侧。
+- WL-DFM-002 对多边引脚主件按边、排比较同类件方向。WL-PART-007 算法和现有规则阈值不变。
+
 ## 当前状态
 
 - 2026-12-06：项目初始化。
@@ -40,7 +47,7 @@
   - `wish route` 加入焊盘 `w/2` 内缩落点、`cost.tee = 120 / cost.teePower = 80` 与优化轮“串珠”候选拓扑、校准 `cost.turn = 20` + 后处理 `simplifyBends` 少弯拉直，并为剩余无法避免的 T 形接头自动写入 `meta.layout.teardrops`（格式见 `schemas/teardrops.schema.json`、`wish schema teardrops`；**泪滴由任务 04 在客户端生成**）；**L1/B2（40/42，95.2 %）、B1（39/42，92.9 %）、B3（24/40，60.0 %）与 T1（26/40，65.0 %）整板非地过孔全部为 0**（数字为加入 WL-RTE-018 后的 62 条规则口径），L1/B2/B3/T1 全部通过 WL-RTE-014～018，对比与历次版本重算表见下文及 [docs/route-bench.md](docs/route-bench.md)。
 - 2026-12-11（任务 04）：客户端闭环。第 8 步 build、第 10 步 export 接上嘉立创EDA专业版客户端（`src/client/`，说明见 [docs/client.md](docs/client.md)）：
   - 第 8 步：离线预检 → 构建 → 逐焊盘比对几何 → 画泪滴（客户端没有泪滴接口，按 `meta.layout.teardrops` 画铜皮，画前离线复核间距）→ GND 铺铜并删除孤岛 →
-    客户端 PCB DRC 和原理图 DRC → 整板和局部截图 → 回读钻孔数据；
+    客户端 PCB DRC 和原理图 DRC → 整板和局部画面 → 回读钻孔数据；
   - `wish verify` 新增“客户端检查”关卡；第 10 步导出 Gerber、BOM、坐标文件，并核对板框、钻孔数、BOM 和坐标；
   - 用例 01 的 L1、L2 用真实客户端跑到“完成”，客户端 PCB DRC 都是 0，记录见
     [runs/2026-12-12_gpt-6.3-astra_case01-L1/](runs/2026-12-12_gpt-6.3-astra_case01-L1/RUN.md) 和 [runs/2026-12-12_gpt-6.3-astra_case01-L2/](runs/2026-12-12_gpt-6.3-astra_case01-L2/RUN.md)；

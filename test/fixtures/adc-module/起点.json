@@ -1,0 +1,177 @@
+[
+  {
+    "ref": "U1",
+    "x": 1380,
+    "y": 790,
+    "rot": 0,
+    "side": "top"
+  },
+  {
+    "ref": "C83",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C84",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C85",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R30",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C88",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C86",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R31",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C87",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R22",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R21",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C95",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C94",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C96",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R34",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R33",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C90",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "C89",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R32",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R13",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "R14",
+    "x": null,
+    "y": null,
+    "rot": null,
+    "side": null
+  },
+  {
+    "ref": "J1",
+    "x": 730,
+    "y": 790,
+    "rot": 90,
+    "side": "top"
+  },
+  {
+    "ref": "J2",
+    "x": 1380,
+    "y": 150,
+    "rot": 0,
+    "side": "top"
+  },
+  {
+    "ref": "J3",
+    "x": 2030,
+    "y": 790,
+    "rot": 90,
+    "side": "top"
+  },
+  {
+    "ref": "J4",
+    "x": 1380,
+    "y": 1425,
+    "rot": 0,
+    "side": "top"
+  }
+]
