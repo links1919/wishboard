@@ -22,10 +22,12 @@ export function createPlaceSession(ctx, messages, startRoute) {
 
   // 摆放或分组变了才重算；别处（AI、命令行）改过也能跟上。
   function refresh() {
-    data ??= load(dir);
     const { raw, rows, sha } = readPlacement(dir);
     const overlay = groupOverlay(dir);
+    const netTime = fs.statSync(path.join(dir,'电路要点.json'),{throwIfNoEntry:false})?.mtimeMs;
+    if (netTime) overlay.hash += ':' + netTime;
     if (model?.sha === sha && model.page.board.groupHash === overlay.hash) return model;
+    data = load(dir);
     const ev = evaluate(data, rows, overlay.groups);
     const history = historyOf(dir, raw);
     const snapshotNo = ev.legal ? findSnapshot(dir, rows) : null;

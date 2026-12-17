@@ -75,7 +75,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   const floorplan = { board: { width_mm: 70, height_mm: 40 }, mounting: { screw: 'M3', type: 'isolated' }, blocks: {} };
   for (const n of nets) if (n.类型 !== '信号') {
     design.powers[n.网络] = n.类型 === '地' ? 'down' : 'up';
-    design.nets[n.网络] = { width: n.类型 === '地' ? 20 : 27 };
+    design.nets[n.网络] = { width: n.线宽 ?? (n.类型 === '地' ? 20 : 27) };
   }
   for (const p of parts) {
     const id = p.位号, row = rows.find(r => r.ref === id);

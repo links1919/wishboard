@@ -1,0 +1,192 @@
+import './setup.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildFixture } from './fixtures/import/make-fixture.js';
+import { load, read, pack } from '../src/exam/pack.js';
+import { positionedFrame } from '../src/exam/placement.js';
+import { assemble } from '../src/exam/run.js';
+import { arrange } from '../src/placement/arrange.js';
+import { initReviewFromRouted } from '../src/route/review.js';
+import { initialize } from '../src/stages/create.js';
+import { suggest, updateNets, choose } from '../src/stages/nets.js';
+import { initial, progress, pass, back, inspect, boardDir } from '../src/stages/progress.js';
+import { stages } from '../src/ui/stages.js';
+
+const fixture = 'test/fixtures/adc-module', rails = ['$2N42','$2N43','$2N45','$2N46','$2N49','$2N52'];
+function temp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wish-stages-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+const put = (dir,name,value) => fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(value));
+const get = (dir,name) => read(path.join(dir,name+'.json'));
+function adc(t) {
+  const dir = temp(t);
+  initialize(dir,load(fixture));
+  return dir;
+}
+
+test('符号与网名分开；晶振、接口、模拟和时钟不靠子串误判', () => {
+  const names = 'DGND VSS AGND VCC XTAL1 BICK LRCK SCLK SCK XIN XOUT BCLK CLK AIN1 AOUT VREF VCOM MIC MICK BLOCK IO OSC_A'.split(' ');
+  const nets = names.map(网络 => ({网络,类型:'信号',引脚:[]}));
+  const parts = ['J1','Y1'].map((位号,i) => ({位号,焊盘:[{num:'1',net:i ? 'OSC_A' : 'IO'}]}));
+  const a = suggest({parts,nets,board:{}});
+  for (const [role,ns] of [['地',names.slice(0,3)],['电源',['VCC']],['时钟',names.slice(4,13)],['模拟',names.slice(13,18)]]) {
+    for (const n of ns) assert.deepEqual([a[n]?.角色,a[n]?.状态,a[n]?.来源],[role,'待确认','网名'],n);
+  }
+  for (const [n,r] of [['IO','对外接口'],['OSC_A','时钟']]) assert.deepEqual([a[n].角色,a[n].状态],[r,'确定']);
+  assert.ok(!a.MICK && !a.BLOCK && !a.IO.线宽);
+});
+
+test('局部电源允许同芯片多脚、串阻感磁珠；多芯片、接口、缺对地电容或旁路信号排除', () => {
+  function local(extra,cap = 'GND') {
+    const parts = Object.entries({U1:['N','N'],C1:['N',cap],...extra}).map(([位号,pins]) => ({位号,焊盘:pins.map((net,num) => ({net,num}))}));
+    const nets = ['N','GND','VCC'].map(网络 => ({网络,类型:'信号',引脚:[]}));
+    return suggest({parts,nets,board:{规则:{trackWidth:7}}}).N;
+  }
+  for (const id of ['R1','L1','FB1']) assert.equal(local({[id]:['N','VCC']})?.线宽,7);
+  for (const p of [{J1:['N']},{U2:['N']},{R1:['N','IO']},{D1:['N','VCC']},{R1:['N','VCC','VCC']}]) assert.notEqual(local(p)?.角色,'局部电源');
+  assert.equal(local({},'IO'),undefined);
+});
+
+test('ADC 只建议六条；看板确认与否决均受保护，重算保留来源且不动摆放', async t => {
+  const dir = adc(t), ctx = {placeDir:dir}, before = fs.readFileSync(path.join(dir,'placement.json'));
+  const a = get(dir,'电路要点').网络;
+  assert.deepEqual(Object.keys(a).filter(n => a[n].角色 === '局部电源').sort(),rails);
+  assert.deepEqual([a.MCLK.角色,a.MCLK.状态],['时钟','待确认']);
+  for (const id of ['GND','A3V3','A5V_QSD']) assert.deepEqual([a[id].来源,a[id].状态,a[id].线宽],['原理图符号','确定',id==='GND'?20:27]);
+  assert.throws(() => updateNets(dir,{MCLK:{角色:'时钟',线宽:10}}),/线宽/);
+  assert.throws(() => updateNets(dir,{'$2N45':{角色:'局部电源',线宽:0}}),/线宽/);
+  await stages(ctx,null,{action:'net',changes:{'$2N45':{角色:'局部电源',线宽:11},MCLK:'普通'}});
+  for (const id of ['$2N45','MCLK']) assert.throws(() => updateNets(dir,{[id]:'普通'}),/作者/);
+  assert.equal(updateNets(dir).MCLK.来源,'作者');
+  const seed = get(fixture,'起点'), data = load(dir);
+  assert.equal(data.nets.find(n => n.网络==='$2N45').线宽,11);
+  assert.equal(positionedFrame(data,seed).ex.design.nets.$2N45.width,11);
+  await stages(ctx,null,{action:'net',changes:{'$2N45':'普通'}});
+  assert.equal(load(dir).nets.find(n => n.网络==='$2N45').线宽,undefined);
+  assert.deepEqual(fs.readFileSync(path.join(dir,'placement.json')),before);
+});
+
+test('看懂电路→模块落位→小件就位：重检、孔位、布局、记录、退回', t => {
+  const dir = adc(t);
+  assert.throws(() => pass(dir,'作者'),/关键网络/);
+  const changes = Object.fromEntries(rails.map(n => [n,{角色:'局部电源'}]));
+  const entries = updateNets(dir,{...changes,MCLK:{角色:'时钟'}});
+  assert.equal(entries.$2N45.来源,'AI');
+  assert.throws(() => pass(dir,'作者'),/待定/);
+  const groups = choose(dir,{R13:'U1',R14:'U1',R21:'U1',R22:'U1',C90:'U1'});
+  assert.match(pass(dir,'作者'),/模块落位/);
+  const first = progress(dir).步骤[0];
+  assert.ok(first.过关时间 && first.确认人==='作者' && first.检查摘要.length);
+  assert.throws(() => pass(dir,'作者',1),/步骤/);
+  assert.throws(() => back(dir,3),/退回/);
+  assert.throws(() => pass(dir,'作者'),/主件/);
+  const seed = get(fixture,'起点'), data = load(dir);
+  put(dir,'placement',seed);
+  put(dir,'板子',{...data.board,安装孔:[]});
+  assert.throws(() => pass(dir,'作者'),/安装孔/);
+  put(dir,'板子',data.board);
+  pass(dir,'作者');
+  assert.throws(() => pass(dir,'作者'),/确定成员/);
+  const {rows,summary} = arrange(data,seed,groups);
+  assert.match(summary,/局部引线 20\/20/);
+  put(dir,'placement',rows);
+  assert.throws(() => pass(dir,'作者'),/MECH-001/);
+  const positions = {J1:[65,790,90],J2:[1000,65,0],J3:[2691,630,90],J4:[1920,1510,0]};
+  for (const r of rows) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
+  put(dir,'placement',rows);
+  const design = assemble(data,rows).design;
+  for (const n of rails) assert.equal(design.nets[n].width,data.board.规则.trackWidth);
+  assert.match(pass(dir,'作者'),/route review start/);
+  assert.throws(() => pass(dir,'作者'),/复查版本/);
+  back(dir,2);
+  assert.deepEqual(progress(dir).步骤.map(s=>s.状态),['已过关','进行中','未开始','未开始','未开始']);
+  assert.deepEqual(get(dir,'placement'),rows);
+  put(dir,'placement',[]);
+  assert.throws(() => pass(dir,'作者'),/主件/);
+});
+
+function routed(t) {
+  const dir = temp(t), p = initial();
+  for (const s of p.步骤.slice(0,3)) s.状态 = '已过关';
+  p.当前 = 4; p.步骤[3].状态 = '进行中'; put(dir,'进度',p);
+  const parts = ['R1','R2'].map(id => ({id,ic:'R',pins:{1:'SIG'}}));
+  const tracks = [{net:'SIG',layer:1,width:10,points:[[200,250],[700,250]]}];
+  const design = {board:{width:900,height:650,layers:2},parts,pcb:{place:{R1:[200,250,0],R2:[700,250,0]},tracks,vias:[]}};
+  const geometry = {footprints:parts.map(({id:ref})=>({ref,bbox:{x1:-20,y1:-20,x2:20,y2:20},pads:[{num:'1',at:[0,0],width:34,height:34,layer:1}]}))};
+  initReviewFromRouted({reviewDir:path.join(dir,'review'),designObj:design,geometryObj:geometry});
+  return {dir,design,tracks};
+}
+test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
+  const {dir,design,tracks} = routed(t);
+  const replace = lines => put(dir,'review/v0/design',{...design,pcb:{...design.pcb,tracks:lines}});
+  replace([]);
+  assert.throws(() => pass(dir,'作者'),/SIG/);
+  const bad = [...tracks,{net:'B',layer:1,width:10,points:[[400,200],[400,300]]}];
+  replace(bad);
+  assert.throws(() => pass(dir,'作者'),/drc-lite/);
+  replace(tracks);
+  pass(dir,'作者');
+  replace(bad);
+  assert.throws(() => pass(dir,'作者'),/drc-lite/);
+  replace(tracks);
+  assert.throws(() => pass(dir,'作者'),/WL-MECH-003/);
+  design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
+  design.pcb.place.MH1 = [450,470,0];
+  replace(tracks);
+  assert.match(pass(dir,'作者'),/完成/);
+  assert.throws(() => pass(dir,'作者'),/已完成/);
+});
+
+test('已有 PCB 要核对网表和板框，跳过 2～4，退回不取消跳过；拒绝异常进度', t => {
+  const dir = temp(t);
+  put(dir,'进度',initial(true,false));
+  put(dir,'电路要点',{网络:{}}); put(dir,'分组',{分组:[],没分组:[{位号:'C1'}]});
+  assert.throws(() => pass(dir,'作者'),/C1.*网表.*板框/);
+  put(dir,'进度',initial(true)); put(dir,'分组',{分组:[],没分组:[]});
+  put(dir,'design',{board:{width:100,height:200}});
+  pass(dir,'作者');
+  assert.equal(progress(dir).当前,5);
+  assert.equal(inspect(dir).ok,false);
+  assert.throws(() => back(dir,3),/退回/);
+  assert.equal(back(dir,1).步骤[2].状态,'跳过');
+  put(dir,'进度',{...initial(),当前:3});
+  assert.throws(() => progress(dir),/无效/);
+});
+
+test('旧板无五步；建板与确认不污染两种打包或旧线宽', async t => {
+  const root = temp(t), src = buildFixture({blank:true});
+  for (const grouped of [false,true]) {
+    const a = path.join(root,'a'+grouped), b = path.join(root,'b'+grouped);
+    const files = pack(src,a,'C',{},grouped);
+    for (const ctx of [{placeDir:a},{reviewDir:a},{workDir:a}]) assert.deepEqual(await stages(ctx,null,{}),{legacy:true});
+    assert.throws(() => progress(a),/缺少/);
+    const data = load(a), dir = temp(t);
+    initialize(dir,data);
+    assert.equal(boardDir({reviewDir:path.join(dir,'review')}),dir);
+    assert.equal(fs.existsSync(path.join(dir,'wish.cmd')),false);
+    assert.ok(data.nets.every(n => !('线宽' in n)));
+    assert.deepEqual(pack(src,b,'C',{},grouped),files);
+    for (const f of files) assert.deepEqual(fs.readFileSync(path.join(a,f)),fs.readFileSync(path.join(b,f)));
+  }
+});
+
+test('已有 PCB：网表差异需显式确认；另一份底稿不能继承已核对的进度', async t => {
+  const { main } = await import('../src/cli/main.js');
+  const dir = temp(t), file = path.join(dir,'bad.epro2'), out = path.join(dir,'board');
+  fs.writeFileSync(file,buildFixture({ breakNetlist:true }));
+  const errors = [], run = (source,...args) => main(['import',source,'--out',out,...args],
+    {stdout:() => {},stderr:s => errors.push(s)});
+  const matched = () => inspect(out).items.find(i => i.label.includes('网表一致')).ok;
+  assert.equal(await run(file),1);
+  assert.equal(matched(),false);
+  assert.equal(await run(file,'--allow-netlist-diff'),0,errors.join('\n'));
+  assert.equal(matched(),true);
+  assert.equal(await run('test/fixtures/import/mini.epro2'),2);
+  assert.match(errors.at(-1),/另一块板/);
+  assert.equal(matched(),true);
+});

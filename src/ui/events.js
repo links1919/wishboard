@@ -156,7 +156,19 @@ function related(r, hint) {
   return [r.feedback, `关联 ${r.relatedTo}；用户已采用上次修改，当前板子就是 ${version}。从这一版接着改，不要从头再来。图片和原问题仅供定位。`];
 }
 
-export function formatMessage({ request: r, more = [], empty, board }, ctx) {
+import { boardDir, inspect } from '../stages/progress.js';
+
+export function formatMessage(result,ctx) {
+  const text = messageText(result,ctx);
+  const board = result.request && boardDir(result.board?.ctx || ctx);
+  if (!board) return text;
+  try {
+    const c = inspect(board);
+    const missing = c.items.filter(i => !i.ok).map(i => i.label+'：'+i.detail).join('；');
+    return text + `\n当前：第 ${c.n} 步 ${c.name}；过关还差：${missing ? missing.replace(/\s+/g,' ').slice(0,150) : '无'}`;
+  } catch { return text + '\n无法检查当前步骤，请运行 wish stage check --board <板目录>'; }
+}
+function messageText({ request: r, more = [], empty, board }, ctx) {
   if (more.length) {
     // 排着的几条决定：每条一行，按发生顺序，最后一行写板子和参数。
     const all = [r, ...more], flag = boardFlag(board?.ctx || ctx);

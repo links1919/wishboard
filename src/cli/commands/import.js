@@ -1,4 +1,6 @@
 // wish import：读嘉立创 EDA 专业版工程（.epro2），输出 design.json + geometry.json + import-report。纯离线，不启动客户端。
+import { read } from '../../util/atomic.js';
+import { formatJson } from '../../util/json.js';
 import path from 'node:path';
 import { parseArgs } from '../args.js';
 import { InputError, displayPath } from '../../lint/load.js';
@@ -20,7 +22,17 @@ async function importCmd(argv, io) {
     if (e && e.code === 'ENOENT') throw new InputError(`找不到文件：${file}`);
     throw e;
   }
-  const files = writeImport(r, path.resolve(a.out));
+  const dir = path.resolve(a.out), prior = read(path.join(dir,'进度.json'));
+  // 同一份底稿可在核对差异后重新导入；不要让别的工程继承这块板的确认。
+  if (prior && (!prior.已有PCB || ['design','geometry'].some(k =>
+    formatJson(read(path.join(dir,k+'.json'))) !== formatJson(r[k])))) {
+    throw new InputError('目标目录已有另一块板的进度，请另选 --out 目录');
+  }
+  const files = writeImport(r,dir);
+  if (r.pcb?.comps.length) {
+    const { fromPcb } = await import('../../stages/create.js');
+    try { fromPcb(dir,r); } catch (e) { throw new InputError(e.message); }
+  }
   const rp = r.report;
   if (a.json) { io.stdout(JSON.stringify(rp, null, 2)); return r.ok ? 0 : 1; }
   const c = rp.counts;

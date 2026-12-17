@@ -21,7 +21,7 @@ function initial(data,input,groups,{only,side,targets={}}) {
   if (!Array.isArray(input) || input.some(r => !parts.has(r?.ref)) || new Set(input.map(r => r.ref)).size!==input.length) throw Error('摆放须为数组，位号不得重复或未知');
   const board = data.board, design = examNetlist(data.parts,data.nets);
   design.pcb = {rules:board.规则};
-  design.nets = Object.fromEntries(data.nets.filter(n => n.类型==='电源').map(n => [n.网络,{width:27}]));
+  design.nets = Object.fromEntries(data.nets.filter(n => n.类型!=='信号').map(n => [n.网络,{width:n.线宽 ?? (n.类型==='地' ? 20 : 27)}]));
   const holes = board.安装孔.map(({ref:id,at:[x,y],pad}) => ({id,kind:'mountingHole',pads:[{layers:[1,2]}],
     bbox:G.rect(x-pad/2,y-pad/2,x+pad/2,y+pad/2)}));
   const s = {parts,board,holes,side,targets,ctx:buildContext({design}),fixed:new Map(),cache:new Map(),clearance:CRYSTAL_CLEARANCE};

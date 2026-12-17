@@ -1,3 +1,4 @@
+import { fromSchematic, fromPcb } from '../stages/create.js';
 import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -119,7 +120,8 @@ function placeThumbnail(placeDir) {
   const page = pageOf(placeDir, data, evaluate(data, rows, groupOverlay(placeDir).groups), { rawSha: sha, history: historyOf(placeDir, raw) });
   return page.svg.replace('class="numbers"', 'display="none"');
 }
-function createBoard({ design, geometry }, name, bytes) {
+function createBoard(result, name, bytes) {
+  const { design, geometry } = result;
   const folder = path.join(home(), randomUUID());
   const reviewDir = path.join(folder, 'review');
   fs.mkdirSync(folder, { mode: 0o700 });
@@ -127,6 +129,7 @@ function createBoard({ design, geometry }, name, bytes) {
   if (bytes) save(path.join(folder, 'original.epro2'), bytes);
   save(path.join(folder, 'design.json'), design);
   save(path.join(folder, 'geometry.json'), geometry);
+  if (bytes) fromPcb(folder,result);
   initReviewFromRouted({ reviewDir, designObj: design, geometryObj: geometry });
   return { dir: path.join(reviewDir, 'ui'), reviewDir, workDir: null };
 }
@@ -168,16 +171,22 @@ export function openBoard(id, restart = false) {
   save(file, path.basename(path.dirname(ctx.reviewDir)));
   return ctx;
 }
-export function importBoard(filename, bytes, name) {
+export function importBoard(filename, bytes, name, board) {
   if (!/^[^/\\:\x00-\x1f]+\.epro2$/i.test(filename)) throw Error('请选择扩展名为 .epro2 的嘉立创工程文件');
   if (bytes.length > uploadLimit) throw Error('工程文件不能超过 50 MB');
   let result;
-  try { result = importProject(bytes, { maxOutputLength: 128 * 1024 ** 2 }); }
+  try { result = importProject(bytes, { board, maxOutputLength: 128 * 1024 ** 2 }); }
   catch (err) {
     if (err instanceof ImportError && err.code !== 'IMP-E01') throw Error('无法导入：' + err.message);
     throw Error('工程损坏、过大或格式不对，请从嘉立创 EDA 专业版重新导出 .epro2');
   }
   if (!result.ok) throw Error('原理图与 PCB 的连接不一致，请先在嘉立创 EDA 中同步再导入');
-  if (!result.pcb || !result.design.board) throw Error('没有找到 PCB，请先在工程中创建板子');
+  if (!result.pcb?.comps.length && !result.pcb?.segs.length) {
+    const folder = path.join(home(),randomUUID());
+    fromSchematic(folder,result.project,name || filename.slice(0,-6));
+    save(path.join(folder,'original.epro2'),bytes);
+    return placeCtx(folder);
+  }
+  if (!result.design.board) throw Error('没有找到 PCB 板框');
   return createBoard(result, name || filename.slice(0, -6), bytes);
 }

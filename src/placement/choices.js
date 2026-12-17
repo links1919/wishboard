@@ -29,10 +29,16 @@ export function resolveGroups(data, positions, previous = {}, changes = {}) {
     }
     g.小组 = [];
   }
+  const loose = new Map(result.没分组.map(m => [m.位号, m]));
   function normalize(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('选择应为位号到主件的对象');
     const out = new Map();
     for (const [id, target] of Object.entries(input)) {
+      if (loose.has(id)) {
+        if (!['独立','不计'].includes(target)) throw Error(`${id} 只能选独立或不计`);
+        out.set(loose.get(id), target);
+        continue;
+      }
       const u = units.get(id);
       if (!u) throw Error(`${id} 不是可选择的小件`);
       const m = u.成员[0];
@@ -46,6 +52,14 @@ export function resolveGroups(data, positions, previous = {}, changes = {}) {
   }
   const picked = new Map([...normalize(previous), ...normalize(changes)]);
   const saved = [];
+  result.没分组 = result.没分组.filter(m => {
+    if (!picked.has(m)) return true;
+    const target = picked.get(m);
+    saved.push([m.位号, target]);
+    if (target === '独立') result.独立小组.push({ 类型:'单件', 成员:[m.位号], 理由:'人工选择独立' });
+    else (result.不计 ??= []).push({ ...m, 理由:'人工选择不计' });
+    return false;
+  });
   for (const [g, u] of originals) {
     if (!picked.has(u)) { g.小组.push(u); continue; }
     const m = u.成员[0], target = picked.get(u);

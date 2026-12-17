@@ -17,7 +17,8 @@ import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
 import { createPlaceSession } from './placeui.js';
 
-const assets = new Map([['', 'text/html'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+import { stages } from './stages.js';
+const assets = new Map([['', 'text/html'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -127,6 +128,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (!post) return deny();
       const body = await jsonBody(req, limit);
+      if (route === 'stages') return send(200, await stages(ctx,messages,body,startService));
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
       if (route === 'ai-arrange') {

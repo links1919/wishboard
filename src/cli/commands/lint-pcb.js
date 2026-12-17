@@ -1,4 +1,6 @@
 // wish lint-pcb：按 rules.json 检查布局质量。
+import path from 'node:path';
+import { applyRoles } from '../../stages/progress.js';
 import { parseArgs } from '../args.js';
 import { confirmedGroups } from '../../placement/confirmed.js';
 import { InputError, readJson, loadDesign, loadGeometry, loadRules, DEFAULT_RULES, displayPath } from '../../lint/load.js';
@@ -18,6 +20,8 @@ function lintPcb(argv, io) {
   const only = a.only ? a.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
   const rulesFile = a.rules || DEFAULT_RULES;
   const design = loadDesign(a.design);
+  const dir = path.dirname(path.resolve(a.design));
+  applyRoles(/^(v\d+|alt[12])$/.test(path.basename(dir)) && path.basename(path.dirname(dir)) === 'review' ? path.resolve(dir,'../..') : dir,design);
   const geometry = a.geometry ? loadGeometry(a.geometry) : null;
   const rulesDoc = loadRules(rulesFile);
   let groups;

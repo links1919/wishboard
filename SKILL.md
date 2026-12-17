@@ -7,49 +7,35 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
 
 模型负责提出方案，WishBoard 负责检查、记录用户决定、读写嘉立创工程。下文 `wish` 是在仓库根目录执行的 `node bin/wish.js`。
 
-## 已有 .epro2，要检查或改好
-
-```sh
-wish import 原板.epro2 --out imported
-wish lint-pcb --design imported/design.json --geometry imported/geometry.json
-wish route review start --design imported/design.json --geometry imported/geometry.json --dir review --keep
-wish ui start --dir review
-wish ui wait --dir review
-```
-
-多板工程导入加 `--board 板名`。`--keep` 保留原布线；已有复查目录就直接打开，不重复初始化。
-用户圈选后，读请求、整板图和选区，按题号改，不顺手改别处。下面的请求号、题号和版本号以实际输出为准：
-
-```sh
-wish route review show --dir review --version v0
-wish route review try --dir review --request r1 --issue 1 --edits edits.json
-wish route review show --dir review --version v1
-wish ui reply --dir review --request r1 --file reply.json
-wish ui wait --dir review
-```
-
-挪器件用 `--moves moves.json` 代替 `--edits`。逐题验图后再回复，等用户采用或退回。消息格式见 [看板文档](docs/ui.md)。
-只导出用户采用且布完的版本。例：`review.json` 的 `current` 为 `v1`，若有 `review/v1/geometry.json` 则用它替换下面的公共几何文件。
-
-```sh
-wish export-epro2 --base 原板.epro2 --design review/v1/design.json --geometry review/geometry.json --out 改后.epro2
-```
-
-不要覆盖原工程。请用户在嘉立创 EDA 打开新文件，重建全部铺铜，再做正式 DRC。
-
 ## 有原理图，还没有 PCB
 
-给用户的正式入口在计划中。目前用空 PCB 的原理图副本，经方式 C 创建摆放目录，输出到整个项目文件夹之外：
+用 `wish new 原理图副本.epro2` 建板（多板加 `--board 板名`）。下文 `B` 换成打印出的板目录。运行 `wish ui start --place B`，再 `wish ui wait --place B`。
+
+**过关由用户决定。** 先 `wish stage status --board B`、`wish stage check --board B`，说明还差什么。正式入口是看板按钮；只有用户在对话里明确要求过这一步，AI 才能运行 `wish stage pass --board B`。检查全绿不等于授权。详见[画板五步](docs/stages.md)。
+
+1. **看懂电路**：读 `B/电路要点.md`；`wish nets show --board B` 查看建议，核对引脚后用 `wish nets set --board B --file 角色.json` 写理由。`wish place group --place B --choose 选择.json` 定归属。无待定、无未处理、板框有效，由用户确认。
+2. **模块落位**：先摆主件和接口，`wish place check --place B` 核对。主件摆放合法、安装孔合规后由用户确认。
+3. **小件就位**：`wish place arrange --place B --file 出发摆放.json --out 新摆放.json` 试摆。成员摆放合法、布局 must 失败为零，等用户点“摆放确认，开始布线”。
+4. **模块互连**：收到决定后 `wish route review start --place B`，切换到 `wish ui wait --dir B/review`。`wish route review show --dir B/review` 逐题复查。当前版全通、drc-lite 零错误后由用户确认。
+5. **检查交付**：`wish stage check --board B --stage 5` 复核当前版。lint must 失败和 drc-lite 错误都是零，用户确认后再交付。
+
+摆放只改请求里的出发副本，`wish place propose --place B --request r1 --issue 1 --file 新摆放.json`；`wish ui reply --place B --request r1 --file reply.json` 写明 `placement` 编号，等待用户选择。
+
+## 已有 .epro2，要检查或改好
+
+看板直接打开，或用下列命令保留原布线（多板导入加 `--board 板名`；已有复查目录不要重复初始化）：
 
 ```sh
-wish exam pack 原理图副本.epro2 --mode C --out D:/board-place
-wish ui start --place D:/board-place
-wish ui wait --place D:/board-place
-wish place propose --place D:/board-place --request r1 --issue 1 --file 新摆放.json
-wish ui reply --place D:/board-place --request r1 --file reply.json
+wish import 原板.epro2 --out B
+wish route review start --design B/design.json --geometry B/geometry.json --dir B/review --keep
+wish ui start --dir B/review
+wish ui wait --dir B/review
 ```
 
-在请求给出的出发摆放副本上改，回复写 `placement` 编号。等用户确认摆放，再在摆放目录运行 `.\wish.cmd route review start` 进入布线。
+- **第 1 步**同上；另查导入报告，差异须经用户明确核对后才可加 `--allow-netlist-diff` 重新导入。等用户确认，跳过第 2～4 步，不重摆、不重布。
+- **第 5 步**用 `wish lint-pcb --design B/design.json --geometry B/geometry.json` 看底稿，用 `wish stage check --board B` 查当前版。仍由用户确认，门槛同上。
+- 只改用户圈选的问题。按实际编号运行 `wish route review try --dir B/review --request r1 --issue 1 --edits edits.json`，挪器件改用 `--moves moves.json`。`wish route review show --dir B/review --version v1` 逐题验图后，`wish ui reply --dir B/review --request r1 --file reply.json`，再 `ui wait` 等待采用。格式见[看板文档](docs/ui.md)。
+- 只导出用户采用且布完的版本。例如 `wish export-epro2 --base 原板.epro2 --design B/review/v1/design.json --geometry B/review/geometry.json --out 改后.epro2`，如有版本自己的几何文件则优先用它。不要覆盖原工程，提醒用户在客户端重建全部铺铜并做正式 DRC。
 
 ## 一句话许愿
 
@@ -75,7 +61,7 @@ wish status --work <目录>    # 十个步骤的状态
 ## 只想检查
 
 - 有文件：`wish lint-pcb --design design.json --geometry geometry.json`；有已确认的分组可加 `--groups 分组.json`。
-- 有摆放目录：在目录里运行 `.\wish.cmd place check`，区分合法性与质量建议。
+- 五步板运行 `wish place check --place B`；旧考场在目录里运行 `.\wish.cmd place check`，区分合法性与质量建议。
 - 汇总校验：`wish verify --work work/demo`，或 `wish verify --design design.json --geometry geometry.json --out reports`。
 
 ## 通用规矩

@@ -1,4 +1,5 @@
 // 摆放阶段的送回、对比、决定和“摆放确认”。流程与布线阶段（responses.js）一致，只是版本换成摆放历史里的快照。
+import { boardDir, pass } from '../stages/progress.js';
 import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -201,9 +202,11 @@ export function placeStatus(ctx, messages, ev, raw) {
 export function confirmPlacement(ctx, messages) {
   const dir = ctx.placeDir, current = currentPlacement(dir);
   const status = placeStatus(ctx, messages, current.ev, current.raw);
-  if (!status.canConfirm) throw Error(status.reason || '现在不能确认摆放');
+  const staged = boardDir(ctx);
+  if (status.reason || (!staged && !status.canConfirm)) throw Error(status.reason || '现在不能确认摆放');
   const no = saveSnapshot(dir, current.rows, current.raw);
-  return queue(ctx.dir).notify(`用户确认摆放（摆放历史/${no}），请运行 route review start`, boardOf(dir, current)).then(request => {
+  const summary = staged ? pass(dir,'作者',3) : `用户确认摆放（摆放历史/${no}），请运行 route review start`;
+  return queue(ctx.dir).notify(summary, boardOf(dir, current)).then(request => {
     appendLog(dir, { 命令: '看板确认摆放', 说明: '用户在看板上确认摆放', 来源: 'ui', 摆放历史: no, SHA256: sha(current.raw) });
     return request;
   });

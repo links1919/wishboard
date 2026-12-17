@@ -1,0 +1,107 @@
+'use strict';
+let selectedStep, currentStep, stepStamp, fetchingStep = false, onlyPending = false;
+function stageAction(data) { return enqueue(() => showStage(data)); }
+async function showStage({poll,n,action,changes,open} = {}) {
+  if (poll && fetchingStep) return;
+  if (poll && selectedStep !== currentStep) n = selectedStep;
+  fetchingStep = true;
+  let data;
+  try { data = await api('stages',{n,stamp:poll ? stepStamp : undefined,action,changes,open}); }
+  finally { fetchingStep = false; }
+  if (data.legacy || data.unchanged) return;
+  if (data.url) return location.assign(data.url + '#' + n);
+  const {p,check,stamp,waiting,review} = data;
+  n = check.n;
+  currentStep = p.当前;
+  selectedStep = n;
+  stepStamp = stamp;
+  document.body.classList.add('staged');
+  const bar = $('five'), gate = $('gate'), circuit = $('circuit');
+  bar.hidden = gate.hidden = false;
+  bar.replaceChildren(element('b',`画板五步 ${p.当前}/5`));
+  p.步骤.forEach((s,i) => {
+    const tab = button(`${i+1}  ${s.名称}`,() => stageAction({n:i+1,open:true}));
+    tab.append(element('small',s.状态));
+    tab.setAttribute('aria-pressed',n === i+1);
+    tab.disabled = s.状态 === '跳过';
+    bar.append(tab);
+  });
+  const title = element('h2',`过关检查 · ${check.name}`);
+  const retry = button('刷新',() => stageAction({n}));
+  title.append(retry);
+  gate.replaceChildren(title);
+  if (n === 2 && !p.已有PCB) gate.append(element('p','先摆主件和接口，给周围的小件留出位置。'));
+  if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 运行 route review start，生成复查版本。'));
+  for (const item of check.items) {
+    const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label);
+    line.className = item.ok ? 'met' : 'unmet';
+    if (!item.ok) line.append(element('small',item.detail),element('code',item.command));
+    gate.append(line);
+  }
+  const active = p.当前 === n && p.步骤[n-1].状态 === '进行中';
+  const next = button(!active ? p.步骤[n-1].状态 : n === 3 ? '摆放确认，开始布线' : n === 5 ? '这一步过关，完成检查' : '这一步过关，进入下一步', async () => {
+    next.disabled = true;
+    await stageAction({n,action:'pass'});
+    if (next.isConnected) next.disabled = false;
+  });
+  next.id = 'passStep'; next.disabled = !check.ok || !active;
+  gate.append(next);
+  circuit.hidden = n !== 1;
+  document.body.classList.toggle('reading',n === 1);
+  if (n === 1) renderCircuit(data);
+}
+function optionsFor(items,value) {
+  const select = element('select');
+  for (const item of items) select.append(new Option(item,item));
+  select.value = value;
+  return select;
+}
+function renderCircuit({entries,groups,roles,defaults}) {
+  const view = $('circuit'), pending = Object.entries(entries).filter(([,e]) => e.状态 === '待确认');
+  const choices = element('details'), list = element('div');
+  function unit(ids,items,why) {
+    const row = element('div'), select = optionsFor(items,items[0]);
+    row.title = why;
+    row.append(element('b',ids.join('、')),select,button('确定归属',() => stageAction({n:1,action:'group',changes:{[ids[0]]:select.value}})));
+    list.append(row);
+  }
+  for (const g of groups.分组) for (const u of g.小组) {
+    const m = u.成员[0];
+    if (m.状态 === '待定') unit(u.成员.map(x => x.位号),[...m.候选,'独立'],m.理由);
+  }
+  for (const m of groups.没分组) unit([m.位号],['独立','不计'],m.理由);
+  choices.open = view.querySelector('details')?.open || false;
+  choices.append(element('summary',`器件归属 · ${groups.主件.length} 个主件，${list.childElementCount} 组待处理`),list);
+  for (const g of groups.分组) {
+    const members = g.小组.flatMap(u => u.成员.filter(m => m.状态 === '确定').map(m => m.位号));
+    choices.append(element('p',`${g.主件}：${members.join('、') || '无确定成员'}`));
+  }
+  const filter = button(`仅待确认 (${pending.length})`,() => { onlyPending = !onlyPending; stageAction({n:1}); });
+  filter.setAttribute('aria-pressed',onlyPending);
+  const head = element('div'); head.className = 'row';
+  head.append(element('h2','电路要点'),filter);
+  const table = element('table'), labels = table.createTHead().insertRow();
+  for (const label of ['网络','角色','线宽 / mil','状态 · 来源','理由','操作']) labels.append(element('th',label));
+  const rows = table.createTBody();
+  const items = onlyPending ? pending : [...pending,...Object.entries(entries).filter(([,e]) => e.状态 === '确定')];
+  for (const [name,e] of items) {
+    const row = rows.insertRow(), role = optionsFor(roles,e.角色), width = element('input');
+    width.type = 'number'; width.min = '0.001'; width.step = 'any';
+    role.onchange = () => {
+      width.disabled = !defaults[role.value];
+      width.value = role.value === e.角色 ? e.线宽 ?? '' : defaults[role.value] ?? '';
+    };
+    role.onchange();
+    row.insertCell().textContent = name;
+    row.insertCell().append(role); row.insertCell().append(width);
+    const status = row.insertCell(); status.append(e.状态+' · ',element('b',e.来源));
+    if (e.来源 === 'AI') row.className = 'aiRole';
+    if (e.状态 === '待确认') status.className = 'unmet';
+    row.insertCell().textContent = e.理由;
+    const edit = v => stageAction({n:1,action:'net',changes:{[name]:v}});
+    row.insertCell().append(button('确认',() => edit({角色:role.value,线宽:width.disabled ? undefined : Number(width.value),
+      理由:role.value === e.角色 ? e.理由 : `作者改为${role.value}`})),button('否掉',() => edit('普通')));
+  }
+  view.replaceChildren(head,choices,table);
+  if (!items.length) view.append(element('p','没有符合条件的网络。'));
+}

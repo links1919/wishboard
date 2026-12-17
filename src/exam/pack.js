@@ -57,8 +57,7 @@ function orientation(fp) {
   return {};
 }
 
-function material(source, mode, mounting) {
-  const project = openProject(source);
+export function material(project, mode, mounting) {
   // 先筛所有 PCB 文档（含历史计数），不解读有摆放或走线的板。
   const docs = project.docs.filter(d => d.docType === 'PCB');
   for (const doc of docs) {
@@ -94,7 +93,7 @@ function material(source, mode, mounting) {
       占位框: f.bbox, 焊盘: f.pads.map(q => ({ ...q, net: q.net ?? null, 类型: q.layer === 12 ? '直插' : '贴片' })) };
   });
   const { design: d, holes } = frame({mounting});
-  return { positions: Object.fromEntries(sch.parts.map(p => [p.ref, p.position])),
+  return { symbols: sch.powerNets, positions: Object.fromEntries(sch.parts.map(p => [p.ref, p.position])),
     parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...d.board, 圆角: d.meta.layout.board.cornerRadius,
     安装孔: holes, 孔参数: mounting, 建议板边距离: 40, 规则: rules } };
 }
@@ -328,7 +327,7 @@ export function pack(source, out, mode = 'A', holes = {}, grouped = false) {
     mounting[k] = mm2mil(v);
   }
   const dir = external(out);
-  const data = material(source, mode, mounting);
+  const data = material(openProject(source), mode, mounting);
   const files = {
     '任务说明.md': task(data) + (grouped ? groupGuide : ''),
     ...(grouped && { '原理图位置.json': json(data.positions) }),

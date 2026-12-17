@@ -1,0 +1,41 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { read } from '../util/atomic.js';
+import { boardDir, progress, inspect, pass } from '../stages/progress.js';
+import { choose, roles, updateNets, widths } from '../stages/nets.js';
+import { placeCtx } from './library.js';
+import { hasReview, reviewOf } from './place.js';
+import { confirmPlacement } from './placeflow.js';
+
+// 只接受当前会话对应的目录。布线检查比较费时，文件未变时轮询不重复计算。
+export async function stages(ctx,messages,body,startService) {
+  const dir = boardDir(ctx);
+  if (!dir) return { legacy:true };
+  const file = name => path.join(dir,name+'.json');
+  let p = progress(dir), n = body.n ?? p.当前;
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw Error('无效步骤');
+  if (body.action === 'pass') {
+    if (n !== p.当前) throw Error('步骤已变化，请刷新');
+    if (n === 3) {
+      if (!ctx.placeDir) throw Error('请在摆放视图确认');
+      await confirmPlacement(ctx,messages);
+    } else await messages.notify(pass(dir,'作者',n),{stage:n});
+    p = progress(dir);
+    n = p.当前;
+  } else if (body.action === 'net' || body.action === 'group') {
+    if (n !== 1 || !body.changes) throw Error('需要电路要点修改');
+    if (body.action === 'net') updateNets(dir,body.changes,'作者');
+    else choose(dir,body.changes);
+  } else if (body.action) throw Error('无效操作');
+  const reviewDir = reviewOf(dir);
+  if (body.open && !p.已有PCB && n > 1) {
+    if (n < 4 && !ctx.placeDir) return { url:await startService(placeCtx(dir)) };
+    if (n >= 4 && ctx.placeDir && hasReview(dir)) return { url:await startService({reviewDir,dir:path.join(reviewDir,'ui'),workDir:null}) };
+  }
+  const stamp = [n,...['进度','电路要点','分组','板子','placement','review/review','review/manual','design','geometry'].map(k =>
+    fs.statSync(file(k),{throwIfNoEntry:false})?.mtimeMs)].join(':');
+  if (body.stamp === stamp && !body.action) return { unchanged:true };
+  const result = { p, stamp, check:inspect(dir,n), waiting:n >= 4 && !!ctx.placeDir, review:hasReview(dir) };
+  if (n === 1) Object.assign(result,{ entries:read(file('电路要点')).网络, groups:read(file('分组')),roles,defaults:widths(read(file('板子'))) });
+  return result;
+}

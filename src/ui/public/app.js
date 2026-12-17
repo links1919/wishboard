@@ -387,6 +387,7 @@ function card(message) {
 async function refresh() {
   try {
     const { messages, ai, since, board, done, place, aiArrange } = await api('state');
+    if (!$('five').hidden) await showStage({poll:true});
     finishState(done);
     if (place) placeBar(place);
     else if (!$('aiArrange').disabled) $('aiArrange').checked = aiArrange;
@@ -438,6 +439,7 @@ async function loadBoard(updated = false, payload = null) {
 }
 async function init() {
   editorInit(); await loadBoard(); gestures();
+  await showStage({n:Number(location.hash.slice(1)) || undefined});
   await refresh(); setInterval(refresh, 1200);
 }
 init().catch(e => { $('title').textContent = '无法打开板子'; notice(e.message); });

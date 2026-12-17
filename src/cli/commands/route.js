@@ -224,13 +224,22 @@ async function runReview(argv, io) {
 
   if (action === 'start') {
     const a = parseArgs(rest, {
-      values: ['design', 'geometry', 'dir', 'work', 'plan', 'variants', 'max-rounds', 'concurrency'],
+      values: ['design', 'geometry', 'dir', 'work', 'place', 'plan', 'variants', 'max-rounds', 'concurrency'],
       flags: ['keep', 'strip-tracks', 'json', 'no-png']
     });
     const { MAX_VARIANTS } = await import('../../route/index.js');
     const variants = a.variants !== undefined ? Math.round(num(a.variants, 'variants', 1, MAX_VARIANTS)) : undefined;
     const maxRounds = a['max-rounds'] !== undefined ? Math.round(num(a['max-rounds'], 'max-rounds', 1, 50)) : undefined;
     const concurrency = a.concurrency !== undefined ? Math.round(num(a.concurrency, 'concurrency', 1, 64)) : undefined;
+    if (a.place) {
+      if (a.design || a.geometry || a.work || a.dir || a.keep) throw new InputError('--place 不能和 --design、--geometry、--work、--dir、--keep 合用');
+      const { assemble } = await import('../../exam/run.js');
+      const { load, read } = await import('../../exam/pack.js');
+      try {
+        const ex = assemble(load(a.place),read(path.join(a.place,'placement.json')));
+        Object.assign(a,{ design:ex.design, geometry:ex.geometry, dir:path.join(a.place,'review') });
+      } catch (e) { throw new InputError(e.message); }
+    }
     const res = await mod.reviewStart({
       dir: a.dir || null,
       work: a.work || null,
@@ -458,6 +467,7 @@ export const command = {
   summary: '离线布线器与改线工具：多方案布线、review 复查回路、plan-check、compare、hotspots、edit、preview',
   usage: [
     'node bin/wish.js route --design <d.json> --geometry <g.json> [--variants 1..6] [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks]',
+    'node bin/wish.js route review start --place <板目录> [--variants N]',
     'node bin/wish.js route review <start|show|try|pick|done> (--dir <目录> | --work <工作目录>) [...]',
     'node bin/wish.js route plan-check <route-plan.json> --design <d.json> --geometry <g.json> [--json]',
     'node bin/wish.js route compare <a.json> <b.json> [--geometry <g.json>] [--json]',

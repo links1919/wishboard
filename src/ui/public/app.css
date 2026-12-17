@@ -191,3 +191,41 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #layoutChecks summary { cursor: pointer; font-weight: 600; }
 #layoutTotals, #layoutFailures li { margin-top: 8px; font-size: 13px; line-height: 1.5; }
 #layoutFailures { padding-left: 16px; margin: 0; }
+
+/* 五步只在带进度的板子上启用。保留图面的尺寸，切回时无需重建缩放状态。 */
+#five { height: 56px; gap: 12px; overflow-x: auto; background: #f5f8f8; white-space: nowrap; }
+#five b { padding: 0 14px 0 6px; font-size: 15px; }
+#five small { font-size: 11px; opacity: .8; }
+#five button[aria-pressed=true], #passStep { color: white; background: var(--green); }
+#five button:disabled { color: var(--muted); }
+.staged #confirm { display: none; }
+.staged main { position: relative; }
+@media (min-width: 871px) { .staged main { height: calc(100dvh - 118px); } }
+.reading #version, .reading #size, .reading #health, .reading #wires, .reading #connect { display: none; }
+.reading .board { grid-area: 1 / 1; visibility: hidden; }
+#circuit { grid-area: 1 / 1; overflow: auto; min-width: 0; padding: 16px 22px; }
+@media (max-width: 870px) { .reading .board { display: none; } #circuit { height: 65vh; } }
+#circuit h2 { font-size: 21px; }
+#circuit .row { justify-content: space-between; }
+#circuit details { margin: 12px 0; border-radius: 7px; padding: 10px 14px; background: #eff5f4; }
+#circuit summary { cursor: pointer; font-weight: 600; }
+#circuit details b { display: inline-block; min-width: 110px; }
+#circuit table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#circuit th, #circuit td { text-align: left; padding: 8px; border-bottom: 1px solid var(--rule); }
+#circuit th { position: sticky; top: 0; background: #f2f5f6; }
+#circuit td:first-child, #circuit td:nth-child(4), #circuit td:last-child { white-space: nowrap; }
+#circuit input, #circuit select { border: 1px solid #cdd8d9; background: white; border-radius: 5px; padding: 5px; font: inherit; }
+#circuit input { width: 70px; }
+#circuit input:disabled { visibility: hidden; }
+#circuit button:first-of-type, .met { color: var(--green); }
+#circuit button[aria-pressed=true] { background: var(--mint); }
+#circuit .aiRole { background: #edf4ff; }
+.aiRole b { color: #1658a4; }
+#gate { padding: 12px 18px; max-height: 46%; overflow: auto; flex: none; border-bottom: 1px solid var(--rule); }
+#gate h2 { display: flex; align-items: center; justify-content: space-between; }
+#gate h2 button, #gate code { font-size: 12px; color: var(--muted); }
+#gate div { padding: 3px 0; overflow-wrap: anywhere; }
+#gate small, #gate code { display: block; padding-left: 17px; }
+.unmet { color: #9b5105; }
+#passStep { width: 100%; margin-top: 12px; }
+#passStep:disabled { background: #e3e9eb; color: #5d7179; }

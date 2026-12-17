@@ -33,7 +33,7 @@ export function checkPlaceDir(dir) {
 export const isPlaceDir = dir => !!dir && NEED.every(name => fs.existsSync(path.join(dir, name)));
 export const reviewOf = dir => path.join(dir, 'review');
 export const hasReview = dir => fs.existsSync(path.join(reviewOf(dir), 'review.json'));
-export const placeName = dir => path.basename(path.resolve(dir));
+export const placeName = dir => read(path.join(dir,'进度.json'))?.板名 || path.basename(path.resolve(dir));
 
 export function readPlacement(dir) {
   const file = path.join(dir, 'placement.json');

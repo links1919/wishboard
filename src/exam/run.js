@@ -240,6 +240,11 @@ export function snapshot(dir, rows, raw) {
   return number;
 }
 
+export function checkBoard(dir,zoom) {
+  if (!fs.existsSync(path.join(dir,'进度.json'))) throw Error('需要含进度.json 的板目录');
+  return placementCheck(dir,load(dir),fs.readFileSync(path.join(dir,'placement.json')),{},path.join(dir,'记录.jsonl'),zoom);
+}
+
 function placementCheck(dir, data, raw, entry, log, zoom) {
   let rows, errors;
   const invalid = new Set();

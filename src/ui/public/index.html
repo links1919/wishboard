@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="app.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
@@ -11,7 +11,9 @@
   <button id="health" title="逐处定位"></button><span id="wires" hidden></span><button id="connect" hidden></button>
   <div id="ai" role="status">正在连接</div>
 </header>
+<nav id="five" hidden aria-label="画板五步"></nav>
 <main>
+  <section id="circuit" hidden></section>
   <section class="board">
     <nav id="steps" hidden aria-label="对比步骤"></nav>
     <nav id="tools" aria-label="编辑工具">
@@ -42,6 +44,7 @@
     <footer><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span><output id="size"></output></footer>
   </section>
   <aside>
+    <section id="gate" hidden></section>
     <details id="layoutChecks">
       <summary>布局检查（不影响合法性）</summary>
       <div id="layoutTotals"></div><ul id="layoutFailures"></ul>
