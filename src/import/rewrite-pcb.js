@@ -65,18 +65,18 @@ export function region(k, abs) {
 }
 
 const known = new Set(('CANVAS LAYER META ACTIVE_LAYER NET RULE_TEMPLATE PRIMITIVE SILK_OPTS PREFERENCE LAYER_PHYS RULE RULE_SELECTOR PANELIZE VIA LINE POLY POUR POURED REGION TEARDROP IMAGE STRING COMPONENT PAD_NET ATTR').split(' '));
-function replaceRecord(type, b) {
+function replaceRecord(type, b, preserveSilk) {
   switch (type) {
     case 'LINE': return [1, 2].includes(b.layerId ?? 1);
     case 'VIA': return !!b.netName || b.holeDiameter < 1 / 0.0254;
     case 'REGION': return (b.regionType ?? 'PROHIBIT') === 'PROHIBIT';
-    case 'STRING': case 'IMAGE': return [3, 4].includes(b.layerId);
+    case 'STRING': case 'IMAGE': return !preserveSilk && [3, 4].includes(b.layerId);
     case 'TEARDROP': case 'POURED': return true;
     default: return false;
   }
 }
 
-export function rewritePcb(stream, r, d, nets, origin) {
+export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
   const doc = r.pcb.doc;
   const eol = stream.before.endsWith('\r\n') ? '\r\n' : '\n';
   const abs = ([x, y]) => {
@@ -98,7 +98,7 @@ export function rewritePcb(stream, r, d, nets, origin) {
     const latest = rec.lineIndex === doc.lineIndex + 1 + i;
     const b = rec.body;
     // 彻底移除被替换对象的所有历史版本，否则旧版本会复活。原有墓碑不动。
-    if (b && replaceRecord(h.type, b)) {
+    if (b && replaceRecord(h.type, b, preserveSilk)) {
       if (latest) removed[h.type] = (removed[h.type] ?? 0) + 1;
       continue;
     }

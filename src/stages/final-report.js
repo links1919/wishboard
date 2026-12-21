@@ -46,7 +46,8 @@ export function writeReport(dir,board,result) {
   const issues = locate(result.issues,design,geometry);
   const {steps,out,stop} = result;
   const ok = !stop;
-  const conclusion = ok ? '可以下单' : `暂不能下单，停在${stop}（${steps.at(-1).status}），共 ${issues.length} 项`;
+  const conclusion = !ok ? `暂不能下单，停在${stop}（${steps.at(-1).status}），共 ${issues.length} 项`
+    : board.source ? '可以下单' : '电气检查通过；缺原理图和丝印，不能直接下单';
   const report = {ok,version,signature,conclusion,stop,steps,out,issues};
   const lines = ['# 终审报告 · '+version,'','**'+conclusion+'**','',
     ...steps.map(s=>'- '+s.name+' · '+s.status+' · '+clean(s.detail)),''];

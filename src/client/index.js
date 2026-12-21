@@ -1,6 +1,6 @@
 // 客户端操作的唯一入口（任务 04）：所有需要嘉立创EDA专业版客户端的操作都通过这个模块调用。
 //
-//   - 只调用官方 easyeda-eprj3 Skill 的 build.js（--plan、--geometry、--force、--report）和
+//   - 本地导入 .epro2 用官方 CLI 的空会话和 invoke。其余调用官方 easyeda-eprj3 Skill 的 build.js 和
 //     eda.js 的 doctor、sch-drc、screenshot、route、run 子命令；不调用 open.js、init.js（任务 04 第 9 节）；
 //   - 客户端里运行的脚本是 WishBoard 自己写的，放在 src/client/scripts/，经 `eda.js run --file` 执行；
 //   - 每条命令都经 runlog 记到工作目录的 logs/（命令行、开始结束时间、退出码、完整输出）；
@@ -11,6 +11,7 @@
 //   WISH_EPRJ3_DIR     官方 Skill 的目录（与 wish verify 相同的查找顺序）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { findSkill } from '../verify/official.js';
 import { createRunLog, jsonFromOutput } from './runlog.js';
@@ -123,6 +124,25 @@ function makeClient(skill, log) {
       if (allowDrc) args.push('--allow-drc');
       const r = node(force ? 'build-force' : 'build', 'build.js', args, 900000);
       return { ok: r.exit === 0, exit: r.exit, log: r.n, out: r.stdout, err: r.stderr };
+    },
+
+    // open 不接受 .epro2。让客户端从交付文件导入到空目录，仅在本地检查。
+    importCopy(file, dir) {
+      fs.mkdirSync(dir);
+      const cli = createRequire(import.meta.url)(script('lib/cli.js'));
+      const bin = cli.findCli(), session = cli.openProject(bin,null);
+      try {
+        const code = path.join(dir,'import.js');
+        fs.writeFileSync(code,`const f = await eda.sys_FileSystem.readFileFromFileSystem(${JSON.stringify(path.resolve(file))});
+return await eda.sys_FileManager.importProjectByProjectFile(f,'JLCEDA Pro',
+  {importOption:'ImportDocument'}, {operation:'Offline Client Local Path',folderPath:${JSON.stringify(path.resolve(dir))},fileFormat:'eprj2'});`);
+        const result = envelope(log.run('import-copy',bin,['invoke','--session',String(session),
+          '--ext-uuid','eda','--code-file',path.resolve(code),'--timeout','120000'],{cwd:dir,timeout:150000}));
+        if (!result.ok || !result.value?.uuid) throw Error('客户端导入副本失败：'+(result.error?.message || result.error));
+        const files = fs.readdirSync(dir).filter(f=>/\.eprj2$/i.test(f));
+        if (files.length !== 1) throw Error('客户端未生成唯一的本地检查工程');
+        return path.join(dir,files[0]);
+      } finally { cli.closeSession(bin,session); }
     },
 
     /** 在客户端里运行 src/client/scripts/<name>.js（eda.js run）。 */

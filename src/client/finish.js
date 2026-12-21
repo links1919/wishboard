@@ -6,22 +6,23 @@ import { parsePcbDrc, parsePour } from './parse.js';
 import { teardropFills } from './teardrops.js';
 import { clientGate } from '../verify/index.js';
 
-export function verifyPcb(work,design,geometry) {
+export function verifyPcb(work,design,geometry,copy) {
   const client = connect({logDir:path.join(work,'logs')});
   if (!client.ok) return {skipped:true,reason:client.reason};
-  const project = path.join(work,'project');
+  const project = copy ? client.importCopy(copy,path.join(work,'check')) : path.join(work,'project');
   function run(name,args) {
     const r = client.run(project,name,args);
     if (!r.ok || !r.value) throw Error(name+'：'+(r.error?.message || r.error || '客户端没有返回结果'));
     return r.value;
   }
-  const {fills} = teardropFills(design,geometry);
+  const fills = copy ? [] : teardropFills(design,geometry).fills;
   if (fills.length) {
     const td = run('teardrops',{fills,replace:true,save:true});
     if (td.errors?.length || td.saved === false) throw Error('泪滴写入失败 '+td.errors.join('、'));
   }
   const pours = poursOf(design);
-  const raw = run('pour',{pours,inset:design.pcb.rules?.edgeClearance ?? 20,removeIslands:true,save:true});
+  const raw = run('pour',copy ? {preserve:true,removeIslands:false,save:true} :
+    {pours,inset:design.pcb.rules?.edgeClearance ?? 20,removeIslands:true,save:true});
   const pour = parsePour(raw,{nets:pours.map(p=>p.net)});
   const pcb = parsePcbDrc(run('pcb-drc'));
   save(path.join(work,'reports/pour.json'),{...pour,raw});

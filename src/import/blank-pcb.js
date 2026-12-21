@@ -1,0 +1,66 @@
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { findSkill } from '../verify/official.js';
+import { outline } from '../client/pcb-project.js';
+import { writeZip } from '../client/zip.js';
+import { readZipEntries } from './zip.js';
+import { liveRecords } from './epru.js';
+import { readFootprint } from './footprint.js';
+import { streamParts } from './rewrite-pcb.js';
+
+// wish new 的空板没有 COMPONENT / PAD_NET。先用原库和原理图身份补齐，
+// 再走与已有 PCB 相同的写回、网络匹配和读回校验。
+export function populateBlank(bytes,r,design,dir) {
+  const skill = findSkill();
+  if (skill.notFound) throw Error('初始化空板需要 easyeda-eprj3');
+  const E = createRequire(import.meta.url)(path.join(skill.dir,'scripts/lib/eprj3.js'));
+  const entries = readZipEntries(bytes,{directories:true});
+  const data = entries.find(e=>e.name===r.project.epruName).data();
+  const board = r.project.docs.find(d=>d.docType==='BOARD');
+  let before, after, lines;
+  if (r.pcb) {
+    ({before,after,lines} = streamParts(data,r));
+    if (r.pcb.doc.stats.byType.COMPONENT || r.pcb.outlineRec || r.pcb.segs.length || r.pcb.vias.length)
+      throw Error('底稿 PCB 不是空板，不能初始化');
+    lines = lines.map(l=>l.trimEnd()).filter(Boolean);
+    const poly = E.parseRecord(E.pcbPolyLine({layerId:11,path:outline(design),ticketBase:0}));
+    lines.push(E.formatRecord(poly.head,{...poly.body,polyType:'BOARD_OUTLINE'}));
+  } else {
+    before = data.toString()+'\n';
+    after = '';
+    const project = E.Project.create(path.join(dir,'template'),'WishBoard');
+    const {file} = project.ensurePcbDocument('PCB1',{outline:outline(design)});
+    lines = E.readLines(file).map(line=>{
+      const {head,body} = E.parseRecord(line);
+      return head.type==='META' ? E.formatRecord(head,{...body,board:board?.uuid}) : line;
+    });
+  }
+  const nets = new Set();
+  for (const part of r.sch.parts) {
+    const fp = r.sch.lib.footprints.get(part.footprintUuid);
+    const pins = design.parts.find(p=>p.id===part.ref)?.pins;
+    if (!fp || !part.uid || !pins) throw Error(part.ref+' 缺少封装、Unique ID 或引脚');
+    const attrs = Object.fromEntries(liveRecords(fp,'ATTR').map(a=>[a.body.key,a.id]));
+    const pads = readFootprint(fp).pads.map(({id,num})=>{
+      const net = pins[num]==='NC' ? '' : pins[num] || '';
+      if (net) nets.add(net);
+      return {num,elemId:id,net};
+    });
+    const [x,y] = design.pcb.place[part.ref];
+    lines.push(...E.pcbComponentBlock({compId:E.randId(),x,y,pads,refdes:part.ref,uniqueId:part.uid,
+      deviceUuid:part.deviceUuid,deviceName:part.name,footprintUuid:part.footprintUuid,
+      attrFootprint:attrs.Footprint || 'fp',attrDesignator:attrs.Designator || 'ref',
+      zIndexFootprint:-1,zIndexDesignator:-1,ticketBase:0}).lines);
+  }
+  for (const net of nets) lines.push(E.pcbNetLine(net,0));
+  for (const h of design.meta?.wishboard?.floorplan?.holes ?? [])
+    lines.push(E.pcbViaLine({x:h.at[0],y:h.at[1],holeDiameter:h.drill,viaDiameter:h.pad,ticketBase:0}));
+  for (const p of design.meta?.layout?.pours ?? []) {
+    const [x,y,u,v] = p.outline ?? [0,0,design.board.width,design.board.height];
+    for (const layerId of p.layers ?? [1,2]) lines.push(E.pcbPourLine({netName:p.net,layerId,
+      path:[x,y,'L',u,y,u,v,x,v,x,y],name:p.net+' L'+layerId,ticketBase:0}));
+  }
+  E.renumberMainDoc(lines,r.pcb ? -1 : E.lastDocHeadIndex(lines));
+  const text = before+lines.join('\n')+'\n'+after;
+  return writeZip(entries.map(e=>[e.rawName,e.name===r.project.epruName ? Buffer.from(text) : e.data(),e.utf8]));
+}

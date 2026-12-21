@@ -5,6 +5,7 @@ import { importProject, pcbNetlist } from './index.js';
 import { readZipEntries } from './zip.js';
 import { writeZip } from '../client/zip.js';
 import { rewritePcb, streamParts } from './rewrite-pcb.js';
+import { populateBlank } from './blank-pcb.js';
 import { measureRouting } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
 
@@ -13,7 +14,7 @@ const near = (a, b) => Math.abs(a - b) <= 0.010000001;
 const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.010000001;
 const connected = net => net && net !== 'NC';
 
-function read(bytes) {
+function read(bytes,blankDesign,dir) {
   let r;
   try { r = importProject(bytes, { netlist: 'pcb', allowNetlistDiff: true }); }
   catch (e) {
@@ -21,9 +22,11 @@ function read(bytes) {
     throw e;
   }
   check(!r.project.parseErrors.length, r.project.parseErrors[0]);
+  if (blankDesign && !r.pcb?.comps.length && r.project.docs.filter(d=>d.docType==='PCB').length<=1)
+    return read(populateBlank(bytes,r,blankDesign,dir));
   check(r.pcb && r.project.docs.filter(d => d.docType === 'PCB').length === 1, '需要恰好一个 PCB 文档');
   const stream = readZipEntries(bytes).find(e => e.name === r.project.epruName);
-  return { r, stream: streamParts(stream.data(), r) };
+  return { bytes, r, stream: streamParts(stream.data(), r) };
 }
 
 // 不按网络名猜测；两侧完整的引脚集合必须一一对应。
@@ -114,15 +117,15 @@ function restoreNames({ design: d, geometry }, nets) {
   d.powers = Object.fromEntries(Object.entries(d.powers ?? {}).map(([n, v]) => [rename(n), v]));
 }
 
-export function buildEpro2(base, design, geometry, title) {
-  const { r, stream } = read(base);
+export function buildEpro2(input, design, geometry, title, {preserveSilk,blankDir} = {}) {
+  const { bytes:base, r, stream } = read(input,blankDir && design,blankDir);
   const origin = design.meta?.wishboard?.import?.origin ?? r.info.origin;
   check(samePoint(origin, r.info.origin) && ['width', 'height', 'layers'].every(k => near(design.board[k], r.design.board[k])), '板框尺寸、层数或原点与底稿不符');
   checkParts(r, design, false);
   check(r.pcb.regions.every(k => k.regionType === 'PROHIBIT') && r.pcb.regions.length === r.info.keepouts.length,
     '底稿包含无法无损识别的区域，拒绝替换');
   const nets = matchNets(r, design);
-  const { text, report } = rewritePcb(stream, r, design, nets, origin);
+  const { text, report } = rewritePcb(stream, r, design, nets, origin, preserveSilk);
   let titled = false;
   const entries = readZipEntries(base, { directories: true }).map(e => {
     let data = e.name === r.project.epruName ? Buffer.from(text) : e.data();
@@ -157,12 +160,13 @@ export function buildEpro2(base, design, geometry, title) {
   return { bytes: writeZip(entries), verify };
 }
 
-export function exportEpro2({ base, design, geometry, out, title }) {
+export function exportEpro2({ base, design, geometry, out, title, preserveSilk, initializeBlank }) {
   const invalid = `${out}.invalid`;
   const target = path.resolve(out);
   check(!target.slice(path.parse(target).root.length).includes(':'), '不允许输出到备用数据流');
   for (const file of [out, invalid]) check(!fs.lstatSync(file, { throwIfNoEntry: false }), `拒绝覆盖：${file}`);
-  const built = buildEpro2(fs.readFileSync(base), design, geometry, title);
+  const built = buildEpro2(Buffer.isBuffer(base) ? base : fs.readFileSync(base), design, geometry, title,
+    {preserveSilk,blankDir:initializeBlank && path.dirname(out)});
   // 排他创建是最终保障，不能只比较路径字符串；包括相对路径、链接和并发创建。
   const fd = fs.openSync(out, 'wx');
   try {

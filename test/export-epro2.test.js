@@ -10,6 +10,10 @@ import { readZipEntries } from '../src/import/zip.js';
 import { writeZip } from '../src/client/zip.js';
 import { liveRecords } from '../src/import/epru.js';
 import { buildEpro2, exportEpro2 } from '../src/import/export.js';
+import { buildFixture } from './fixtures/import/make-fixture.js';
+import { material } from '../src/exam/pack.js';
+import { frame, baseline } from '../src/exam/placement.js';
+import { findSkill } from '../src/verify/official.js';
 
 const fixture = path.join(TEST_DIR, 'fixtures/import/mini.epro2');
 const base = fs.readFileSync(fixture);
@@ -22,6 +26,24 @@ function editStream(bytes, edit) {
   return writeZip(readZipEntries(bytes).map(e => [e.rawName,
     e.name.endsWith('.epru') ? edit(e.data().toString()) : e.data(), e.utf8]));
 }
+
+test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t=>{
+  const base = buildFixture({blank:true}), src = importProject(base);
+  const data = material(src.project,'C',{});
+  const out = path.join(temp(t),'copy.epro2');
+  const result = exportEpro2({base,out,...frame(data,baseline(data)),initializeBlank:true,preserveSilk:true});
+  assert.ok(result.ok,result.error);
+  const back = importProject(out);
+  assert.ok(back.cmp.ok);
+  assert.deepEqual(back.pcb.comps.map(c=>c.uid),src.sch.parts.map(p=>p.uid));
+});
+
+test('终审写回保留底稿丝印', t => {
+  const {design,geometry,pcb} = importProject(base);
+  const out = path.join(temp(t),'copy.epro2');
+  assert.ok(exportEpro2({base,design,geometry,out,preserveSilk:true}).ok);
+  assert.deepEqual(importProject(out).pcb.strings,pcb.strings);
+});
 
 test('export-epro2 自对照：读回摆放、铜、安装孔、板框、铺铜和正文外的附件一致，输出可复现', () => {
   const r = importProject(base);

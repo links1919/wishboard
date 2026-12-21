@@ -104,11 +104,11 @@ const ratlines = async () => {
 // ---- 删掉已有的铺铜边界（工程由 WishBoard 构建，铺铜都是第 8 步的产物）
 const old = (await eda.pcb_PrimitivePour.getAll()) || [];
 out.deleted = 0;
-if (old.length) { try { await eda.pcb_PrimitivePour.delete(old.map((p) => p.getState_PrimitiveId())); out.deleted = old.length; } catch (e) { out.errors.push(`删除旧铺铜：${err(e)}`); } }
+if (!A.preserve && old.length) { try { await eda.pcb_PrimitivePour.delete(old.map((p) => p.getState_PrimitiveId())); out.deleted = old.length; } catch (e) { out.errors.push(`删除旧铺铜：${err(e)}`); } }
 
 // ---- 按声明建铺铜边界（先保留孤岛）
-const created = [];
-for (const decl of A.pours || []) {
+const created = A.preserve ? old.map(p => ({id:p.getState_PrimitiveId(), net:p.getState_Net(), layer:p.getState_Layer()})) : [];
+for (const decl of A.preserve ? [] : A.pours || []) {
   const o = Array.isArray(decl.outline) && decl.outline.length === 4 ? decl.outline.map(Number) : [bx1, by1, bx2, by2];
   const x1 = Math.max(Math.min(o[0], o[2]), bx1 + inset); const x2 = Math.min(Math.max(o[0], o[2]), bx2 - inset);
   const y1 = Math.max(Math.min(o[1], o[3]), by1 + inset); const y2 = Math.min(Math.max(o[1], o[3]), by2 - inset);

@@ -11,7 +11,7 @@ import { assemble } from '../src/exam/run.js';
 import { modulesFile } from '../src/placement/modules.js';
 import { arrange } from '../src/placement/arrange.js';
 import { initReviewFromRouted } from '../src/route/review.js';
-import { initialize } from '../src/stages/create.js';
+import { initialize, recordSource } from '../src/stages/create.js';
 import { suggest, updateNets, choose } from '../src/stages/nets.js';
 import { initial, progress, pass, back, inspect, boardDir } from '../src/stages/progress.js';
 import { stages } from '../src/ui/stages.js';
@@ -188,7 +188,7 @@ test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
   replace(tracks);
   assert.throws(() => pass(dir,'作者'),/终审未跑/);
   assert.equal(finish(dir,delivery).ok,true);
-  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/可以下单.*[\s\S]*WishBoard.eprj3/);
+  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/电气检查通过；缺原理图和丝印，不能直接下单[\s\S]*WishBoard.eprj3/);
   assert.equal(progress(dir).步骤[4].状态,'进行中');
   replace([]);
   assert.throws(() => pass(dir,'作者'),/终审未跑或已过期/);
@@ -302,6 +302,22 @@ test('旧板无五步；建板与确认不污染两种打包或旧线宽', async
   }
 });
 
+test('终审遇到原工程移动、变化或多板时停下，不切换到独立工程',t=>{
+  const {dir,design} = routed(t);
+  design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
+  design.pcb.place.MH1 = [450,470,0];
+  put(dir,'review/v0/design',design);
+  const file = path.join(dir,'source.epro2'), bytes = buildFixture({multi:true});
+  recordSource(dir,file,bytes);
+  const issue = ()=>finish(dir,delivery).issues[0].line;
+  assert.match(issue(),/移动/);
+  fs.writeFileSync(file,'changed');
+  assert.match(issue(),/内容已变化/);
+  fs.writeFileSync(file,bytes);
+  assert.match(issue(),/多板/);
+  assert.deepEqual(fs.readFileSync(file),bytes);
+});
+
 test('已有 PCB：网表差异需显式确认；另一份底稿不能继承已核对的进度', async t => {
   const { main } = await import('../src/cli/main.js');
   const dir = temp(t), file = path.join(dir,'bad.epro2'), out = path.join(dir,'board');
@@ -310,6 +326,7 @@ test('已有 PCB：网表差异需显式确认；另一份底稿不能继承已�
     {stdout:() => {},stderr:s => errors.push(s)});
   const matched = () => inspect(out).items.find(i => i.label.includes('网表一致')).ok;
   assert.equal(await run(file),1);
+  assert.equal(progress(out).原工程.path,file);
   assert.equal(matched(),false);
   assert.equal(await run(file,'--allow-netlist-diff'),0,errors.join('\n'));
   assert.equal(matched(),true);

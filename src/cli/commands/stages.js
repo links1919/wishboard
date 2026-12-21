@@ -16,7 +16,7 @@ async function execute(name,argv,io) {
     if (!file) throw Error('需要原理图副本.epro2');
     if (!fs.existsSync(file)) throw Error(`工程还不存在：${file}`);
     const { importBoard, remember } = await import('../../ui/library.js');
-    const ctx = importBoard(path.basename(file),fs.readFileSync(file),undefined,a.board);
+    const ctx = importBoard(path.basename(file),fs.readFileSync(file),undefined,a.board,file);
     fs.mkdirSync(ctx.dir,{recursive:true});
     remember(ctx);
     const dir = ctx.placeDir || path.dirname(ctx.reviewDir);

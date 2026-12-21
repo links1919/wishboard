@@ -2,6 +2,7 @@
 import { read } from '../../util/atomic.js';
 import { formatJson } from '../../util/json.js';
 import path from 'node:path';
+import fs from 'node:fs';
 import { parseArgs } from '../args.js';
 import { InputError, displayPath } from '../../lint/load.js';
 
@@ -14,9 +15,11 @@ async function importCmd(argv, io) {
   if (a['label-alias'] !== undefined && !['none', 'slash'].includes(a['label-alias'])) throw new InputError(`--label-alias 只能是 none 或 slash，收到 ${a['label-alias']}`);
   if (a['power-alias'] !== undefined && !['none', 'flag'].includes(a['power-alias'])) throw new InputError(`--power-alias 只能是 none 或 flag，收到 ${a['power-alias']}`);
   const { importProject, writeImport, ImportError } = await import('../../import/index.js');
-  let r;
+  let r, bytes;
   try {
-    r = importProject(path.resolve(file), { board: a.board, netlist: a.netlist || 'sch', labelAlias: a['label-alias'] || 'slash', powerAlias: a['power-alias'] || 'flag', allowNetlistDiff: !!a['allow-netlist-diff'] });
+    bytes = fs.readFileSync(file);
+    r = importProject(bytes, { board: a.board, netlist: a.netlist || 'sch', labelAlias: a['label-alias'] || 'slash', powerAlias: a['power-alias'] || 'flag', allowNetlistDiff: !!a['allow-netlist-diff'] });
+    r.report.source.file = path.basename(file);
   } catch (e) {
     if (e instanceof ImportError) throw new InputError(`${e.code}：${e.message}`);
     if (e && e.code === 'ENOENT') throw new InputError(`找不到文件：${file}`);
@@ -30,8 +33,8 @@ async function importCmd(argv, io) {
   }
   const files = writeImport(r,dir);
   if (r.pcb?.comps.length) {
-    const { fromPcb } = await import('../../stages/create.js');
-    try { fromPcb(dir,r); } catch (e) { throw new InputError(e.message); }
+    const { fromPcb, recordSource } = await import('../../stages/create.js');
+    try { fromPcb(dir,r); recordSource(dir,file,bytes); } catch (e) { throw new InputError(e.message); }
   }
   const rp = r.report;
   if (a.json) { io.stdout(JSON.stringify(rp, null, 2)); return r.ok ? 0 : 1; }

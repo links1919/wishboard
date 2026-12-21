@@ -6,7 +6,7 @@ import { findSkill } from '../verify/official.js';
 import { cornerRadiusOf } from '../geom/index.js';
 import { region } from '../import/rewrite-pcb.js';
 
-function outline(d) {
+export function outline(d) {
   const {width:w,height:h} = d.board, r = cornerRadiusOf(d);
   const polygon = d.meta?.wishboard?.import?.outlinePolygon;
   if (polygon?.length) return [...polygon[0],'L',...polygon.slice(1).flat(),...polygon[0]];

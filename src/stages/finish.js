@@ -7,6 +7,7 @@ import { loadRules, DEFAULT_RULES } from '../lint/load.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { stitchVias } from '../floorplan/expand.js';
 import { pcbProject } from '../client/pcb-project.js';
+import { exportEpro2 } from '../import/export.js';
 import { verifyPcb } from '../client/finish.js';
 import { currentBoard, applyRoles } from './current.js';
 import { boardPlan, lockedNets } from './trunks.js';
@@ -14,17 +15,35 @@ import { lintIssues, writeReport } from './final-report.js';
 
 export function finishInput(dir,board = currentBoard(dir)) {
   const locks = lockedNets(boardPlan(dir));
-  const signature = createHash('sha256').update(JSON.stringify([board,[...locks],
+  const state = read(path.join(dir,'进度.json'));
+  const source = state?.原工程;
+  const existing = state?.已有PCB;
+  const needsSource = existing || fs.existsSync(path.join(dir,'original.epro2'));
+  const signature = createHash('sha256').update(JSON.stringify([board,source,[...locks],
     read(path.join(dir,'电路要点.json'))?.网络])).digest('hex');
   const localPower = board.design && applyRoles(dir,board.design);
-  return {...board,signature,locks,localPower};
+  return {...board,signature,locks,localPower,source,existing,needsSource};
+}
+
+function sourceBytes({source,needsSource}) {
+  if (!source) {
+    if (needsSource) throw Error('缺少原工程路径或哈希，请重新导入原工程');
+    return null;
+  }
+  let bytes;
+  try { bytes = fs.readFileSync(source.path); }
+  catch { throw Error('原工程已移动或无法读取：'+source.path); }
+  if (createHash('sha256').update(bytes).digest('hex') !== source.sha256)
+    throw Error('原工程内容已变化，请重新导入：'+source.path);
+  return bytes;
 }
 
 export function currentReport(dir,input) {
   const report = read(path.join(dir,'终审报告.json'));
   if (report?.signature !== input.signature) return null;
   if (report.ok && (!report.out || !fs.existsSync(report.out) ||
-      !fs.existsSync(path.join(path.dirname(report.out),'pcb/PCB1.epcb2')))) return null;
+      (!input.source && !fs.existsSync(path.join(path.dirname(report.out),'pcb/PCB1.epcb2'))))) return null;
+  if (report.ok) try { sourceBytes(input); } catch { return null; }
   return report;
 }
 
@@ -71,16 +90,26 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       stitchVias(design,geometry,{finish:true,lockedNets:locks});
       pass('新增 '+(vias.length-before)+' 个');
       name = '导出嘉立创工程';
+      const base = sourceBytes(input);
       const work = fs.mkdtempSync(path.join(dir,'交付-'));
       fs.mkdirSync(path.join(work,'reports'));
       save(path.join(work,'design.json'),design);
-      out = exportProject(path.join(work,'project'),design,geometry);
-      if (!out) throw Error('没有生成工程');
-      pass('独立 PCB 工程');
+      if (base) {
+        const result = exportEpro2({base,design,geometry,preserveSilk:true,initializeBlank:!input.existing,
+          out:path.join(work,'WishBoard.epro2')});
+        if (!result.ok) throw Error(result.error);
+        out = result.out;
+        pass('原工程副本');
+      } else {
+        out = exportProject(path.join(work,'project'),design,geometry);
+        if (!out) throw Error('没有生成工程');
+        pass('独立 PCB 工程');
+      }
       name = '客户端 PCB DRC 和铺铜连通';
-      const check = verify(work,design,geometry);
+      const check = verify(work,design,geometry,base ? out : undefined);
       if (check.skipped) return stop([{rule:name,step:5,text:'请打开嘉立创专业版后重跑。'+check.reason}],'未跑',check.reason);
       if (check.issues.length) return stop(check.issues,'未通过',check.summary);
+      if (base) sourceBytes(input);
       if (finishInput(dir).signature !== input.signature) throw Error('检查期间板子已变化，请重新终审');
       pass(check.summary);
     } catch (e) {

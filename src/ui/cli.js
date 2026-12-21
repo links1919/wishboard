@@ -54,7 +54,7 @@ export async function runUi(action, options, io) {
     const [source] = options._;
     if (!source || !fs.statSync(source).isFile()) throw Error('请指定 .epro2 文件');
     if (fs.statSync(source).size > uploadLimit) throw Error('工程文件不能超过 50 MB');
-    ctx = importBoard(path.basename(source), fs.readFileSync(source), options.name);
+    ctx = importBoard(path.basename(source), fs.readFileSync(source), options.name, undefined, source);
   } else if (options.place) {
     if (options.work || options.dir) throw Error('--place 不能和 --work、--dir 同时使用');
     ctx = placeCtx(options.place);

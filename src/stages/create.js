@@ -1,9 +1,16 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { save, read } from '../util/atomic.js';
 import { json, material } from '../exam/pack.js';
 import { initial } from './progress.js';
 import { updateNets } from './nets.js';
+
+export function recordSource(dir,file,bytes) {
+  const state = path.join(dir,'进度.json');
+  const 原工程 = {path:path.resolve(file),sha256:createHash('sha256').update(bytes).digest('hex')};
+  save(state,{...read(state),原工程});
+}
 
 // 保留与方式 C 相同的四个输入，不生成考场脚本、任务书或计时记录。
 export function initialize(dir, data, { name, existing = false, matched = true } = {}) {

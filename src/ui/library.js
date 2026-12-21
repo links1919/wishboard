@@ -1,4 +1,4 @@
-import { fromSchematic, fromPcb } from '../stages/create.js';
+import { fromSchematic, fromPcb, recordSource } from '../stages/create.js';
 import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -171,7 +171,7 @@ export function openBoard(id, restart = false) {
   save(file, path.basename(path.dirname(ctx.reviewDir)));
   return ctx;
 }
-export function importBoard(filename, bytes, name, board) {
+export function importBoard(filename, bytes, name, board, source) {
   if (!/^[^/\\:\x00-\x1f]+\.epro2$/i.test(filename)) throw Error('请选择扩展名为 .epro2 的嘉立创工程文件');
   if (bytes.length > uploadLimit) throw Error('工程文件不能超过 50 MB');
   let result;
@@ -185,8 +185,12 @@ export function importBoard(filename, bytes, name, board) {
     const folder = path.join(home(),randomUUID());
     fromSchematic(folder,result.project,name || filename.slice(0,-6));
     save(path.join(folder,'original.epro2'),bytes);
+    recordSource(folder,source || path.join(folder,'original.epro2'),bytes);
     return placeCtx(folder);
   }
   if (!result.design.board) throw Error('没有找到 PCB 板框');
-  return createBoard(result, name || filename.slice(0, -6), bytes);
+  const ctx = createBoard(result, name || filename.slice(0, -6), bytes);
+  const folder = path.dirname(ctx.reviewDir);
+  recordSource(folder,source || path.join(folder,'original.epro2'),bytes);
+  return ctx;
 }
