@@ -8,6 +8,7 @@ import { buildFixture } from './fixtures/import/make-fixture.js';
 import { load, read, pack } from '../src/exam/pack.js';
 import { positionedFrame } from '../src/exam/placement.js';
 import { assemble } from '../src/exam/run.js';
+import { modulesFile } from '../src/placement/modules.js';
 import { arrange } from '../src/placement/arrange.js';
 import { initReviewFromRouted } from '../src/route/review.js';
 import { initialize } from '../src/stages/create.js';
@@ -71,6 +72,37 @@ test('ADC 只建议六条；看板确认与否决均受保护，重算保留来�
   assert.deepEqual(fs.readFileSync(path.join(dir,'placement.json')),before);
 });
 
+test('模块按归属预留空间，检查重叠、板边和孔，候选保留锁定主件与作者尺寸', t => {
+  const dir = adc(t);
+  choose(dir,{R13:'U1',R14:'U1',R21:'U1',R22:'U1',C90:'U1'});
+  const rows = get(fixture,'起点');
+  const root = rows.find(r => r.ref==='U1');
+  root.locked = true;
+  Object.assign(rows.find(r => r.ref==='J3'),{x:1650,y:790,rot:90});
+  put(dir,'placement',rows);
+  const {plan} = inspect(dir,2);
+  assert.ok(plan.overlaps.some(o => /J3.*U1.*mil/.test(o.text)));
+  const modules = get(dir,'模块'), u = modules.find(m => m.主件==='U1');
+  assert.equal(u.成员.length,21);
+  assert.ok(u.宽>324 && u.高>324 && u.来源==='试摆');
+  Object.assign(u,{来源:'作者',宽:u.宽+10});
+  put(dir,'模块',modules);
+  assert.throws(() => modulesFile(dir,path.join(dir,'placement.json')),/覆盖/);
+  const {out,failed} = modulesFile(dir);
+  assert.deepEqual(failed,[]);
+  assert.deepEqual(get(dir,'placement'),rows);
+  assert.deepEqual(get(dir,'模块'),modules);
+  const next = read(out);
+  assert.deepEqual(next.find(r => r.ref==='U1'),root);
+  put(dir,'placement',next);
+  assert.ok(inspect(dir,2).ok);
+  Object.assign(root,{x:150,y:150});
+  put(dir,'placement',rows);
+  const {bounds} = inspect(dir,2).plan;
+  assert.match(bounds.join(),/U1 出板.*mil/);
+  assert.match(bounds.join(),/U1 压 H101.*mil/);
+});
+
 test('看懂电路→模块落位→小件就位：重检、孔位、布局、记录、退回', t => {
   const dir = adc(t);
   assert.throws(() => pass(dir,'作者'),/关键网络/);
@@ -90,13 +122,17 @@ test('看懂电路→模块落位→小件就位：重检、孔位、布局、�
   put(dir,'板子',{...data.board,安装孔:[]});
   assert.throws(() => pass(dir,'作者'),/安装孔/);
   put(dir,'板子',data.board);
+  assert.throws(() => pass(dir,'作者'),/MECH-001/);
+  const positions = {J1:[65,790,90],J2:[1000,65,0],J3:[2691,630,90],J4:[1920,1510,0]};
+  const legal = structuredClone(seed);
+  for (const r of legal) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
+  put(dir,'placement',legal);
   pass(dir,'作者');
   assert.throws(() => pass(dir,'作者'),/确定成员/);
   const {rows,summary} = arrange(data,seed,groups);
   assert.match(summary,/局部引线 20\/20/);
   put(dir,'placement',rows);
   assert.throws(() => pass(dir,'作者'),/MECH-001/);
-  const positions = {J1:[65,790,90],J2:[1000,65,0],J3:[2691,630,90],J4:[1920,1510,0]};
   for (const r of rows) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
   put(dir,'placement',rows);
   const design = assemble(data,rows).design;

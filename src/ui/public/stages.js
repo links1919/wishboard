@@ -1,5 +1,16 @@
 'use strict';
 let selectedStep, currentStep, stepStamp, fetchingStep = false, onlyPending = false;
+let modulePlan;
+function paintModules(layer) {
+  if (!modulePlan) return;
+  for (const {x1,y1,x2,y2,ref} of [...modulePlan.boxes,...modulePlan.overlaps]) {
+    const [x,y] = xy(x1,y2);
+    layer.append(vector('rect',{x,y,width:x2-x1,height:y2-y1,stroke:ref?'#086c85':'#db1628',
+      'stroke-width':4,'stroke-dasharray':ref?'14 8':'none',fill:ref?'none':'#ed2016','fill-opacity':.45}));
+    if (ref) layer.append(vector('text',{x:x+6,y:y+28,fill:'#086c85',stroke:'white',
+      'stroke-width':5,'paint-order':'stroke','font-size':26,'font-weight':700},ref));
+  }
+}
 function stageAction(data) { return enqueue(() => showStage(data)); }
 async function showStage({poll,n,action,changes,open} = {}) {
   if (poll && fetchingStep) return;
@@ -14,6 +25,8 @@ async function showStage({poll,n,action,changes,open} = {}) {
   n = check.n;
   currentStep = p.当前;
   selectedStep = n;
+  modulePlan = check.plan;
+  if (page.place) paintRatsnest();
   stepStamp = stamp;
   document.body.classList.add('staged');
   const bar = $('five'), gate = $('gate'), circuit = $('circuit');

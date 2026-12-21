@@ -357,6 +357,7 @@ function paintRatsnest() {
     const [x, y] = xy(b.x1, b.y2);
     ratsnest.append(vector('rect', { x, y, width: b.x2 - b.x1, height: b.y2 - b.y1, fill: '#ed2016', 'fill-opacity': .1, stroke: '#ed2016', 'stroke-width': 4 }));
   }
+  paintModules(ratsnest);
   svg.insertBefore(ratsnest, overlay?.parentNode === svg ? overlay : null);
 }
 function placeBoard(local) {

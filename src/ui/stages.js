@@ -32,7 +32,7 @@ export async function stages(ctx,messages,body,startService) {
     if (n < 4 && !ctx.placeDir) return { url:await startService(placeCtx(dir)) };
     if (n >= 4 && ctx.placeDir && hasReview(dir)) return { url:await startService({reviewDir,dir:path.join(reviewDir,'ui'),workDir:null}) };
   }
-  const stamp = [n,...['进度','电路要点','分组','板子','placement','review/review','review/manual','design','geometry'].map(k =>
+  const stamp = [n,...['进度','电路要点','分组','板子','模块','placement','review/review','review/manual','design','geometry'].map(k =>
     fs.statSync(file(k),{throwIfNoEntry:false})?.mtimeMs)].join(':');
   if (body.stamp === stamp && !body.action) return { unchanged:true };
   const result = { p, stamp, check:inspect(dir,n), waiting:n >= 4 && !!ctx.placeDir, review:hasReview(dir) };

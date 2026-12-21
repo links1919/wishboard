@@ -6,7 +6,7 @@ import {
   screwSpec, mountingHoles, holeCenter, segCopperDistToRect, trackName, PASS, FAIL, UNKNOWN
 } from './common.js';
 
-const EDGE_THRESHOLD = 20; // WL-MECH-001 边缘连接器，mil
+export const EDGE_THRESHOLD = 20; // WL-MECH-001 边缘连接器，mil
 const SWITCH_THRESHOLD = 30; // WL-MECH-006 操作侧，mil
 
 function connectors(ctx) {

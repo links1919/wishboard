@@ -221,3 +221,23 @@ export function moveGroup(data,input,groups,opts) {
   const result = select(s,data,{main,refs,move:[...refs]},{...opts,transform});
   return finish(s,data,input,groups,[result],new Map(),{...opts,only:main});
 }
+
+// 第 2 步只生成本组的几何候选，不展开整板或试布线。
+export function localTrial(data,groups,row) {
+  const root = {...row,x:5000,y:5000};
+  const s = initial({...data,board:{...data.board,width:10000,height:10000,安装孔:[]}},[root],groups,{});
+  const job = jobsFor(s,groups,{},new Map()).find(j => j.main===row.ref);
+  if (job) {
+    s.items = [];
+    s.reasons = new Map();
+    generate(s,job,variants[0]);
+  }
+  const box = G.unionRect([...s.fixed.values()].map(p => p.bbox));
+  // 试摆剩下的件按单排留位，避免无可用槽位时低估面积。
+  for (const id of job?.move ?? []) if (!s.fixed.has(id)) {
+    const b = s.parts.get(id).占位框;
+    box.x2 += b.x2-b.x1+12;
+    box.y2 = Math.max(box.y2,box.y1+b.y2-b.y1);
+  }
+  return G.placeRect([-root.x,-root.y,0],box);
+}

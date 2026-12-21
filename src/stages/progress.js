@@ -3,6 +3,7 @@ import path from 'node:path';
 import { read, save, lockedSync } from '../util/atomic.js';
 import { load } from '../exam/pack.js';
 import { check, positionedFrame } from '../exam/placement.js';
+import { moduleCheck } from '../placement/modules.js';
 import { layoutChecks } from '../placement/checks.js';
 import { confirmedGroups } from '../placement/confirmed.js';
 import { loadReviewState, loadVersionGeometry, manualHead } from '../route/review.js';
@@ -43,7 +44,7 @@ function placement(dir, n, add) {
   const { ex } = positionedFrame(data,rows);
   const { results } = layoutChecks(ex,confirmedGroups(groups));
   if (n === 2) {
-    const bad = !Array.isArray(rows) ? errors : groups.主件.filter(id => invalid.has(id) || notes.some(x => x.refs.includes(id)));
+    const bad = !Array.isArray(rows) ? errors : confirmedGroups(groups).map(g => g.main).filter(id => invalid.has(id) || notes.some(x => x.refs.includes(id)));
     add('主件和接口已摆放且合法',bad,'wish place check --place <板目录>');
     const holes = results.filter(r => /MECH-00[23]$/.test(r.id) && r.status !== 'pass').map(r => r.id);
     // 展开会按孔参数生成实际孔，不能把漏孔或手改孔表当成合规。
@@ -51,6 +52,12 @@ function placement(dir, n, add) {
       h.ref === k.ref && ['drill','pad','r'].every(key => Math.abs(k[key]-h[key]) < .01) &&
       h.at.every((v,i) => Math.abs(v-k.at[i]) < .01)))) holes.push('安装孔与孔参数不符');
     add('安装孔合规',holes,'核对板子.json 的孔参数，再运行 wish place check --place <板目录>');
+    const plan = moduleCheck(dir,data,groups,Array.isArray(rows)?rows:[]);
+    const command = 'wish place modules --place <板目录>';
+    add('模块占地互不重叠',plan.overlaps.map(o => o.text),command);
+    add('模块不出板、不压安装孔',plan.bounds,command);
+    add('对外接口靠板边（WL-MECH-001）',plan.edges,command);
+    return plan;
   } else {
     add('确定成员已摆放且合法',errors,'wish place check --place <板目录>');
     add('布局 must 失败为 0',must(results),'wish place check --place <板目录>');
@@ -99,6 +106,7 @@ export function applyRoles(dir,design) {
 
 export function inspect(dir,n) {
   const p = progress(dir), items = [];
+  let plan;
   n ??= p.当前;
   if (!valid(n)) throw Error('步骤必须是 1～5');
   const add = (label, problems, command) => items.push({ label, ok:!problems.length, detail:problems.join('、'), command });
@@ -114,9 +122,9 @@ export function inspect(dir,n) {
     const b = read(path.join(dir,p.已有PCB ? 'design.json' : '板子.json'));
     const board = p.已有PCB ? b?.board : b;
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
-  } else if (n <= 3) placement(dir,n,add);
+  } else if (n <= 3) plan = placement(dir,n,add);
   else routed(dir,n,add);
-  return { n, name:names[n-1], items, ok:items.every(item => item.ok) };
+  return { n, name:names[n-1], items, plan, ok:items.every(item => item.ok) };
 }
 export function pass(dir,who,expected) {
   return lockedSync(file(dir), () => {
