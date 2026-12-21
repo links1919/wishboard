@@ -10,6 +10,7 @@ import { InputError, loadDesign, loadGeometry, displayPath } from '../lint/load.
 import { formatJson, parseJson } from '../util/json.js';
 import { ROUTER_VERSION, resolveDefaultMultiVariants } from './params.js';
 import { routeVariants, normalizeVariantCount } from './variants.js';
+import { boardPlan, boardTrunks } from '../stages/trunks.js';
 import { routeDesign } from './router.js';
 import { editRoutes } from './edit.js';
 import { findHotspots, HOTSPOT_KINDS } from './hotspots.js';
@@ -856,6 +857,9 @@ async function runTry(opts) {
     catch (e) { throw new InputError('无法读取 --moves：' + e.message); }
     if (typeof moveDoc?.reason !== 'string' || !moveDoc.reason.trim()) throw new InputError('--moves 必须写明 reason');
   }
+  const board = path.dirname(reviewDir);
+  const staged = path.basename(reviewDir)==='review' && fs.existsSync(path.join(board,'进度.json'));
+  if (staged && !opts.edits && !opts.moves && !opts.plan) opts = {...opts,plan:boardPlan(board) || {version:1}};
   const goal = String(opts.goal || moveDoc?.reason || (trial ? `${trial.request} 问题 ${trial.issue}` : '')).trim();
   const cmdLabel = review.mode === 'exam' ? 'route review try' : 'wish route review try';
   if (!goal) throw new InputError(`${cmdLabel} 必须写明 --goal "<想改善什么>"`);
@@ -877,6 +881,9 @@ async function runTry(opts) {
 
   const geometry = loadVersionGeometry(reviewDir, fromId);
   const fromDesign = loadVersionDesign(reviewDir, fromId);
+  if (opts.expectedPlace && JSON.stringify(opts.expectedPlace)!==JSON.stringify(fromDesign.pcb.place)) {
+    throw new InputError('摆放已变化，请先归档旧 review 目录，再重新 start');
+  }
   const fromMetrics = loadVersionMetrics(reviewDir, fromId);
   const currentIdBefore = review.current;
   const currentMetrics = currentIdBefore === fromId ? fromMetrics : loadVersionMetrics(reviewDir, currentIdBefore);
@@ -956,6 +963,10 @@ async function runTry(opts) {
     } else {
       try { planDoc = readJson(path.resolve(opts.plan)); }
       catch (e) { throw new InputError(`读不到或无法解析 --plan 文件 ${opts.plan}：${e.message}`); }
+    }
+    if (staged) {
+      planDoc = boardPlan(board,planDoc);
+      if (fromDesign.meta?.wishboard?.trunks) fromDesign.meta.wishboard.trunks = boardTrunks(board);
     }
     const pchk = checkRoutePlan(planDoc, fromDesign, geometry);
     if (!pchk.validInput) {

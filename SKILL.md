@@ -18,6 +18,7 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
    `wish place modules --place B [--out 候选.json]` 生成模块让位候选，保留当前摆放。
 3. **小件就位**：`wish place arrange --place B --file 出发摆放.json --out 新摆放.json` 试摆。成员摆放合法、布局 must 失败为零，等用户点“摆放确认，开始布线”。
 4. **模块互连**：收到决定后 `wish route review start --place B`，切换到 `wish ui wait --dir B/review`。`wish route review show --dir B/review` 逐题复查。当前版全通、drc-lite 零错误后由用户确认。
+   `wish route lock|unlock --place B --net <网络名>` 锁定或解锁网络。
 5. **检查交付**：`wish stage check --board B --stage 5` 复核当前版。lint must 失败和 drc-lite 错误都是零，用户确认后再交付。
 
 摆放只改请求里的出发副本，`wish place propose --place B --request r1 --issue 1 --file 新摆放.json`；`wish ui reply --place B --request r1 --file reply.json` 写明 `placement` 编号，等待用户选择。

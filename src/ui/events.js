@@ -164,10 +164,11 @@ export function formatMessage(result,ctx) {
   if (!board) return text;
   try {
     const c = inspect(board);
+    const open = c.trunks?.filter(t => !t.connected).map(t => t.net);
     const overlaps = c.plan?.overlaps.map(o => o.text).join('；');
     const missing = c.items.filter(i => !i.ok && !(overlaps && i.label==='模块占地互不重叠')).map(i => i.label+'：'+i.detail).join('；');
     return text + `\n当前：第 ${c.n} 步 ${c.name}；过关还差：${missing ? missing.replace(/\s+/g,' ').slice(0,150) : overlaps ? '' : '无'}` +
-      (overlaps ? '\n模块重叠清单：'+overlaps : '');
+      (overlaps ? '\n模块重叠清单：'+overlaps : '') + (open ? '\n未通干线：'+(open.join('、') || '无') : '');
   } catch { return text + '\n无法检查当前步骤，请运行 wish stage check --board <板目录>'; }
 }
 function messageText({ request: r, more = [], empty, board }, ctx) {

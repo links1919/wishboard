@@ -45,6 +45,11 @@ export function diagMargin(R, step) {
   return R - Math.sqrt(R * R - half * half);
 }
 
+// 圆形铜的斜跨弦高按膨胀后的总半径计算，固定障碍与协商走线共用。
+export function rasterMargin(shape,R,step) {
+  return diagMargin(Math.max(R+(shape.type==='circle' ? shape.r : 0),1),step)+0.01;
+}
+
 export class Grid {
   /** @param {{W: number, H: number, step: number}} o */
   constructor({ W, H, step }) {
@@ -123,7 +128,7 @@ export function passable(v, n, ground) {
  * @param {number} R 格子中心到铜边的最小距离
  */
 export function rasterize(g, map, o, code, R, gnd = 0) {
-  const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
+  const m = rasterMargin(o.shape,R,g.step);
   for (const L of o.layers) {
     if (L !== 1 && L !== 2) continue;
     const off = (L - 1) * g.N;

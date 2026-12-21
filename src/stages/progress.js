@@ -10,6 +10,7 @@ import { loadReviewState, loadVersionGeometry, manualHead } from '../route/revie
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { runLint } from '../lint/index.js';
 import { loadRules, DEFAULT_RULES } from '../lint/load.js';
+import { boardTrunks, boardPlan, lockedNets } from './trunks.js';
 import { pending } from './nets.js';
 
 export const names = ['看懂电路','模块落位','小件就位','模块互连','检查交付'];
@@ -78,10 +79,15 @@ function routed(dir,n,add) {
     design = read(path.join(dir,'design.json'));
     geometry = read(path.join(dir,'geometry.json'));
   }
+  let trunks;
   const missing = ['缺少复查版本'], ready = design && geometry;
   if (n === 4) {
     add('已有复查版本',ready ? [] : missing,start);
-    add('全部网络布通',ready ? connectivity(design,geometry).unconnected : missing,ready ? 'wish route review try --dir <板目录>/review' : start);
+    const open = ready ? connectivity(design,geometry).unconnected : missing;
+    const locks = lockedNets(boardPlan(dir));
+    trunks = boardTrunks(dir).map(net => ({net,connected:!!ready && !open.includes(net),locked:locks.has(net)}));
+    add('干线全部布通',ready ? trunks.filter(t => !t.connected).map(t => t.net) : missing,start);
+    add('全部网络布通',open,start);
   } else {
     if (ready) applyRoles(dir,design);
     add('lint must 失败为 0',ready ? must(runLint({design,geometry,rulesDoc:loadRules(DEFAULT_RULES)}).results) : missing,
@@ -90,6 +96,7 @@ function routed(dir,n,add) {
   }
   const errors = ready && runDrcLite(design,geometry).errors;
   add('drc-lite 错误为 0',!ready ? missing : errors.length ? [`${errors.length} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
+  return trunks;
 }
 
 // 检查使用最新角色；不回写导入底稿或历史版本。
@@ -106,7 +113,7 @@ export function applyRoles(dir,design) {
 
 export function inspect(dir,n) {
   const p = progress(dir), items = [];
-  let plan;
+  let plan,trunks;
   n ??= p.当前;
   if (!valid(n)) throw Error('步骤必须是 1～5');
   const add = (label, problems, command) => items.push({ label, ok:!problems.length, detail:problems.join('、'), command });
@@ -123,8 +130,8 @@ export function inspect(dir,n) {
     const board = p.已有PCB ? b?.board : b;
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
   } else if (n <= 3) plan = placement(dir,n,add);
-  else routed(dir,n,add);
-  return { n, name:names[n-1], items, plan, ok:items.every(item => item.ok) };
+  else trunks = routed(dir,n,add);
+  return { n, name:names[n-1], items, plan, trunks, ok:items.every(item => item.ok) };
 }
 export function pass(dir,who,expected) {
   return lockedSync(file(dir), () => {

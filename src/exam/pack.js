@@ -347,5 +347,10 @@ export function pack(source, out, mode = 'A', holes = {}, grouped = false) {
 
 export function load(dir) {
   const get = name => read(path.join(dir, name + '.json'));
-  return { parts: get('器件'), nets: get('网络'), board: get('板子') };
+  const parts = get('器件');
+  if (fs.existsSync(path.join(dir,'design.json'))) {
+    const locked = new Set((get('design').parts || []).filter(p => p.locked).map(p => p.id));
+    for (const p of parts) if (locked.has(p.位号)) p.locked = true;
+  }
+  return { parts, nets: get('网络'), board: get('板子') };
 }

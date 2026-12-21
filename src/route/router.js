@@ -704,6 +704,13 @@ export function routeDesign(design, geometry, opts = {}) {
 
   const notes = [];
   const initCtx = buildContext({ design: d, geometry });
+  const trunks = new Set(d.meta?.wishboard?.trunks || []);
+  // 细脚供电需要预留出口。提高换层代价，让干线和相邻信号优先复用通孔或同层绕行。
+  if (trunks.size && opts.params?.cost?.via == null && initCtx.pads.some(pad =>
+    trunks.has(pad.net) && initCtx.powerUp.has(pad.net) && pad.layers.length === 1 &&
+    Math.min(pad.w, pad.h) < declaredWidth(d, pad.net)?.width)) {
+    p.cost.via *= 2;
+  }
 
   // ---------------------------------------------------------------- 解析规划文件 route-plan.json
   let compiledPlan = null;
@@ -743,6 +750,7 @@ export function routeDesign(design, geometry, opts = {}) {
   }
 
   // 记录锁定网络在布线前的铜签名，用于最后复核逐字节未变
+  if ([...lockSet].some(n => initCtx.isGround(n))) opts = {...opts,fanout:false,stitch:false};
   const lockedBeforeSig = new Map();
   for (const lkNet of lockSet) {
     lockedBeforeSig.set(lkNet, copperSignature(
@@ -859,7 +867,7 @@ export function routeDesign(design, geometry, opts = {}) {
     keptViaSources = keptVSrc;
     if ((removedToolT > 0 || removedToolV > 0 || onlySpec) && prev && Array.isArray(prev.teardrops) && prev.teardrops.length && d.meta && d.meta.layout && Array.isArray(d.meta.layout.teardrops)) {
       const drop = new Set(prev.teardrops);
-      d.meta.layout.teardrops = d.meta.layout.teardrops.filter((td) => !drop.has(tdKey(td)));
+      d.meta.layout.teardrops = d.meta.layout.teardrops.filter((td) => lockSet.has(td.net) || !drop.has(tdKey(td)));
     }
     if (removedToolT > 0 || removedToolV > 0) {
       notes.push(`去掉上次工具生成的 ${removedToolT} 条走线、${removedToolV} 个过孔后重布`);
@@ -911,7 +919,7 @@ export function routeDesign(design, geometry, opts = {}) {
 
   const fromScratch = !onlySpec && !d.pcb.tracks.length && !d.pcb.vias.length;
   // 旧走线已移除时，它的泪滴声明也失效，按新接头重新生成。
-  if ((opts.stripTracks || fromScratch) && Array.isArray(d.meta?.layout?.teardrops)) delete d.meta.layout.teardrops;
+  if ((opts.stripTracks || fromScratch) && Array.isArray(d.meta?.layout?.teardrops)) d.meta.layout.teardrops = d.meta.layout.teardrops.filter(t => lockSet.has(t.net));
   if (d.meta && d.meta.wishboard) delete d.meta.wishboard.routing;
   if (d.pcb.tracks.length || d.pcb.vias.length) {
     d.meta = d.meta || {};
@@ -968,12 +976,13 @@ export function routeDesign(design, geometry, opts = {}) {
   const sens = new Set(sensitiveNetsOf(ctx).nets);
   const info = new Map(nets.map((n) => [n, netInfo(S, n, { layers: opts.layers, power, sensitive: sens, plan: compiledPlan })]));
 
-  // 网络排序：显式 plan.order 优先，其次 电源（线宽降序）→ 敏感网 → 其余（HPWL 升序），平局按网络名
+  // 显式 plan.order 优先，其次干线优先。各组按电源、敏感网、其余网络排序。
   const orderedAll = [...nets].sort((a, b) => {
     const ia = info.get(a); const ib = info.get(b);
     const oa = ia.order !== null ? ia.order : Infinity;
     const ob = ib.order !== null ? ib.order : Infinity;
     if (oa !== ob) return oa - ob;
+    if (trunks.has(a)!==trunks.has(b)) return trunks.has(a) ? -1 : 1;
     if (ia.power !== ib.power) return ia.power ? -1 : 1;
     if (ia.power && ib.power && ia.w !== ib.w) return ib.w - ia.w;
     if (!ia.power && ia.sensitive !== ib.sensitive) return ia.sensitive ? -1 : 1;
@@ -986,6 +995,7 @@ export function routeDesign(design, geometry, opts = {}) {
 
   // 锁定网络直接标 already，不重布
   const ordered = orderedAll.filter((n) => !lockSet.has(n));
+  if (!onlySpec && trunks.size) S.reserveNecks(ordered.filter(n => trunks.has(n)).map(n => info.get(n)));
   const rank = new Map(ordered.map((n, i) => [n, i]));
 
   const results = new Map();
@@ -2214,7 +2224,7 @@ export function routeDesign(design, geometry, opts = {}) {
   const finalCtx = buildContext({ design: out, geometry });
   const teeInfo = inspectTeeJunctions(finalCtx);
   const existingTeardrops = (out.meta.layout && Array.isArray(out.meta.layout.teardrops)) ? clone(out.meta.layout.teardrops) : [];
-  const autoTeardrops = teeInfo.uncovered.map((t) => ({
+  const autoTeardrops = teeInfo.uncovered.filter(t => !lockSet.has(t.net)).map((t) => ({
     at: [r1(t.at[0]), r1(t.at[1])],
     net: t.net,
     layer: t.layer,

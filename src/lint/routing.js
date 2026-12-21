@@ -2,7 +2,7 @@
 import { rte019 } from './power-pins.js';
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
-import { ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
+import { declaredWidth, ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
 import { groundPlanes } from '../metrics/planes.js';
 import { protectionCircuit, WHOLE_BOARD_SHORT, WHOLE_BOARD_NOTE } from './power-nets.js';
 import { exposedPad } from './thermal.js';
@@ -76,11 +76,30 @@ function rte001(ctx) {
   return { status, evidence: [...head, ...items.map((i) => i[1]), '计算条件：外层、1 oz、ΔT = 10 °C'], fix: status === PASS ? null : '把这些走线加宽到 IPC-2221 计算值以上，并写进 nets、netClasses' };
 }
 
-/** 收窄豁免：比要求窄的线段，一端落在比要求窄的焊盘内，长度不超过焊盘长边。 */
-function neckExempt(ctx, s, required) {
-  return ctx.pads.some((p) => p.net === s.net && Math.min(p.w, p.h) < required
-    && (G.pointInRect(s.a, p.rect, 0.01) || G.pointInRect(s.b, p.rect, 0.01))
-    && G.dist(s.a, s.b) <= Math.max(p.w, p.h) + 1e-6);
+// 从细脚起按同层相接的窄段累计，拆开折线不能重置颈缩长度。
+function neckSegments(ctx, net, required, items) {
+  const thin = ctx.segments.filter(s => s.net === net && s.width < required - 1e-6);
+  const seen = new Set(), exempt = new Set();
+  for (const s of thin) {
+    if (seen.has(s)) continue;
+    const pad = ctx.pads.find(p => p.net === net && p.layers.includes(s.layer) && Math.min(p.w, p.h) < required
+      && (G.pointInRect(s.a, p.rect, 0.01) || G.pointInRect(s.b, p.rect, 0.01)));
+    if (!pad) continue;
+    const chain = [s];
+    seen.add(s);
+    for (const seg of chain) for (const next of thin) {
+      if (seen.has(next) || next.layer !== seg.layer) continue;
+      if ([seg.a, seg.b].some(a => G.dist(a, next.a) < 0.01 || G.dist(a, next.b) < 0.01)) {
+        seen.add(next);
+        chain.push(next);
+      }
+    }
+    const length = chain.reduce((sum, x) => sum + G.dist(x.a, x.b), 0);
+    const limit = ctx.powerUp.has(net) ? 40 : Math.max(pad.w, pad.h);
+    if (length <= limit + 1e-6) for (const seg of chain) exempt.add(seg);
+    else if (items) items.push([FAIL, `${net} 细脚颈缩 ${f1(length)} mil，超过 ${limit} mil，干线 ${required} mil`]);
+  }
+  return exempt;
 }
 
 /** WL-RTE-002 电源干线比信号线宽一级，并且全程同宽 */
@@ -102,7 +121,8 @@ function rte002(ctx) {
       const r = from && tos.length ? netGraph(ctx, p.net).shortest(from, tos) : null;
       if (!r) { items.push([UNKNOWN, `${label}：两端在 pcb.tracks 中没有连通`]); continue; }
       const segs = [...new Map(r.segments.map((s) => [`${s.ti}:${s.si}`, s])).values()];
-      const body = segs.filter((s) => !(s.width < req && neckExempt(ctx, s, req)));
+      const exempt = neckSegments(ctx, p.net, req);
+      const body = segs.filter((s) => !exempt.has(s));
       const thin = body.filter((s) => s.width < req - 1e-9);
       const widths = [...new Set(body.map((s) => s.width))].sort((a, b) => a - b);
       const sub = [];
@@ -139,6 +159,10 @@ function rte002(ctx) {
     }
   }
   if (items.length <= 1 && !ctx.layout.powerPaths.length) return na(['电源网络没有走线']);
+  for (const net of ctx.powerUp) {
+    const width = declaredWidth(ctx.design, net)?.width;
+    if (width) neckSegments(ctx, net, width, items);
+  }
   const status = combine(items.map((i) => i[0]));
   return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '电源干线统一为 ≥ max(20 mil, IPC-2221 计算值)，全程同宽，只在进入小焊盘时局部收窄；在 meta.layout.powerPaths 中声明主干，区分主干和支路' };
 }

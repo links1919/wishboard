@@ -84,6 +84,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
     const bbox = back ? mirror(p.占位框) : p.占位框;
     const { pads, pins } = footprint(p, back);
     const part = { id, ic: p.名称, value: p.值, pins };
+    if (p.locked || row.locked || row.锁定) part.locked = true;
     design.parts.push(part);
     geometry.footprints.push({ ref: id, bbox, bodyBBox: back ? mirror(p.本体框) : p.本体框, pads, title: p.封装 });
     refMap[`${id}.${id}`] = id;

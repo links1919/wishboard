@@ -3,6 +3,7 @@ import path from 'node:path';
 import { read } from '../util/atomic.js';
 import { boardDir, progress, inspect, pass } from '../stages/progress.js';
 import { choose, roles, updateNets, widths } from '../stages/nets.js';
+import { setLock } from '../stages/trunks.js';
 import { placeCtx } from './library.js';
 import { hasReview, reviewOf } from './place.js';
 import { confirmPlacement } from './placeflow.js';
@@ -26,13 +27,16 @@ export async function stages(ctx,messages,body,startService) {
     if (n !== 1 || !body.changes) throw Error('需要电路要点修改');
     if (body.action === 'net') updateNets(dir,body.changes,'作者');
     else choose(dir,body.changes);
+  } else if (body.action === 'lock' || body.action === 'unlock') {
+    if (n!==4 || p.已有PCB) throw Error('请在模块互连步骤设置网络锁');
+    setLock(dir,body.changes,body.action==='lock');
   } else if (body.action) throw Error('无效操作');
   const reviewDir = reviewOf(dir);
   if (body.open && !p.已有PCB && n > 1) {
     if (n < 4 && !ctx.placeDir) return { url:await startService(placeCtx(dir)) };
     if (n >= 4 && ctx.placeDir && hasReview(dir)) return { url:await startService({reviewDir,dir:path.join(reviewDir,'ui'),workDir:null}) };
   }
-  const stamp = [n,...['进度','电路要点','分组','板子','模块','placement','review/review','review/manual','design','geometry'].map(k =>
+  const stamp = [n,...['进度','电路要点','分组','板子','模块','route-plan','placement','review/review','review/manual','design','geometry'].map(k =>
     fs.statSync(file(k),{throwIfNoEntry:false})?.mtimeMs)].join(':');
   if (body.stamp === stamp && !body.action) return { unchanged:true };
   const result = { p, stamp, check:inspect(dir,n), waiting:n >= 4 && !!ctx.placeDir, review:hasReview(dir) };

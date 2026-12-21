@@ -1,3 +1,4 @@
+import { boardPlan, boardTrunks, setLock } from '../../stages/trunks.js';
 import { assist } from '../../assist.js';
 // wish route：布线、比较（compare）、按线段修改（edit）、最差位置清单（hotspots）与预览（preview）。
 import fs from 'node:fs';
@@ -236,7 +237,15 @@ async function runReview(argv, io) {
       const { assemble } = await import('../../exam/run.js');
       const { load, read } = await import('../../exam/pack.js');
       try {
+        const dir = path.join(a.place,'review');
         const ex = assemble(load(a.place),read(path.join(a.place,'placement.json')));
+        a.plan = boardPlan(a.place,a.plan ? read(a.plan) : null);
+        if (fs.existsSync(path.join(dir,'review.json')) && fs.existsSync(path.join(a.place,'进度.json'))) {
+          const result = await mod.reviewTry({dir,expectedPlace:ex.design.pcb.place,goal:'按当前网络锁整板重布',plan:a.plan || {version:1},noPng:a['no-png']});
+          io.stdout(a.json ? JSON.stringify(result) : mod.formatReviewTry(result));
+          return result.ok ? 0 : 1;
+        }
+        if (fs.existsSync(path.join(a.place,'进度.json'))) ex.design.meta.wishboard.trunks = boardTrunks(a.place);
         Object.assign(a,{ design:ex.design, geometry:ex.geometry, dir:path.join(a.place,'review') });
       } catch (e) { throw new InputError(e.message); }
     }
@@ -389,6 +398,14 @@ async function runReview(argv, io) {
 
 async function routeCmd(argv, io) {
   const sub = argv[0];
+  if (sub === 'lock' || sub === 'unlock') {
+    const a = parseArgs(argv.slice(1),{values:['place','net']});
+    if (!a.place || !a.net) throw new InputError('需要 --place <板目录> --net <网络名>');
+    try { setLock(a.place,a.net,sub==='lock'); }
+    catch (e) { throw new InputError(e.message); }
+    io.stdout(a.net+(sub==='lock'?' 已锁定':' 已解锁'));
+    return 0;
+  }
   if (sub === 'compare') return runCompare(argv.slice(1), io);
   if (sub === 'edit') return runEdit(argv.slice(1), io);
   if (sub === 'hotspots') return runHotspots(argv.slice(1), io);
@@ -422,6 +439,11 @@ async function routeCmd(argv, io) {
   const geometry = loadGeometry(a.geometry);
   const { routeDesign, routeVariants, formatRoute, formatExplain, renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } = await import('../../route/index.js');
   const wb = design.meta && design.meta.wishboard;
+  const parent = path.dirname(path.resolve(a.design));
+  if (wb?.trunks) {
+    const root = path.basename(path.dirname(parent))==='review' ? path.dirname(path.dirname(parent)) : parent;
+    planDoc = boardPlan(root,planDoc);
+  }
   const routeOpts = {
     stripTracks: !!a['strip-tracks'], nets, release, plan: planDoc, only: a.only || null,
     params, fanout: !a['no-fanout'], stitch: !a['no-stitch'],
@@ -467,6 +489,7 @@ export const command = {
   summary: '离线布线器与改线工具：多方案布线、review 复查回路、plan-check、compare、hotspots、edit、preview',
   usage: [
     'node bin/wish.js route --design <d.json> --geometry <g.json> [--variants 1..6] [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks]',
+    'node bin/wish.js route lock|unlock --place <板目录> --net <网络名>',
     'node bin/wish.js route review start --place <板目录> [--variants N]',
     'node bin/wish.js route review <start|show|try|pick|done> (--dir <目录> | --work <工作目录>) [...]',
     'node bin/wish.js route plan-check <route-plan.json> --design <d.json> --geometry <g.json> [--json]',

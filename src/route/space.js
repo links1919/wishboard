@@ -6,7 +6,7 @@ import { sensitiveZones } from '../lint/zones.js';
 import * as G from '../geom/index.js';
 import { buildObstacles, querySegment, shapeBBox, ObstacleIndex } from '../drc-lite/geometry.js';
 import { buildContext } from '../lint/context.js';
-import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, diagMargin } from './grid.js';
+import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, rasterMargin } from './grid.js';
 import { resolveProvenance, isManualSource } from './provenance.js';
 
 const COPPER = new Set(['pad', 'track', 'via']);
@@ -123,6 +123,59 @@ export class Space {
     return o.net ? this.codeOf(o.net) : MULTI;
   }
 
+  // 先给密脚电源预留恢复全宽的位置，避免相邻信号直出后封死唯一入口。
+  reserveNecks(infos) {
+    const exits = [];
+    for (const {net,w,wn,layers} of infos) {
+      if (!wn || !this.ctx.powerUp.has(net)) continue;
+      for (const x of this.padObs) {
+        const narrow = Math.min(x.w,x.h);
+        if (x.net!==net || narrow>=w || x.layers.length!==1) continue;
+        const choices = this.stubs(x,{net,w,wn:Math.max(wn,narrow),layers,role:'source',supply:true});
+        if (!choices.length || choices.some(s => s.d!==choices[0].d)) continue;
+        const s = choices[Math.floor(choices.length/2)];
+        const via = layers.length===2 && this.neckVia(s,net,'source',choices.length>1);
+        const at = via?.P || s.P;
+        exits.push({id:'出口 '+s.pad,kind:'exit',net,layers:[s.L],
+          shape:{type:'circle',c:at,r:(via ? this.via.D : w)/2}});
+        // 同排紧邻的信号脚也要能绕开宽线。给其让出最靠近焊盘的平行通道。
+        const axis = DX[s.d] ? 1 : 0;
+        const step = this.grid.step, width = Number(this.rules.trackWidth);
+        const dist = Math.ceil(((via ? this.via.D : w)/2+this.clearance+width/2)/step)*step;
+        for (const q of this.padObs) {
+          if (q.ref!==x.ref || !q.net || q.net===net || q.net==='NC' || this.isGround(q.net)) continue;
+          const offset = q.center[axis]-x.center[axis];
+          if (!offset || Math.abs(offset)>3*dist || (Math.abs(offset)>=dist && Math.abs(offset)<2*dist) || Math.abs(q.center[1-axis]-x.center[1-axis])>step) continue;
+          let pos = [...at];
+          if (Math.abs(offset)<dist) pos[axis]+=Math.sign(offset)*dist;
+          else {
+            // 再外侧的引脚至少要能直出一格，再向两侧错开。
+            const d = Math.max(q.w,q.h)/2+step;
+            pos = q.center.map((v,i) => Math.round((v+d*[DX[s.d],DY[s.d]][i])/step)*step);
+          }
+          if (this.checkFixed(q.net,s.L,pos,pos,width).length) continue;
+          exits.push({id:'相邻出口 '+q.ref+'.'+q.num,kind:'exit',net:q.net,layers:[s.L],
+            shape:{type:'circle',c:pos,r:width/2}});
+        }
+      }
+    }
+    if (!exits.length) return;
+    this.fixedObs.push(...exits);
+    this._fixedIdx = null;
+    this.widths.clear();
+    this.buildVia();
+  }
+
+  neckVia(s,net,role,extend) {
+    const d = role==='source' ? s.d : (s.d+4)%8;
+    for (let delta=extend ? Math.floor(this.grid.step/2) : 0;delta<=Math.min(this.grid.step,this.via.D/2);delta+=.25) {
+      const P = [s.P[0]+delta*DX[d],s.P[1]+delta*DY[d]], len = G.dist(s.T,P);
+      if (len>Math.min(40,this.p.neckLength) || G.dist(P,s.P)>this.via.D/2) break;
+      if (this.checkVia(net,P).length || this.check(net,s.L,s.T,P,s.width).length) continue;
+      return {...s,P,len,via:true};
+    }
+  }
+
   /** 线宽 w 的表（没有就建）。 */
   width(w) {
     const key = Math.round(w * 1000) / 1000;
@@ -135,7 +188,7 @@ export class Space {
       if (o.kind === 'keepout') {
         if (!o.prohibit.some((x) => TRACK_BAN.includes(x))) continue;
         rasterize(g, fixed, o, this.obsCode(o), key / 2 - slack, this.gndCode);
-      } else if (COPPER.has(o.kind)) rasterize(g, fixed, o, this.obsCode(o), this.clearance + key / 2 - slack, this.gndCode);
+      } else if (COPPER.has(o.kind) || o.kind==='exit') rasterize(g, fixed, o, this.obsCode(o), this.clearance + key / 2 - slack, this.gndCode);
     }
     for (const z of this.zones) rasterizeZone(g, fixed, z.shape, z.owners, key / 2 - slack, this.gndCode);
     const entry = { w: key, fixed, live: fixed.slice() };
@@ -160,7 +213,7 @@ export class Space {
         if (o.prohibit.some((x) => VIA_BAN.includes(x))) flat(o, this.obsCode(o), D / 2);
         continue;
       }
-      if (!COPPER.has(o.kind)) continue;
+      if (!COPPER.has(o.kind) && o.kind!=='exit') continue;
       flat(o, this.obsCode(o), this.clearance + D / 2);
       if (o.kind === 'pad') flat(o, MULTI, D / 2 + this.p.sameNetViaToPad);
     }
@@ -457,11 +510,11 @@ export class Space {
     const e = this.width(wKey);
     const slack = Number(this.p.rasterSlack) || 0;
     const R = this.clearance + e.w / 2 - slack;
-    const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
     const stamp = this._dedupStamp;
     const gen = ++this._dedupGen;
     const list = [];
     for (const o of entry.obs) {
+      const m = rasterMargin(o.shape,R,g.step);
       for (const L of o.layers) {
         if (L !== 1 && L !== 2) continue;
         const off = (L - 1) * g.N;
@@ -904,7 +957,18 @@ export class Space {
         const narrow = Math.min(x.w, x.h);
         if (busy.has(`${x.ref}.${x.num}`)) continue;
         if (!o.neckAll && o.w <= narrow + 1e-9 && direct.has(`${x.ref}.${x.num}`)) continue;
-        for (const s of this.stubs(x, o)) push({ L: s.L, c: s.c, mask: s.mask, cost: layerEntry(s.L) + s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
+        const supply = this.ctx.powerUp.has(o.net) && narrow < o.w;
+        const wn = supply ? Math.max(o.wn,narrow) : o.wn;
+        const stubs = this.stubs(x,{...o,wn,supply});
+        for (const s of stubs) push({ L: s.L, c: s.c, mask: s.mask, cost: layerEntry(s.L) + s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
+        if (supply && stubs.length && o.layers.length===2 && !this.plan?.avoid?.length) {
+          const s = stubs[Math.floor(stubs.length/2)], L = 3-s.L;
+          if (!cellLegal((L-1)*g.N,s.c)) continue;
+          // 容不下全宽转弯时，在颈缩末端换层。孔心沿出线方向微调，底层端点必须仍在孔盘内。
+          const stub = this.neckVia(s,o.net,o.role,stubs.length>1);
+          if (stub) push({L,c:s.c,mask:255,cost:layerEntry(L)+this.p.cost.via+stub.len*(1+this.p.cost.neck),
+            stub,at:s.P,isTee:false});
+        }
       }
       return [...byKey.values()];
     }
@@ -925,7 +989,7 @@ export class Space {
     const fullTab = o.useFixed ? fullW.fixed : fullW.live;
     const hardAvoidTrack = o.hardAvoidTrack || null;
     const avoidTrack = o.avoidTrack || null;
-    const Lmax = Math.min(this.p.neckLength, Math.max(x.w, x.h));
+    const Lmax = Math.min(this.p.neckLength, o.supply ? 40 : Math.max(x.w, x.h));
     const res = new Map();
     const b = shapeBBox(x.shape);
     const { i1, i2, j1, j2 } = g.range(b.x1, b.y1, b.x2, b.y2);
@@ -964,7 +1028,10 @@ export class Space {
               const len = k * stepLen;
               const key = `${L}:${c}`;
               const prev = res.get(key);
-              if (prev && prev.len <= len) break;
+              if (prev && prev.len <= len) {
+                if (o.supply) continue;
+                break;
+              }
               const A = o.role === 'source' ? T : P; const B = o.role === 'source' ? P : T;
               const chk = o.useFixed ? this.checkFixed(o.net, L, A, B, o.wn) : this.check(o.net, L, A, B, o.wn);
               if (chk.length) break;
@@ -972,7 +1039,8 @@ export class Space {
               const dd = o.role === 'source' ? d : (d + 4) % 8;
               const mask = (1 << dd) | (1 << ((dd + 1) % 8)) | (1 << ((dd + 7) % 8));
               res.set(key, { L, c, T, P, d: dd, len, width: o.wn, pad: `${x.ref}.${x.num}`, mask });
-              break;
+              // 密脚并排出线时，第一个全宽点可能挡住相邻引脚，允许再直走几格。
+              if (!o.supply) break;
             }
           }
       }

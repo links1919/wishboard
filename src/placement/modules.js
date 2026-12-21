@@ -93,7 +93,7 @@ export function placeModules(data,groups,input,previous=[]) {
     let row = rows.find(r => r.ref===m.主件);
     if (!row) rows.push(row={ref:m.主件});
     m.row = row;
-    if (row.locked || row.锁定) {
+    if (row.locked || row.锁定 || data.parts.some(p => p.位号===row.ref && p.locked)) {
       if (!located(row)) failed.push(row.ref);
       else {
         const box = shift(m.local,row);

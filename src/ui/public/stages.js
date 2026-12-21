@@ -51,6 +51,18 @@ async function showStage({poll,n,action,changes,open} = {}) {
     if (!item.ok) line.append(element('small',item.detail),element('code',item.command));
     gate.append(line);
   }
+  if (check.trunks?.length) {
+    const list = element('details');
+    list.open = true;
+    list.append(element('summary',`干线 · ${check.trunks.filter(t => t.connected).length}/${check.trunks.length} 已通`));
+    for (const {net,connected,locked} of check.trunks) {
+      const row = element('div',net+' · '+(connected?'已通':'未通')+(locked?' · 已锁 ':' '));
+      row.className = connected?'met':'unmet';
+      row.append(button(locked?'解锁':'锁定',() => stageAction({n,action:locked?'unlock':'lock',changes:net})));
+      list.append(row);
+    }
+    gate.append(list);
+  }
   const active = p.当前 === n && p.步骤[n-1].状态 === '进行中';
   const next = button(!active ? p.步骤[n-1].状态 : n === 3 ? '摆放确认，开始布线' : n === 5 ? '这一步过关，完成检查' : '这一步过关，进入下一步', async () => {
     next.disabled = true;

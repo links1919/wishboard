@@ -777,11 +777,13 @@ export function buildPieces(S, P, res, opts = {}) {
   });
   if (src.stub) {
     const s = src.stub;
+    if (s.via) vias.unshift({at:s.P});
     tracks.unshift({ layer: s.L, width: s.width, points: [pt(s.T), pt(s.P)], kind: 'neck' });
     necks.push({ pad: s.pad, layer: s.L, from: pt(s.T), to: pt(s.P), width: s.width, length: r3(s.len) });
   }
   if (tgt.stub) {
     const s = tgt.stub;
+    if (s.via) vias.push({at:s.P});
     tracks.push({ layer: s.L, width: s.width, points: [pt(s.P), pt(s.T)], kind: 'neck' });
     necks.push({ pad: s.pad, layer: s.L, from: pt(s.P), to: pt(s.T), width: s.width, length: r3(s.len) });
   }

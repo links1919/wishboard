@@ -25,6 +25,8 @@ function initial(data,input,groups,{only,side,targets={}}) {
   const holes = board.安装孔.map(({ref:id,at:[x,y],pad}) => ({id,kind:'mountingHole',pads:[{layers:[1,2]}],
     bbox:G.rect(x-pad/2,y-pad/2,x+pad/2,y+pad/2)}));
   const s = {parts,board,holes,side,targets,ctx:buildContext({design}),fixed:new Map(),cache:new Map(),clearance:CRYSTAL_CLEARANCE};
+  s.locked = new Set([...data.parts.filter(p => p.locked).map(p => p.位号),
+    ...input.filter(r => r.locked || r.锁定).map(r => r.ref)]);
   for (const r of input.filter(complete)) s.fixed.set(r.ref,placed(s,r));
   if (!targets || typeof targets!=='object' || Array.isArray(targets)) throw Error('--targets 应为位号到目标引脚的对象');
   for (const [id,target] of Object.entries(targets)) {
@@ -40,7 +42,7 @@ function jobsFor(s,groups,opts,reasons) {
   const jobs = [];
   function schedule(main,units,independent=false) {
     const refs = new Set([main,...units.flatMap(u => u.ids)]);
-    const move = [...refs].filter(id => id!==main && (!s.fixed.has(id) || opts.redo || opts.side || s.targets[id]));
+    const move = [...refs].filter(id => id!==main && !s.locked.has(id) && (!s.fixed.has(id) || opts.redo || opts.side || s.targets[id]));
     if (!move.length) return;
     if (!s.fixed.has(main)) {
       for (const u of units) for (const id of u.ids) if (!s.fixed.has(id)) reasons.set(id,independent?'独立小组须先摆一件':`主件 ${main} 未摆`);
@@ -210,6 +212,7 @@ export function moveGroup(data,input,groups,opts) {
   if (rotate!==undefined && ![90,180,270].includes(+rotate)) throw Error('--rotate 限 90、180、270');
   const angle = +(rotate || 0), x = +pair[0]+(by?origin.x:0), y = +pair[1]+(by?origin.y:0);
   const refs = new Set(confirmedGroups(groups).find(g => g.main===main).refs);
+  for (const id of refs) if (s.locked.has(id)) throw Error(id+' 已锁定，不能整组移动');
   function transform(c) {
     for (const ref of refs) if (s.fixed.has(ref)) {
       const r = s.fixed.get(ref).row, [dx,dy] = G.rotate(r.x-origin.x,r.y-origin.y,angle);
