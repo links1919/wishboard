@@ -165,7 +165,7 @@ function officialGate(projectFile, designFile, { requireOfficial, skillOptions }
  *   - 第 8 步在 state.json 里是 pending（design.json 改过后被作废）→ 旧结果已过期，整关跳过，等第 8 步重做。
  * 不通过的条件与第 8 步一致：PCB DRC 有违规、原理图 DRC 有 fatal/error、铺铜网络没有全部连通。
  */
-function clientGate(work) {
+export function clientGate(work) {
   const reports = path.join(work, 'reports');
   const read = (name) => { const r = readJsonFile(path.join(reports, name)); return r.ok ? r.data : null; };
   const [pcb, sch, pour] = [read('pcb-drc.json'), read('sch-drc.json'), read('pour.json')];

@@ -76,17 +76,24 @@ function pwr002(ctx) {
   const floor = Number(ctx.pcbRules.trackWidth);
   const ok = [];
   const bad = [];
+  const problems = [];
   for (const [net, how] of set) {
     const w = declaredWidth(ctx.design, net);
     if (!w) bad.push(`${net}（${how}）没有在 nets 中声明 width 或 class`);
-    else if (w.width <= floor) bad.push(`${net}（${how}）声明 ${w.width} mil（${w.via}），不大于全局 trackWidth ${floor} mil`);
-    else ok.push(`${net} ${w.width} mil（${w.via}）`);
+    // 已确认的局部电源默认就用板规 trackWidth，其他供电和地仍须大于它。
+    else if (w.width < floor || (w.width === floor && !ctx.localPower?.has(net))) {
+      bad.push(`${net}（${how}）声明 ${w.width} mil（${w.via}），不满足全局 trackWidth ${floor} mil 的供电要求`);
+    } else {
+      ok.push(`${net} ${w.width} mil（${w.via}）`);
+      continue;
+    }
+    problems.push({net,text:bad.at(-1)});
   }
   const ev = [];
   if (!ctx.design.nets && !ctx.design.netClasses) ev.push('design.json 没有 nets 和 netClasses');
   if (bad.length) ev.push(`未声明或声明无效：${bad.join('；')}`);
   if (ok.length) ev.push(`已声明：${ok.join('；')}`);
-  if (bad.length) return fail(ev, '用 node bin/wish.js trace-width --design design.json --out <new.json> 生成 netClasses 和 nets，核对后替换');
+  if (bad.length) return { ...fail(ev, '用 node bin/wish.js trace-width --design design.json --out <new.json> 生成 netClasses 和 nets，核对后替换'), problems };
   return pass(ev);
 }
 

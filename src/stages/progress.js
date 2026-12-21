@@ -6,10 +6,10 @@ import { check, positionedFrame } from '../exam/placement.js';
 import { moduleCheck } from '../placement/modules.js';
 import { layoutChecks } from '../placement/checks.js';
 import { confirmedGroups } from '../placement/confirmed.js';
-import { loadReviewState, loadVersionGeometry, manualHead } from '../route/review.js';
+import { currentBoard } from './current.js';
+export { applyRoles } from './current.js';
+import { finishInput, finishLint, currentReport } from './finish.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
-import { runLint } from '../lint/index.js';
-import { loadRules, DEFAULT_RULES } from '../lint/load.js';
 import { boardTrunks, boardPlan, lockedNets } from './trunks.js';
 import { pending } from './nets.js';
 
@@ -66,54 +66,36 @@ function placement(dir, n, add) {
 }
 
 function routed(dir,n,add) {
-  const review = path.join(dir,'review'), exists = fs.existsSync(path.join(review,'review.json'));
   const start = 'wish route review start --place <板目录>';
-  let design, geometry;
-  if (exists) {
-    const state = loadReviewState(review), id = state.current;
-    if (!/^(v\d+|alt[12])$/.test(id) || !Object.hasOwn(state.versions,id)) throw Error('无效复查版本');
-    design = read(path.join(review,id,'design.json'));
-    geometry = loadVersionGeometry(review,id);
-    if (manualHead(review,state)?.cursor) add('手动修改已保存',['仍有草稿'],'先在看板保存，再运行 wish stage check');
-  } else if (n === 5) {
-    design = read(path.join(dir,'design.json'));
-    geometry = read(path.join(dir,'geometry.json'));
-  }
-  let trunks;
+  const board = currentBoard(dir,n===5);
+  const {design,geometry,draft} = board;
+  if (draft) add('手动修改已保存',['仍有草稿'],'先在看板保存，再运行 wish stage check');
   const missing = ['缺少复查版本'], ready = design && geometry;
-  if (n === 4) {
-    add('已有复查版本',ready ? [] : missing,start);
-    const open = ready ? connectivity(design,geometry).unconnected : missing;
-    const locks = lockedNets(boardPlan(dir));
-    trunks = boardTrunks(dir).map(net => ({net,connected:!!ready && !open.includes(net),locked:locks.has(net)}));
-    add('干线全部布通',ready ? trunks.filter(t => !t.connected).map(t => t.net) : missing,start);
-    add('全部网络布通',open,start);
-  } else {
-    if (ready) applyRoles(dir,design);
-    add('lint must 失败为 0',ready ? must(runLint({design,geometry,rulesDoc:loadRules(DEFAULT_RULES)}).results) : missing,
-      !ready ? start : exists ? 'wish lint-pcb --design <当前版本>/design.json --geometry <复查目录>/geometry.json' :
-        'wish lint-pcb --design <板目录>/design.json --geometry <板目录>/geometry.json');
+  if (n === 5) {
+    const cmd = 'wish stage finish --board <板目录>';
+    if (!ready) { add('已有 PCB 或复查版本',missing,start); return {}; }
+    const input = finishInput(dir,board);
+    const report = currentReport(dir,input);
+    add('lint must 失败为 0',must(finishLint(input)),cmd);
+    const errors = runDrcLite(design,geometry).errors;
+    add('drc-lite 错误为 0',errors.length ? [errors.length+' 处'] : [],cmd);
+    add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
+    return {report};
   }
+  add('已有复查版本',ready ? [] : missing,start);
+  const open = ready ? connectivity(design,geometry).unconnected : missing;
+  const locks = lockedNets(boardPlan(dir));
+  const trunks = boardTrunks(dir).map(net => ({net,connected:!!ready && !open.includes(net),locked:locks.has(net)}));
+  add('干线全部布通',ready ? trunks.filter(t => !t.connected).map(t => t.net) : missing,start);
+  add('全部网络布通',open,start);
   const errors = ready && runDrcLite(design,geometry).errors;
   add('drc-lite 错误为 0',!ready ? missing : errors.length ? [`${errors.length} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
-  return trunks;
-}
-
-// 检查使用最新角色；不回写导入底稿或历史版本。
-export function applyRoles(dir,design) {
-  const entries = read(path.join(dir,'电路要点.json'))?.网络;
-  if (!entries) return;
-  for (const [name,e] of Object.entries(entries)) if (e.状态 === '确定') {
-    if (e.线宽) {
-      (design.powers ??= {})[name] = e.角色 === '地' ? 'down' : 'up';
-      (design.nets ??= {})[name] = { ...design.nets[name], width:e.线宽 };
-    } else delete design.powers?.[name];
-  }
+  return {trunks};
 }
 
 export function inspect(dir,n) {
   const p = progress(dir), items = [];
-  let plan,trunks;
+  let plan,routing;
   n ??= p.当前;
   if (!valid(n)) throw Error('步骤必须是 1～5');
   const add = (label, problems, command) => items.push({ label, ok:!problems.length, detail:problems.join('、'), command });
@@ -130,8 +112,8 @@ export function inspect(dir,n) {
     const board = p.已有PCB ? b?.board : b;
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
   } else if (n <= 3) plan = placement(dir,n,add);
-  else trunks = routed(dir,n,add);
-  return { n, name:names[n-1], items, plan, trunks, ok:items.every(item => item.ok) };
+  else routing = routed(dir,n,add);
+  return { n, name:names[n-1], items, plan, ...routing, ok:items.every(item => item.ok) };
 }
 export function pass(dir,who,expected) {
   return lockedSync(file(dir), () => {

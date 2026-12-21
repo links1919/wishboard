@@ -1,6 +1,6 @@
 // wish lint-pcb：按 rules.json 检查布局质量。
 import path from 'node:path';
-import { applyRoles } from '../../stages/progress.js';
+import { applyRoles } from '../../stages/current.js';
 import { parseArgs } from '../args.js';
 import { confirmedGroups } from '../../placement/confirmed.js';
 import { InputError, readJson, loadDesign, loadGeometry, loadRules, DEFAULT_RULES, displayPath } from '../../lint/load.js';
@@ -21,7 +21,7 @@ function lintPcb(argv, io) {
   const rulesFile = a.rules || DEFAULT_RULES;
   const design = loadDesign(a.design);
   const dir = path.dirname(path.resolve(a.design));
-  applyRoles(/^(v\d+|alt[12])$/.test(path.basename(dir)) && path.basename(path.dirname(dir)) === 'review' ? path.resolve(dir,'../..') : dir,design);
+  const localPower = applyRoles(/^(v\d+|alt[12])$/.test(path.basename(dir)) && path.basename(path.dirname(dir)) === 'review' ? path.resolve(dir,'../..') : dir,design);
   const geometry = a.geometry ? loadGeometry(a.geometry) : null;
   const rulesDoc = loadRules(rulesFile);
   let groups;
@@ -30,7 +30,7 @@ function lintPcb(argv, io) {
     try { groups = confirmedGroups(data); }
     catch { throw new InputError('分组文件格式错误，请使用 place group 生成的分组.json'); }
   }
-  const report = runLint({ design, geometry, rulesDoc, only, groups, assist: a.assist });
+  const report = runLint({ design, geometry, localPower, rulesDoc, only, groups, assist: a.assist });
   if (!geometry) report.notes.unshift('没有提供 --geometry：需要焊盘和器件外框的规则给出“无法判断”');
   for (const w of report.warnings) io.stderr(`警告：${w}`);
   const cmd = ['node bin/wish.js lint-pcb', `--design ${displayPath(a.design)}`]

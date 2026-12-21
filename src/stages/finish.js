@@ -1,0 +1,91 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { read, save, lockedSync } from '../util/atomic.js';
+import { runLint } from '../lint/index.js';
+import { loadRules, DEFAULT_RULES } from '../lint/load.js';
+import { runDrcLite, connectivity } from '../drc-lite/check.js';
+import { stitchVias } from '../floorplan/expand.js';
+import { pcbProject } from '../client/pcb-project.js';
+import { verifyPcb } from '../client/finish.js';
+import { currentBoard, applyRoles } from './current.js';
+import { boardPlan, lockedNets } from './trunks.js';
+import { lintIssues, writeReport } from './final-report.js';
+
+export function finishInput(dir,board = currentBoard(dir)) {
+  const locks = lockedNets(boardPlan(dir));
+  const signature = createHash('sha256').update(JSON.stringify([board,[...locks],
+    read(path.join(dir,'电路要点.json'))?.网络])).digest('hex');
+  const localPower = board.design && applyRoles(dir,board.design);
+  return {...board,signature,locks,localPower};
+}
+
+export function currentReport(dir,input) {
+  const report = read(path.join(dir,'终审报告.json'));
+  if (report?.signature !== input.signature) return null;
+  if (report.ok && (!report.out || !fs.existsSync(report.out) ||
+      !fs.existsSync(path.join(path.dirname(report.out),'pcb/PCB1.epcb2')))) return null;
+  return report;
+}
+
+export function finishLint({design,geometry,localPower}) {
+  return runLint({design,geometry,localPower,rulesDoc:loadRules(DEFAULT_RULES)}).results
+    .filter(r=>r.severity==='must' && r.status==='fail');
+}
+
+function drcIssues(design,geometry) {
+  const errors = runDrcLite(design,geometry).errors.map(e=>({
+    rule:e.code,at:e.at,text:e.text,step:e.code==='DL-03' ? 3 : 4,
+    net:[e.a,e.b].map(s=>s.match(/（(.+?)）/)?.[1]).filter(Boolean).join('/'),
+    refs:[e.a,e.b].filter(s=>s.startsWith('pad ')).map(s=>s.slice(4).split('（')[0])
+  }));
+  for (const net of connectivity(design,geometry).unconnected)
+    errors.push({rule:'drc-lite 连通',net,step:4,text:'网络未通，回布线视图检查断点'});
+  return errors;
+}
+
+// 只改内存中的交付副本，工程按次隔离。终审不改变进度和复查版本。
+export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
+  return lockedSync(path.join(dir,'终审报告.json'),()=>{
+    const input = finishInput(dir);
+    const {design,geometry,draft,locks} = input;
+    const steps = [];
+    let name = 'lint must', out;
+    const pass = detail => steps.push({name,status:'通过',detail});
+    function stop(issues,status='未通过',detail=issues.length+' 项') {
+      steps.push({name,status,detail});
+      return writeReport(dir,input,{steps,issues,out,stop:name});
+    }
+    try {
+      if (draft || !design || !geometry) throw Error(draft ? '请先保存手动草稿' : '缺少复查版本或底稿');
+      const bad = finishLint(input);
+      if (bad.length) return stop(lintIssues(bad));
+      pass('失败 0');
+      name = 'drc-lite';
+      const errors = drcIssues(design,geometry);
+      if (errors.length) return stop(errors);
+      pass('错误 0，未通 0');
+      name = '地缝合孔';
+      const vias = design.pcb.vias ??= [];
+      const before = vias.length;
+      stitchVias(design,geometry,{finish:true,lockedNets:locks});
+      pass('新增 '+(vias.length-before)+' 个');
+      name = '导出嘉立创工程';
+      const work = fs.mkdtempSync(path.join(dir,'交付-'));
+      fs.mkdirSync(path.join(work,'reports'));
+      save(path.join(work,'design.json'),design);
+      out = exportProject(path.join(work,'project'),design,geometry);
+      if (!out) throw Error('没有生成工程');
+      pass('独立 PCB 工程');
+      name = '客户端 PCB DRC 和铺铜连通';
+      const check = verify(work,design,geometry);
+      if (check.skipped) return stop([{rule:name,step:5,text:'请打开嘉立创专业版后重跑。'+check.reason}],'未跑',check.reason);
+      if (check.issues.length) return stop(check.issues,'未通过',check.summary);
+      if (finishInput(dir).signature !== input.signature) throw Error('检查期间板子已变化，请重新终审');
+      pass(check.summary);
+    } catch (e) {
+      return stop([{rule:name,step:draft || !design || !geometry ? 4 : 5,text:e.message}]);
+    }
+    return writeReport(dir,input,{steps,issues:[],out});
+  });
+}

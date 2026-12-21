@@ -1,6 +1,35 @@
 'use strict';
 let selectedStep, currentStep, stepStamp, fetchingStep = false, onlyPending = false;
-let modulePlan;
+let modulePlan, finalReport;
+function markFinal() {
+  svg.querySelector('.finalMarks')?.remove();
+  if (!finalReport || page.place || comparing) return;
+  const group = vector('g',{class:'finalMarks','pointer-events':'none'});
+  for (const {no,at} of finalReport.issues) {
+    if (at) group.append(badge(no,'#bb232f',...xy(...at),13/svg.getScreenCTM().a));
+  }
+  svg.append(group);
+}
+function showFinal(gate,report) {
+  const heading = element('h3','终审报告 · '+report.version);
+  gate.append(heading,element('strong',report.conclusion));
+  for (const s of report.steps) gate.append(element('div',[s.name,s.status,s.detail].join(' · ')));
+  if (report.out) gate.append(element('code',report.out));
+  for (const i of report.issues) {
+    const row = button(i.line,()=>{
+      if (!i.at) return fit();
+      focusSelection([...i.at,...i.at]);
+    });
+    row.className = 'finalIssue';
+    gate.append(row);
+  }
+  if (report.issues.length) heading.append(button('复制给 AI',async ()=>{
+    try {
+      await navigator.clipboard.writeText([report.conclusion,...report.issues.map(i=>i.line)].join('\n'));
+      notice('已复制终审未通过项');
+    } catch { notice('复制失败，请允许访问剪贴板'); }
+  }));
+}
 function paintModules(layer) {
   if (!modulePlan) return;
   for (const {x1,y1,x2,y2,ref} of [...modulePlan.boxes,...modulePlan.overlaps]) {
@@ -26,6 +55,8 @@ async function showStage({poll,n,action,changes,open} = {}) {
   currentStep = p.当前;
   selectedStep = n;
   modulePlan = check.plan;
+  finalReport = check.report;
+  markFinal();
   if (page.place) paintRatsnest();
   stepStamp = stamp;
   document.body.classList.add('staged');
@@ -45,7 +76,8 @@ async function showStage({poll,n,action,changes,open} = {}) {
   gate.replaceChildren(title);
   if (n === 2 && !p.已有PCB) gate.append(element('p','先摆主件和接口，给周围的小件留出位置。'));
   if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 运行 route review start，生成复查版本。'));
-  for (const item of check.items) {
+  if (finalReport) showFinal(gate,finalReport);
+  else for (const item of check.items) {
     const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label);
     line.className = item.ok ? 'met' : 'unmet';
     if (!item.ok) line.append(element('small',item.detail),element('code',item.command));

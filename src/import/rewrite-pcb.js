@@ -49,7 +49,7 @@ function placements(r, d, abs) {
   return moves;
 }
 
-function region(k, abs) {
+export function region(k, abs) {
   const layers = k.layers === 'all' ? [1, 2] : k.layers;
   if (!layers?.length || layers.length !== new Set(layers).size || !Array.isArray(layers) || layers.some(l => ![1, 2].includes(l)) ||
       !k.prohibit?.length || k.prohibit.some(t => !['POUR', 'TRACK', 'VIA', 'COMPONENT'].includes(t))) {

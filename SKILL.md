@@ -20,6 +20,7 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
 4. **模块互连**：收到决定后 `wish route review start --place B`，切换到 `wish ui wait --dir B/review`。`wish route review show --dir B/review` 逐题复查。当前版全通、drc-lite 零错误后由用户确认。
    `wish route lock|unlock --place B --net <网络名>` 锁定或解锁网络。
 5. **检查交付**：`wish stage check --board B --stage 5` 复核当前版。lint must 失败和 drc-lite 错误都是零，用户确认后再交付。
+   `wish stage finish --board B` 生成终审报告和嘉立创 PCB 工程，客户端未跑不能过关。
 
 摆放只改请求里的出发副本，`wish place propose --place B --request r1 --issue 1 --file 新摆放.json`；`wish ui reply --place B --request r1 --file reply.json` 写明 `placement` 编号，等待用户选择。
 

@@ -42,7 +42,7 @@ export function summarize(results) {
  * @param {boolean} [p.placementOnly] 只运行摆放阶段可判定的子项
  * @param {string[]} [p.only] 只检查这些规则 ID
  */
-export function runLint({ design, geometry = null, rulesDoc, only = null, placementOnly = false, groups, assist = false }) {
+export function runLint({ design, geometry = null, rulesDoc, only = null, placementOnly = false, groups, assist = false, localPower }) {
   const warnings = registryWarnings(rulesDoc);
   let rules = rulesDoc.rules;
   if (only && only.length) {
@@ -56,6 +56,7 @@ export function runLint({ design, geometry = null, rulesDoc, only = null, placem
   ctx.placementOnly = placementOnly;
   ctx.groups = groups;
   ctx.assist = assist;
+  ctx.localPower = localPower;
   const results = [];
   for (const rule of rules) {
     const base = { id: rule.id, title: rule.title, category: rule.category, priority: rule.priority, severity: rule.severity };
@@ -83,6 +84,7 @@ export function runLint({ design, geometry = null, rulesDoc, only = null, placem
       ...(severity !== rule.severity ? { severityDeclared: rule.severity } : {}),
       status: r.status,
       evidence: r.evidence || [],
+      ...(r.problems && { problems:r.problems }),
       fix: r.fix || null
     });
   }

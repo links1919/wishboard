@@ -40,6 +40,7 @@ function showView() {
   if (comparing) return;
   const pixels = svg.getScreenCTM().a;
   if (draft) mark(svg, draft.issues, draft.active, pixels);
+  markFinal();
   svg.querySelector('.numbers').setAttribute('display', pixels >= 1.1 ? 'inline' : 'none');
 }
 function fit() {

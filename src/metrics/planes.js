@@ -37,7 +37,7 @@ function evalLayer(layer, obstacles, { W, H, r }, rules, isGround, opts = {}) {
       }
     }
   }
-  let count = 0; let max = 0; let total = 0; let dead = 0; let area = 0; let liveCells = 0;
+  let count = 0; let max = 0; let total = 0; let dead = 0; let deadCells = 0;
   for (let i = 0; i < cells.length; i += 1) {
     if (cells[i] === 1) continue;
     const queue = [i];
@@ -56,19 +56,20 @@ function evalLayer(layer, obstacles, { W, H, r }, rules, isGround, opts = {}) {
     count += 1;
     total += n;
     max = Math.max(max, n);
-    if (live) liveCells += n;
-    else { dead += 1; area += n * step * step; }
+    if (!live) { dead += 1; deadCells += n; }
   }
   const pourableArea = total * step * step;
-  const liveArea = liveCells * step * step;
+  // 比例和面积共用整数格数，固定五位精度，避免动态舍入把有死铜的层报成 1。
+  const share = cells => total ? Math.round(cells * 100000 / total) / 100000 : null;
+  const liveCells = total - deadCells;
   return {
     layer,
     islands: count,
-    maxShare: total ? G.round(max / total, 5) : null,
-    liveShare: total ? G.round(liveCells / total, 5) : null,
+    maxShare: share(max),
+    liveShare: share(liveCells),
     deadCount: dead,
-    deadArea_mil2: area,
-    liveArea_mil2: liveArea,
+    deadArea_mil2: deadCells * step * step,
+    liveArea_mil2: liveCells * step * step,
     pourableArea_mil2: pourableArea,
     totalCells: total
   };

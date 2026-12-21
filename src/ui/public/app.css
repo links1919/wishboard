@@ -226,6 +226,9 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #gate h2 button, #gate code { font-size: 12px; color: var(--muted); }
 #gate div { padding: 3px 0; overflow-wrap: anywhere; }
 #gate small, #gate code { display: block; padding-left: 17px; }
+#gate h3 { display:flex; align-items:center; justify-content:space-between; margin:6px 0; }
+#gate code { overflow-wrap:anywhere; }
+#gate .finalIssue { display:block; width:100%; margin:6px 0; text-align:left; white-space:normal; overflow-wrap:anywhere; color:#a32832; }
 .unmet { color: #9b5105; }
 #passStep { width: 100%; margin-top: 12px; }
 #passStep:disabled { background: #e3e9eb; color: #5d7179; }

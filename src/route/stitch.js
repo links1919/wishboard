@@ -159,7 +159,7 @@ export function stitchGroundVias(design, geometry, opts = {}) {
     minViaSpacing: 40,
     minViaSpacingSource: 'D(24) + 2*clearance(12) 上取整至 40 mil（最低电气下限 D + clearance = 30 mil）'
   };
-  if (!gndNet || !geometry) {
+  if (!gndNet || !geometry || opts.lockedNets?.has(gndNet)) {
     if (opts.detailOut) Object.assign(opts.detailOut, emptyRes);
     return emptyRes;
   }
@@ -203,7 +203,8 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   const ungroundableIslands = [];
 
   /** 按真实几何检查 (x, y) 是否能放一个 GND 缝合过孔（两层均有可铺地铜 + 间距/板边/禁布/焊盘/孔距全部合规）。 */
-  const canPlace = (x, y, spacing = minViaSpacing) => {
+  const canPlace = (x, y, spacing = minViaSpacing, diameter = D) => {
+    const D = diameter;
     const rx = r1(x); const ry = r1(y);
     if (rx <= edgeClearance + D / 2 - 1e-6 || rx >= W - edgeClearance - D / 2 + 1e-6) return false;
     if (ry <= edgeClearance + D / 2 - 1e-6 || ry >= H - edgeClearance - D / 2 + 1e-6) return false;
@@ -245,9 +246,9 @@ export function stitchGroundVias(design, geometry, opts = {}) {
     return true;
   };
 
-  const placeVia = (x, y, category) => {
+  const placeVia = (x, y, category, diameter = D) => {
     const rx = r1(x); const ry = r1(y);
-    const viaObj = { net: gndNet, at: [rx, ry], diameter: D, drill };
+    const viaObj = { net: gndNet, at: [rx, ry], diameter, drill };
     design.pcb.vias.push(viaObj);
     gndVias.push([rx, ry]);
     byCategory[category] = (byCategory[category] || 0) + 1;
@@ -481,6 +482,24 @@ export function stitchGroundVias(design, geometry, opts = {}) {
     .filter((p) => ctx.isGround(p.net) && p.layers.length === 1)
     .sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]);
   for (const gp of gndPads) {
+    // 终审时，隔着异网铜的近孔不能给小岛接地。按直通铜带找同侧孔位，
+    // 常规孔放不下才按板规最小环宽试孔，保留原钻径、间距及焊盘避让。
+    if (opts.finish && gp.net === gndNet) {
+      const clear = b => !querySegment(obsIdx,{layer:gp.layers[0],net:gndNet,a:gp.at,b,width:6},
+        clearance,{board,edgeClearance,isGround:ctx.isGround}).length;
+      if (gndVias.some(v => G.dist(v,gp.at) <= padRadius && clear(v))) continue;
+      const [cx,cy] = gp.at.map(Math.round);
+      const spots = [];
+      for (let y=cy-50;y<=cy+50;y++) for (let x=cx-50;x<=cx+50;x++) {
+        const dist = G.dist([x,y],gp.at);
+        if (dist <= 50) spots.push({x,y,dist});
+      }
+      spots.sort((a,b) => a.dist-b.dist);
+      for (const diameter of new Set([D,Math.min(D,drill+2*rules.minRing)])) {
+        const hit = spots.find(({x,y}) => canPlace(x,y,deadViaSpacing,diameter) && clear([x,y]));
+        if (hit) { placeVia(hit.x,hit.y,'gnd_pad',diameter); break; }
+      }
+    }
     if (hasGndViaWithin(gp.at, padRadius)) continue;
     const win = { x1: gp.at[0] - padRadius, y1: gp.at[1] - padRadius, x2: gp.at[0] + padRadius, y2: gp.at[1] + padRadius };
     const hit = findBestInRect(win, gp.at, fineStep, minViaSpacing, (x, y) => G.dist([x, y], gp.at) <= padRadius + 1e-6);

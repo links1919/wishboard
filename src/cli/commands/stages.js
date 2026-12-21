@@ -33,6 +33,12 @@ async function execute(name,argv,io) {
     const entries = op === 'show' ? read(path.join(dir,'电路要点.json')).网络 : updateNets(dir,a.file ? read(a.file) : undefined);
     const items = Object.entries(entries).sort(([,x],[,y]) => (x.状态 === '确定') - (y.状态 === '确定'));
     io.stdout(items.map(([n,e]) => `${e.状态} ${n}：${e.角色}${e.线宽 ? ` ${e.线宽} mil` : ''} · ${e.来源} · ${e.理由}`).join('\n') || '没有关键网络');
+  } else if (op === 'finish') {
+    const {finish} = await import('../../stages/finish.js');
+    const result = finish(dir);
+    io.stdout([result.conclusion,...result.steps.map(s=>[s.name,s.status,s.detail].join(' · ')),
+      ...result.issues.map(i=>i.line),result.out,path.join(dir,'终审报告.md')].filter(Boolean).join('\n'));
+    return result.ok ? 0 : 1;
   } else if (op === 'check') {
     const c = inspect(dir,a.stage === undefined ? undefined : Number(a.stage));
     io.stdout([`第 ${c.n} 步 ${c.name}`,...c.items.map(i => `${i.ok ? '通过' : '未通过'} · ${i.label}` + (i.ok ? '' : `：${i.detail}；${i.command}`))].join('\n'));
@@ -40,13 +46,13 @@ async function execute(name,argv,io) {
   } else if (op === 'pass') io.stdout(pass(dir,'用户（命令行）',p.当前));
   else if (op === 'back') io.stdout(status(back(dir,Number(a.to))));
   else if (op === 'status') io.stdout(status(p));
-  else throw Error('需要 status、check、pass 或 back');
+  else throw Error('需要 status、check、finish、pass 或 back');
   return 0;
 }
 export const commands = [
   ['new','从原理图副本在“我的板子”里建板',['<副本.epro2> [--board 板名]'],'board.epro2'],
   ['nets','建议、查看或确认电路要点',['suggest --board <目录>','show --board <目录>','set --board <目录> --file 角色.json'],'show --board work/board'],
-  ['stage','画板五步：查看、检查、确认或退回',['status --board <目录>','check --board <目录> [--stage N]','pass --board <目录>','back --board <目录> --to N'],'status --board work/board']
+  ['stage','画板五步：查看、检查、终审、确认或退回',['status --board <目录>','check --board <目录> [--stage N]','finish --board <目录>','pass --board <目录>','back --board <目录> --to N'],'status --board work/board']
 ].map(([name,summary,forms,example]) => ({ name,summary,usage:forms.map(s => `node bin/wish.js ${name} ${s}`),
   options:[name === 'new' ? '--board 板名：多板工程必填' : '--board 目录：含进度.json 的板目录，详见 docs/stages.md'],
   examples:[`node bin/wish.js ${name} ${example}`],exit:'0 成功；1 检查未通过；2 输入或操作错误',

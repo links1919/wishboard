@@ -15,6 +15,8 @@ import { initialize } from '../src/stages/create.js';
 import { suggest, updateNets, choose } from '../src/stages/nets.js';
 import { initial, progress, pass, back, inspect, boardDir } from '../src/stages/progress.js';
 import { stages } from '../src/ui/stages.js';
+import { finish } from '../src/stages/finish.js';
+import { stitchVias } from '../src/floorplan/expand.js';
 
 const fixture = 'test/fixtures/adc-module', rails = ['$2N42','$2N43','$2N45','$2N46','$2N49','$2N52'];
 function temp(t) {
@@ -146,6 +148,16 @@ test('看懂电路→模块落位→小件就位：重检、孔位、布局、�
   assert.throws(() => pass(dir,'作者'),/主件/);
 });
 
+const delivery = {
+  exportProject(dir) {
+    fs.mkdirSync(path.join(dir,'pcb'),{recursive:true});
+    fs.writeFileSync(path.join(dir,'pcb/PCB1.epcb2'),'fixture');
+    const file = path.join(dir,'WishBoard.eprj3');
+    fs.writeFileSync(file,'fixture');
+    return file;
+  },
+  verify:()=>({issues:[],summary:'DRC 0，飞线 0'})
+};
 function routed(t) {
   const dir = temp(t), p = initial();
   for (const s of p.步骤.slice(0,3)) s.状态 = '已过关';
@@ -174,8 +186,87 @@ test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
   design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
   design.pcb.place.MH1 = [450,470,0];
   replace(tracks);
+  assert.throws(() => pass(dir,'作者'),/终审未跑/);
+  assert.equal(finish(dir,delivery).ok,true);
+  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/可以下单.*[\s\S]*WishBoard.eprj3/);
+  assert.equal(progress(dir).步骤[4].状态,'进行中');
+  replace([]);
+  assert.throws(() => pass(dir,'作者'),/终审未跑或已过期/);
+  replace(tracks);
   assert.match(pass(dir,'作者'),/完成/);
   assert.throws(() => pass(dir,'作者'),/已完成/);
+});
+
+test('终审首项失败即停止，宽度问题带位号、网络、坐标、编号圈及修法', t => {
+  const {dir,design} = routed(t);
+  design.powers = {SIG:'up'};
+  put(dir,'review/v0/design',design);
+  const before = get(dir,'进度');
+  const r = finish(dir,delivery);
+  assert.equal(r.stop,'lint must');
+  assert.equal(r.steps.length,1);
+  assert.ok(!fs.readdirSync(dir).some(n=>n.startsWith('交付-')));
+  const issue = r.issues.find(i=>i.rule==='WL-PWR-002');
+  assert.match(issue.line,/#\d+ · WL-PWR-002 · R1.1 \/ SIG · \(200, 250\) mil · 回第 1 步 .*线宽/);
+  assert.ok(fs.readFileSync(path.join(dir,'终审整板.svg'),'utf8').includes('>'+issue.no+'</text></g>'));
+  assert.equal(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8').split('\n').filter(l=>l.includes(issue.line)).length,1);
+  assert.deepEqual(get(dir,'进度'),before);
+  assert.deepEqual(get(dir,'review/v0/design'),design);
+});
+
+test('仅已确认的局部电源可用板规默认宽度，导出失败不运行客户端', t => {
+  const {dir,design} = routed(t);
+  design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
+  design.pcb.place.MH1 = [450,470,0];
+  design.pcb.rules = {trackWidth:10};
+  put(dir,'review/v0/design',design);
+  const role = (角色,线宽) => put(dir,'电路要点',{网络:{SIG:{状态:'确定',角色,线宽}}});
+  role('电源',10);
+  assert.equal(finish(dir,delivery).stop,'lint must');
+  role('局部电源',9);
+  assert.equal(finish(dir,delivery).stop,'lint must');
+  role('局部电源',10);
+  let ran = false;
+  const report = finish(dir,{exportProject(){throw Error('输出不可写');},verify(){ran=true;}});
+  assert.equal(report.stop,'导出嘉立创工程');
+  assert.match(report.issues[0].line,/输出不可写/);
+  assert.equal(ran,false);
+});
+
+test('终审打地孔保留锁网，未锁地时仍补孔', t => {
+  const {dir,design} = routed(t);
+  const geometry = get(dir,'review/geometry');
+  design.powers = {GND:'down'};
+  const before = structuredClone(design.pcb);
+  assert.equal(stitchVias(design,geometry,{finish:true,lockedNets:new Set(['GND'])}),0);
+  assert.deepEqual(design.pcb,before);
+  assert.ok(stitchVias(design,geometry,{finish:true,lockedNets:new Set(['SIG'])})>0);
+  assert.deepEqual(design.pcb.tracks,before.tracks);
+  assert.ok(design.pcb.vias.every(v=>v.net==='GND'));
+});
+
+test('断网停在 drc-lite，客户端未开记未跑，不可过关', async t => {
+  const {dir,design,tracks} = routed(t);
+  design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
+  design.pcb.place.MH1 = [450,470,0];
+  put(dir,'review/v0/design',design);
+  pass(dir,'作者');
+  put(dir,'review/v0/design',{...design,pcb:{...design.pcb,tracks:[]}});
+  const r = finish(dir,delivery);
+  assert.equal(r.stop,'drc-lite');
+  assert.equal(r.issues[0].net,'SIG');
+  assert.equal(r.issues[0].step,4);
+  put(dir,'review/v0/design',{...design,pcb:{...design.pcb,tracks}});
+  const old = process.env.WISH_NO_CLIENT;
+  process.env.WISH_NO_CLIENT = '1';
+  t.after(()=>{ if (old===undefined) delete process.env.WISH_NO_CLIENT; else process.env.WISH_NO_CLIENT=old; });
+  const absent = finish(dir,{exportProject:delivery.exportProject});
+  assert.equal(absent.ok,false);
+  assert.equal(absent.steps.at(-1).status,'未跑');
+  assert.throws(()=>pass(dir,'作者'),/未跑/);
+  const {check} = await stages({reviewDir:path.join(dir,'review')},null,{n:5});
+  assert.equal(check.report.conclusion,absent.conclusion);
+  assert.equal(check.ok,false);
 });
 
 test('已有 PCB 要核对网表和板框，跳过 2～4，退回不取消跳过；拒绝异常进度', t => {
