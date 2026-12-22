@@ -360,6 +360,7 @@ test('摆放确认：有错误、有未决的方案时不能点；确认后给 A
   const entered = await web.post('enter', web.session());
   assert.equal(entered.http, 200);
   assert.match(entered.url, /^http:\/\/127\.0\.0\.1:\d+\/open\//);
+  await runUi('stop', { dir: path.join(dir, 'review') }, { stdout() {}, stderr() {} });
   // 布线开始以后又改了摆放：必须重新 route review start，页面不自己重布。
   await web.post('edit', { ...web.session(), action: { type: 'move', refs: [rows[1].ref], delta: [0, 10] } });
   st = await web.state();
