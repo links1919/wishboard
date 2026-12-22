@@ -58,7 +58,7 @@ export function populateBlank(bytes,r,design,dir) {
   for (const p of design.meta?.layout?.pours ?? []) {
     const [x,y,u,v] = p.outline ?? [0,0,design.board.width,design.board.height];
     for (const layerId of p.layers ?? [1,2]) lines.push(E.pcbPourLine({netName:p.net,layerId,
-      path:[x,y,'L',u,y,u,v,x,v,x,y],name:p.net+' L'+layerId,ticketBase:0}));
+      path:[[x,y,'L',u,y,u,v,x,v,x,y]],name:p.net+' L'+layerId,ticketBase:0}));
   }
   E.renumberMainDoc(lines,r.pcb ? -1 : E.lastDocHeadIndex(lines));
   const text = before+lines.join('\n')+'\n'+after;

@@ -16,6 +16,7 @@ import { buildContext } from '../lint/context.js';
 import { buildObstacles, ObstacleIndex, querySegment, shapeBBox } from '../drc-lite/geometry.js';
 import { pointShapeDist } from './grid.js';
 import { DEFAULTS } from './params.js';
+import { groundGroups } from './ground.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const POUR_PROHIBIT = ['POUR', 'COPPER', 'PLANE', 'FILL'];
@@ -274,7 +275,7 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   };
 
   /** 在矩形区域内按细网格收集距目标点 center 最近的合法候补点。 */
-  const findBestInRect = (rect, center, step, spacing, extraFilter = null) => {
+  const findBestInRect = (rect, center, step, spacing, extraFilter = null, diameter = D) => {
     const x1 = Math.max(edgeClearance + D / 2, Math.floor(rect.x1 / step) * step);
     const y1 = Math.max(edgeClearance + D / 2, Math.floor(rect.y1 / step) * step);
     const x2 = Math.min(W - edgeClearance - D / 2, Math.ceil(rect.x2 / step) * step);
@@ -290,7 +291,7 @@ export function stitchGroundVias(design, geometry, opts = {}) {
     }
     cands.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
     for (const c of cands) {
-      if (canPlace(c.x, c.y, spacing)) return [c.x, c.y];
+      if (canPlace(c.x, c.y, spacing, diameter)) return [c.x, c.y];
     }
     return null;
   };
@@ -524,6 +525,38 @@ export function stitchGroundVias(design, geometry, opts = {}) {
       }
       const hit = findBestInRect(cell, [cx, cy], fineStep, gridMinSpacing);
       if (hit) placeVia(hit[0], hit[1], 'grid_fill');
+    }
+  }
+
+  if (opts.pourRules && pourGround?.net === gndNet) {
+    const {groups,layers} = groundGroups(design,geometry,pourGround,opts.pourRules);
+    const main = groups[0];
+    for (const island of groups.slice(1)) {
+      // 只有孔位两面分别落在目标岛和主地上，才算能补通。
+      let bridged = false;
+      search: for (const diameter of new Set([D,Math.min(D,drill+2*rules.minRing)])) for (const {at:[x,y]} of island.items) {
+        const hit = findBestInRect({x1:x-150,y1:y-150,x2:x+150,y2:y+150},[x,y],1,deadViaSpacing,(u,v)=>{
+          const ids = layers.map(at=>at([u,v]));
+          return ids.includes(main.id) && ids.includes(island.id);
+        },diameter);
+        if (hit) { placeVia(...hit,'dead_copper',diameter); bridged = true; break search; }
+      }
+      if (bridged) continue;
+      const pairs = island.items.flatMap(a=>main.items.filter(b=>b.kind==='via')
+        .map(b=>({a,b,d:G.dist(a.at,b.at)}))).filter(p=>p.d<=150).sort((a,b)=>a.d-b.d);
+      link: for (const {a,b} of pairs) for (const layer of a.layers) {
+        const [x,y] = a.at, [u,v] = b.at;
+        const d = Math.min(Math.abs(x-u),Math.abs(y-v));
+        const dx = Math.sign(u-x)*d, dy = Math.sign(v-y)*d;
+        for (const mid of [[x+dx,y+dy],[u-dx,v-dy]]) {
+          const points = G.dist(a.at,mid)<0.01 || G.dist(mid,b.at)<0.01 ? [a.at,b.at] : [a.at,mid,b.at];
+          const width = rules.trackWidth || 10;
+          if (points.slice(1).some((end,i)=>querySegment(obsIdx,{layer,net:gndNet,a:points[i],b:end,width},
+            clearance,{board,edgeClearance,isGround:ctx.isGround}).length)) continue;
+          design.pcb.tracks.push({net:gndNet,layer,width,points});
+          break link;
+        }
+      }
     }
   }
 

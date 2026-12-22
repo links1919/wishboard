@@ -16,6 +16,7 @@ import { suggest, updateNets, choose } from '../src/stages/nets.js';
 import { initial, progress, pass, back, inspect, boardDir } from '../src/stages/progress.js';
 import { stages } from '../src/ui/stages.js';
 import { finish } from '../src/stages/finish.js';
+import { writeReport } from '../src/stages/final-report.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 
 const fixture = 'test/fixtures/adc-module', rails = ['$2N42','$2N43','$2N45','$2N46','$2N49','$2N52'];
@@ -90,8 +91,10 @@ test('模块按归属预留空间，检查重叠、板边和孔，候选保留�
   Object.assign(u,{来源:'作者',宽:u.宽+10});
   put(dir,'模块',modules);
   assert.throws(() => modulesFile(dir,path.join(dir,'placement.json')),/覆盖/);
-  const {out,failed} = modulesFile(dir);
+  const {out,failed,feedback} = modulesFile(dir);
   assert.deepEqual(failed,[]);
+  assert.match(feedback,/整板快速试布 .*非地过孔 .*未通干线.*过孔较多/);
+  assert.equal(fs.existsSync(path.join(dir,'review')),false);
   assert.deepEqual(get(dir,'placement'),rows);
   assert.deepEqual(get(dir,'模块'),modules);
   const next = read(out);
@@ -129,6 +132,9 @@ test('看懂电路→模块落位→小件就位：重检、孔位、布局、�
   const legal = structuredClone(seed);
   for (const r of legal) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
   put(dir,'placement',legal);
+  const caps = arrange(data,legal,groups).details.layout.results.find(r => r.id==='WL-PWR-001');
+  assert.equal(caps.status,'pass');
+  assert.ok(caps.evidence.some(line => line.includes('C96') && line.includes('U1.20')));
   pass(dir,'作者');
   assert.throws(() => pass(dir,'作者'),/确定成员/);
   const {rows,summary} = arrange(data,seed,groups);
@@ -169,6 +175,16 @@ function routed(t) {
   initReviewFromRouted({reviewDir:path.join(dir,'review'),designObj:design,geometryObj:geometry});
   return {dir,design,tracks};
 }
+test('客户端网表差异要求从原理图导入变更，其他 DRC 仍回布线', t => {
+  const issues = ['Netlist Error','Import Changes','Safe Spacing'].map(rule => ({rule,step:4,text:rule}));
+  const report = writeReport(temp(t),{version:'v0'},{issues,stop:'客户端',steps:[{status:'未通过'}]});
+  assert.equal(report.ok,false);
+  for (const i of report.issues.slice(0,2)) {
+    assert.match(i.line,/在嘉立创里打开 PCB，从原理图导入变更，核对后重跑/);
+    assert.doesNotMatch(i.line,/回第 4 步/);
+  }
+  assert.match(report.issues[2].line,/回第 4 步/);
+});
 test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
   const {dir,design,tracks} = routed(t);
   const replace = lines => put(dir,'review/v0/design',{...design,pcb:{...design.pcb,tracks:lines}});

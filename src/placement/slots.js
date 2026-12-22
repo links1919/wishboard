@@ -2,7 +2,7 @@ import * as G from '../geom/index.js';
 import { edges,end } from './edges.js';
 import { mirror } from '../exam/placement.js';
 import { partClearance,spacingViolation } from '../lint/dfm.js';
-import { CRYSTAL_LIMIT,ZONE_MARGIN,LOAD_TOLERANCE } from '../lint/zones.js';
+import { CRYSTAL_LIMIT,ZONE_MARGIN,LOAD_TOLERANCE,DECOUPLING_TARGET } from '../lint/zones.js';
 import { crystalClearance } from '../lint/signal.js';
 import { pairs,pin,capacitance,natural,lanes,blocks,supply } from './links.js';
 
@@ -416,13 +416,39 @@ function rowPlans(s,plans,variant,channels) {
       if (!turn && line.filter(p => p.cap && p.link.rank===1).length>=2) {
         // 并排电源脚沿边再错开一个网格。
         for (const p of line) { p.base+=10; p.aim+=5; }
-      } else if (!turn && tight) {
+      } else if (tight) {
         for (const p of line) p.base+=up(trackWidth+clearance);
       }
       line.sort((a,b) => Number(b.cap)-Number(a.cap));
     }
   }
   return [...edges.values()].flat();
+}
+
+// 等同行的支路落定，再单独把首颗去耦换到内排，避免把串阻推到信号出口。
+function closerSlot(s,plan,channels) {
+  const {id,anchor,link,edge:e} = plan, old = s.fixed.get(id);
+  if (!old || G.dist(old.pads.find(p => pin(p)===pin(link.a)).at,link.b.at)<=DECOUPLING_TARGET) return;
+  const o = orient(s,id,old.row.side,e,link,false);
+  const pad = o.pads.find(p => pin(p)===pin(link.a));
+  const n = up(Math.max(plan.base,extent(anchor,e)+20+inner(o,e)));
+  const fits = fit(s,o);
+  const exits = channels.filter(l => edges(s,anchor,l.a)[0].name===e.name);
+  let best;
+  for (const d of offsets(DECOUPLING_TARGET)) {
+    const at = point(e,n,snap(plan.t)+d);
+    const distance = G.dist(pad.at.map((v,i) => v+at[i]),link.b.at);
+    if (distance>DECOUPLING_TARGET || !fits(...at)) continue;
+    const bbox = shift(o.bbox,...at);
+    const clearance = Math.min(DECOUPLING_TARGET,...exits.filter(l => supply(s.ctx,l.net))
+      .map(l => G.segRectDist(l.a,l.b,bbox)-l.radius));
+    const cost = exits.filter(l => blocks({...o,bbox},l)).length*1000+distance-2*clearance;
+    if (!best || cost<best.cost) best = {cost,at};
+  }
+  if (best) {
+    s.items.splice(s.items.findIndex(r => r.ref===id),1);
+    put(s,o,best.at,link,1,'径向',e);
+  }
 }
 
 export function generate(s,job,variant) {
@@ -451,7 +477,8 @@ export function generate(s,job,variant) {
     const batch = plans.filter(p => p.link.rank===rank || p.cap || p.filter);
     const envelope = {bbox:G.rect(0,0,s.board.width,s.board.height),pads:[]};
     const outgoing = lanes(s.ctx,root,[envelope],[...s.fixed.values()],refs);
-    for (const p of rowPlans(s,batch,variant,outgoing)) {
+    const ordered = rowPlans(s,batch,variant,outgoing);
+    for (const p of ordered) {
       const members = [...refs].filter(k => k!==main && k!==p.id).map(k => s.fixed.get(k)).filter(Boolean);
       const channels = lanes(s.ctx,root,[...members,envelope],[...s.fixed.values()],refs);
       const free = job.independent || !p.filter && ['跨电源','地连接'].includes(p.unit.类型);
@@ -459,6 +486,8 @@ export function generate(s,job,variant) {
       if (best) best.save(); else fail(s,p.id);
       todo.delete(p.id);
     }
+    for (const p of ordered) if (p.cap && !p.first && p.link.rank===1 && !job.independent)
+      closerSlot(s,p,outgoing);
   }
   for (const id of todo) fail(s,id,'没有可用的相连目标引脚');
 }

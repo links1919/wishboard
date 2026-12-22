@@ -36,6 +36,9 @@ test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t
   const back = importProject(out);
   assert.ok(back.cmp.ok);
   assert.deepEqual(back.pcb.comps.map(c=>c.uid),src.sch.parts.map(p=>p.uid));
+  // 铺铜边界多套一层数组，否则嘉立创重铺时出错。
+  assert.ok(back.pcb.pours.length);
+  assert.ok(back.pcb.pours.every(p=>Array.isArray(p.path[0])));
 });
 
 test('终审写回保留底稿丝印', t => {

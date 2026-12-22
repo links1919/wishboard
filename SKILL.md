@@ -15,7 +15,8 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
 
 1. **看懂电路**：读 `B/电路要点.md`；`wish nets show --board B` 查看建议，核对引脚后用 `wish nets set --board B --file 角色.json` 写理由。`wish place group --place B --choose 选择.json` 定归属。无待定、无未处理、板框有效，由用户确认。
 2. **模块落位**：先摆主件和接口，`wish place check --place B` 核对。主件摆放合法、安装孔合规后由用户确认。
-   `wish place modules --place B [--out 候选.json]` 生成模块让位候选，保留当前摆放。
+   `wish place modules --place B [--file 主件种子.json] [--out 候选.json]` 生成模块让位候选，保留当前摆放。
+   第 2、3 步可用 `wish place try --place B --file 候选.json` 看整板快速试布、未通干线和多孔网所属模块。缺的小件在内存里试摆，不写复查版本。快速试布限制搜索量，最终以第 4 步为准。
 3. **小件就位**：`wish place arrange --place B --file 出发摆放.json --out 新摆放.json` 试摆。成员摆放合法、布局 must 失败为零，等用户点“摆放确认，开始布线”。
 4. **模块互连**：收到决定后 `wish route review start --place B`，切换到 `wish ui wait --dir B/review`。`wish route review show --dir B/review` 逐题复查。当前版全通、drc-lite 零错误后由用户确认。
    `wish route lock|unlock --place B --net <网络名>` 锁定或解锁网络。

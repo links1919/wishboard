@@ -8,7 +8,7 @@ import { confirmedGroups } from './confirmed.js';
 import { layoutChecks } from './checks.js';
 import { lanes,conflicts,pin,blocks } from './links.js';
 import { through,placed,generate } from './slots.js';
-import { trial } from './trial.js';
+import { trial,boardTrial,trialText } from './trial.js';
 
 const complete = r => Number.isFinite(r?.x) && Number.isFinite(r.y) && [0,90,180,270].includes(r.rot) && ['top','bottom'].includes(r.side);
 const variants = [{margin:0},{margin:10,reverse:true},{margin:0,turn:true},{margin:0,compact:true},{margin:0,turn:true,shift:-60},{margin:0,turn:true,shift:60,flip:true}];
@@ -192,6 +192,19 @@ function retryDecoupling(s,data,jobs,results,before,result,opts) {
   return first;
 }
 
+// 两步共用同一把尺。候选必须齐件、合法，不用去耦退步换取少打过孔。
+export function chooseBoard(data,groups,candidates,roles) {
+  const valid = candidates.filter(c => !check(data,c.rows).length);
+  if (!valid.length) return candidates[0];
+  const quality = c => c.details.layout.results.reduce((n,r) =>
+    n + (r.status!=='fail' ? 0 : r.severity==='must' ? 2 : Number(r.id==='WL-PWR-001')),0);
+  const best = Math.min(...valid.map(quality));
+  const pool = valid.filter(c => quality(c)===best);
+  for (const c of pool) c.details.board = boardTrial(data,groups,c.rows,roles);
+  const compare = (a,b) => b.connected-a.connected || a.vias-b.vias;
+  return pool.sort((a,b) => compare(a.details.board,b.details.board))[0];
+}
+
 export function arrange(data,input,groups,opts={}) {
   const s = initial(data,input,groups,opts), reasons = new Map();
   const jobs = jobsFor(s,groups,opts,reasons), results = [];
@@ -199,7 +212,27 @@ export function arrange(data,input,groups,opts={}) {
     const before = s.fixed, result = select(s,data,job,opts);
     results.push(retryDecoupling(s,data,jobs,results,before,result,opts) || result);
   }
-  return finish(s,data,input,groups,results,reasons,opts);
+  const base = finish(s,data,input,groups,results,reasons,opts);
+  if (!opts.wholeBoard || check(data,base.rows).length) return base;
+  const candidates = [base];
+  // 只换一组，优先比较端子多的组。其他组不重摆，仍要复核全板的间距和净空。
+  const jobsBySize = results.slice().sort((a,b) => b.chosen.items.length-a.chosen.items.length);
+  for (const r of jobsBySize) {
+    for (const c of r.candidates.slice(1)) {
+      if (candidates.length>=3) break;
+      if (c.score[0] || c.score[1] || c.must.length || c.back>r.chosen.back || c.items.length!==r.chosen.items.length) continue;
+      const fixed = new Map(s.fixed);
+      for (const {ref,x,y,rot,side} of c.items) fixed.set(ref,placed(s,{ref,x,y,rot,side}));
+      const all = [...fixed.values(),...s.holes], moved = new Set(c.items.map(p => p.ref));
+      if (spacingPairs(all).some(pair => pair.some(p => moved.has(p.id))) ||
+          all.some(p => p.kind==='crystal' && crystalClearance(p,all,s.ctx).conflicts().some(q => moved.has(p.id) || moved.has(q.id)))) continue;
+      const alt = results.map(x => x===r ? {...r,chosen:c,reason:'整板试布择优'} : x);
+      candidates.push(finish({...s,fixed},data,input,groups,alt,new Map(reasons),opts));
+    }
+  }
+  const winner = chooseBoard(data,groups,candidates,opts.roles);
+  winner.summary = trialText(winner.details.board)+'\n'+winner.summary;
+  return winner;
 }
 
 export function moveGroup(data,input,groups,opts) {

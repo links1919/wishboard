@@ -15,7 +15,9 @@ function locate(issues,design,geometry) {
   const pads = design && geometry ? buildContext({design,geometry}).pads : [];
   const aliases = design?.meta?.wishboard?.import?.netAliases || {};
   return issues.map((item,i) => {
-    const {rule,text,step} = item;
+    const {rule,text} = item;
+    const netlist = /Netlist Error|Import Changes/i.test([rule,item.type,text].join(' '));
+    const step = netlist ? 5 : item.step;
     const refs = item.refs?.length ? item.refs : Object.keys(design?.pcb.place || {}).filter(ref =>
       text.split(/[^\w]+/).includes(ref));
     const net = item.net || Object.keys(design?.nets || {}).find(n=>text.includes('（'+n+'）'));
@@ -28,7 +30,8 @@ function locate(issues,design,geometry) {
     const position = at ? '('+at.join(', ')+') mil' : '全板';
     const fix = rule === 'WL-PWR-002' && actual !== net
       ? `。若确认 ${net} 是 ${actual} 的别名，在设计副本的 nets.${net}.width 填入 ${actual} 的已确认线宽（mil），再运行终审` : '';
-    const line = clean(`#${i+1} · ${rule} · ${ref} / ${name} · ${position} · 回第 ${step} 步 · ${text}${fix}`);
+    const action = netlist ? '在嘉立创里打开 PCB，从原理图导入变更，核对后重跑' : `回第 ${step} 步`;
+    const line = clean(`#${i+1} · ${rule} · ${ref} / ${name} · ${position} · ${action} · ${text}${fix}`);
     return {no:i+1,rule,ref,net:name,at,step,line};
   });
 }

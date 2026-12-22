@@ -4,6 +4,37 @@ import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
 import { findPad } from '../lint/netgraph.js';
 import { leads,pin,width,supply } from './links.js';
+import { frame } from '../exam/placement.js';
+import { routeDesign } from '../route/router.js';
+import { connectivity } from '../drc-lite/check.js';
+import { confirmedGroups } from './confirmed.js';
+import { trunkNets } from '../stages/trunks.js';
+
+// 仅在新展开的副本上顺序布一遍，不建复查版、不改线宽和净距。
+export function boardTrial(data,groups,rows,roles) {
+  const {design,geometry} = frame(data,rows);
+  const trunks = design.meta.wishboard.trunks = trunkNets(data.nets,groups,roles);
+  const {design:r} = routeDesign(design,geometry,{context:'standalone',optimize:false,
+    params:{maxNegotiate:0,maxRipup:0,maxExpansions:350000}});
+  const c = connectivity(r,geometry), signal = n => r.powers[n]!=='down';
+  const total = c.nets.filter(n => signal(n.net)).length, open = c.unconnected.filter(signal);
+  const owner = new Map(confirmedGroups(groups).flatMap(g => g.refs.map(id => [id,g.main])));
+  const counts = new Map();
+  for (const {net} of r.pcb.vias) if (signal(net)) counts.set(net,(counts.get(net)||0)+1);
+  const top = [...counts].sort((a,b) => b[1]-a[1]).slice(0,5).map(([net,vias]) => {
+    const pins = data.nets.find(n => n.网络===net).引脚;
+    const modules = [...new Set(pins.map(p => owner.get(p.split('.')[0])).filter(Boolean))];
+    return {net,vias,modules};
+  });
+  return {connected:total-open.length,total,vias:[...counts.values()].reduce((a,b) => a+b,0),
+    open,missed:open.filter(n => trunks.includes(n)),top};
+}
+
+export function trialText(t) {
+  if (!t) return '整板试布跳过，缺少完整合法摆放';
+  const hot = t.top.map(n => n.net+' '+n.vias+' 孔（'+n.modules.join('、')+'）');
+  return `整板快速试布 ${t.connected}/${t.total}，非地过孔 ${t.vias}，未通干线：${t.missed.join('、') || '无'}；过孔较多：${hot.join('；') || '无'}`;
+}
 
 // 保留组外焊盘的铜障碍，但断开端点，不能让同名电源把试布扩展到整板。
 function prepare({ex,items},job,{board,ctx:netlist}) {

@@ -5,8 +5,10 @@ import { load } from '../exam/pack.js';
 import { positionedFrame } from '../exam/placement.js';
 import { buildContext } from '../lint/context.js';
 import { EDGE_THRESHOLD } from '../lint/mechanical.js';
-import { confirmedGroups } from './confirmed.js';
-import { localTrial } from './arrange.js';
+import { confirmedGroups,candidateInput } from './confirmed.js';
+import { localTrial,arrange,chooseBoard } from './arrange.js';
+import { trialText } from './trial.js';
+import { check } from '../exam/placement.js';
 
 const located = r => Number.isFinite(r.x) && Number.isFinite(r.y);
 const shift = (b,r) => G.placeRect([r.x,r.y,0],b);
@@ -137,11 +139,42 @@ export function placeModules(data,groups,input,previous=[]) {
   return {rows,failed,modules};
 }
 
-export function modulesFile(dir,out=path.join(dir,'候选.json')) {
+function preview(data,groups,rows) {
+  // 主件候选只在内存里补小件。局部几何筛选后再试布整板。
+  return arrange(data,rows,groups,{timeout:0});
+}
+
+export function tryFile(dir,file=path.join(dir,'placement.json')) {
+  const data = load(dir), groups = read(path.join(dir,'分组.json'));
+  const candidate = preview(data,groups,candidateInput(dir,data,file));
+  const errors = check(data,candidate.rows);
+  if (errors.length) throw Error(errors.join('；'));
+  return trialText(chooseBoard(data,groups,[candidate],read(path.join(dir,'电路要点.json'))?.网络).details.board);
+}
+
+export function modulesFile(dir,out=path.join(dir,'候选.json'),file=path.join(dir,'placement.json')) {
   if (/^(placement|模块|分组|板子|器件|网络|进度|电路要点)\.json[ .]*$/i.test(path.basename(out))) throw Error('--out 不能覆盖摆放或板数据');
   const data = load(dir), groups = read(path.join(dir,'分组.json'));
-  const result = placeModules(data,groups,read(path.join(dir,'placement.json')),read(path.join(dir,'模块.json'),[]));
-  persist(dir,result.modules);
+  const input = candidateInput(dir,data,file), previous = read(path.join(dir,'模块.json'),[]);
+  const base = placeModules(data,groups,input,previous);
+  const pool = [];
+  function add(plan) {
+    if (plan.failed.length) return;
+    pool.push({...preview(data,groups,plan.rows),plan});
+  }
+  add(base);
+  // 找跨模块信号最多的可动主件，比较原方向和两种转向，重新估算占地。
+  const degree = m => data.nets.filter(n => n.类型==='信号' &&
+    n.引脚.some(p => m.成员.includes(p.split('.')[0])) && n.引脚.some(p => !m.成员.includes(p.split('.')[0]))).length;
+  const movable = base.modules.filter(m => !m.connector && m.来源!=='作者' &&
+    !m.row.locked && !m.row.锁定 && !data.parts.some(p => p.位号===m.主件 && p.locked));
+  const hub = movable.sort((a,b) => degree(b)-degree(a))[0];
+  if (hub && degree(hub)) for (const angle of [90,180]) {
+    const seed = base.rows.map(r => r.ref===hub.主件 ? {...r,rot:(hub.root.rot+angle)%360} : r);
+    add(placeModules(data,groups,seed,previous));
+  }
+  const winner = pool.length && chooseBoard(data,groups,pool,read(path.join(dir,'电路要点.json'))?.网络);
+  const result = winner ? winner.plan : base;
   save(out,result.rows);
-  return {out,failed:result.failed};
+  return {out,failed:result.failed,feedback:trialText(winner ? winner.details.board : null)};
 }

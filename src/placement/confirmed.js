@@ -1,6 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { read } from '../util/atomic.js';
+
+// 外部种子可以只列主件，不能漏掉或挪动看板已锁的件。
+export function candidateInput(dir,data,file) {
+  const rows = read(file);
+  if (!Array.isArray(rows)) throw Error('需要摆放数组');
+  const locked = new Set(data.parts.filter(p => p.locked).map(p => p.位号));
+  for (const row of read(path.join(dir,'placement.json'),[])) {
+    if (!row.locked && !row.锁定 && !locked.has(row.ref)) continue;
+    const index = rows.findIndex(p => p.ref===row.ref);
+    if (index<0) rows.push(row);
+    else rows[index] = row;
+  }
+  return rows;
+}
 
 // 看板与块内朝向、整齐度检查共用，已选定的成员与自动确定的成员同等处理。
 export function confirmedGroups(data) {

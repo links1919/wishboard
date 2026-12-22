@@ -1,5 +1,5 @@
 import { assist, placeHint } from '../assist.js';
-import { groupOverlay } from '../placement/confirmed.js';
+import { groupOverlay,candidateInput } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -321,7 +321,9 @@ export function arrangeFile(dir, opts) {
   const groups = grouping(dir, 'arrange', opts, {});
   const data = load(dir);
   const execute = opts.group ? moveGroup : arrange;
-  const { rows, summary, details } = execute(data, read(opts.file), groups, { ...opts,
+  const { rows, summary, details } = execute(data, candidateInput(dir,data,opts.file), groups, { ...opts,
+    wholeBoard:fs.existsSync(path.join(dir,'进度.json')),
+    roles:fs.existsSync(path.join(dir,'电路要点.json')) ? read(path.join(dir,'电路要点.json')).网络 : undefined,
     targets:opts.targets===undefined ? undefined : read(opts.targets), assist:assist(path.join(dir,'ui')) });
   const errors = check(data, rows);
   save(detail, Buffer.from(json({...details,errors})));

@@ -6,6 +6,8 @@ import { runLint } from '../lint/index.js';
 import { loadRules, DEFAULT_RULES } from '../lint/load.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { stitchVias } from '../floorplan/expand.js';
+import { groundGroups, pourRules } from '../route/ground.js';
+import { importProject } from '../import/index.js';
 import { pcbProject } from '../client/pcb-project.js';
 import { exportEpro2 } from '../import/export.js';
 import { verifyPcb } from '../client/finish.js';
@@ -87,10 +89,21 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       name = '地缝合孔';
       const vias = design.pcb.vias ??= [];
       const before = vias.length;
-      stitchVias(design,geometry,{finish:true,lockedNets:locks});
-      pass('新增 '+(vias.length-before)+' 个');
-      name = '导出嘉立创工程';
       const base = sourceBytes(input);
+      const pcb = base && importProject(base,{netlist:'pcb',allowNetlistDiff:true}).pcb;
+      const rules = pourRules(pcb?.rules,!base);
+      const tracks = design.pcb.tracks.length;
+      stitchVias(design,geometry,{finish:true,lockedNets:locks,pourRules:rules});
+      const after = drcIssues(design,geometry);
+      for (const p of design.meta?.layout?.pours ?? []) {
+        if (design.powers?.[p.net]!=='down' && !/^GND$/i.test(p.net)) continue;
+        const {groups} = groundGroups(design,geometry,p,rules);
+        for (const group of groups.slice(1)) after.push({rule:'地铜连通',net:p.net,step:4,
+          at:group.items[0].at,text:group.items[0].id+' 未接入主地铜'});
+      }
+      if (after.length) return stop(after);
+      pass('新增 '+(vias.length-before)+' 个，补地线 '+(design.pcb.tracks.length-tracks)+' 条');
+      name = '导出嘉立创工程';
       const work = fs.mkdtempSync(path.join(dir,'交付-'));
       fs.mkdirSync(path.join(work,'reports'));
       save(path.join(work,'design.json'),design);
@@ -108,6 +121,15 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       name = '客户端 PCB DRC 和铺铜连通';
       const check = verify(work,design,geometry,base ? out : undefined);
       if (check.skipped) return stop([{rule:name,step:5,text:'请打开嘉立创专业版后重跑。'+check.reason}],'未跑',check.reason);
+      const mismatch = check.issues.find(i=>i.rule==='Netlist Error');
+      if (base && mismatch) {
+        // 客户端按标签原文分网。用交付副本复核，不能沿用导入时的别名推断。
+        const {cmp} = importProject(out,{netlist:'pcb',allowNetlistDiff:true,labelAlias:'none',powerAlias:'none'});
+        const merged = cmp?.differences.filter(d=>d.sch.length>1 && d.pcb.length===1)
+          .map(d=>d.sch.map(n=>n.name).join(' 与 '));
+        if (merged?.length) mismatch.text += ' 关闭别名推断后原理图 '+cmp.stats.schNets+
+          ' 网，PCB '+cmp.stats.pcbNets+' 网。PCB 合并了 '+merged.join('、')+'。先核对原理图标签，勿直接应用拆网变更。';
+      }
       if (check.issues.length) return stop(check.issues,'未通过',check.summary);
       if (base) sourceBytes(input);
       if (finishInput(dir).signature !== input.signature) throw Error('检查期间板子已变化，请重新终审');
