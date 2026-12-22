@@ -388,6 +388,16 @@ function placeBoard(local) {
   else if (page.missing.length) hint('还有 ' + page.missing.join('、') + ' 没摆', true);
   placeBar(page.place);
 }
+let openProposal = false;
+// 有待采用的方案时，在确认卡里提醒，免得没看就点了确认。
+function proposalNote() {
+  const box=document.querySelector('#gate .confirmation'), old=$('seeProposal');
+  if (!box || !openProposal || !page?.place) return old?.remove();
+  if (old) return;
+  const see=button('AI 交了一版新方案，先看看再确认 →',()=>$('activeProposal').click());
+  see.id='seeProposal';
+  box.querySelector('b').after(see);
+}
 function placeBar(info) {
   if (!page?.place || !info) return;
   if (!$('aiArrange').disabled) $('aiArrange').checked = info.aiArrange;
@@ -407,20 +417,27 @@ function placeBar(info) {
       const dialog=element('dialog'), img=element('img');
       const raw=atob((await decide('view')).image);
       img.src=URL.createObjectURL(new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'image/svg+xml'}));
-      img.style.maxWidth='88vw'; img.style.maxHeight='60vh';
+      dialog.className='proposal';
+      const [why,...moves]=p.description.split(' · '), more=element('details');
+      more.append(element('summary','每个器件的坐标变化'),element('div',moves.join(' · ')));
       const choose=action=>enqueue(async()=>{await decide(action); dialog.close(); await loadBoard(true);});
-      dialog.append(img,element('p',p.description),button('采用',()=>choose('accept')),
-        button('退回',()=>choose('reject')),button('关闭',()=>dialog.close()));
+      const row=element('div'), accept=button('采用',()=>choose('accept'));
+      row.className='row'; accept.className='primary';
+      row.append(accept,button('退回',()=>choose('reject')),button('关闭',()=>dialog.close()));
+      dialog.append(img,element('p',why),row);
+      if (moves.length) dialog.append(more);
       dialog.onclose=()=>{URL.revokeObjectURL(img.src); dialog.remove();};
       document.body.append(dialog); dialog.showModal();
     });
   }
+  openProposal = !!p && !p.auto;
+  proposalNote();
   bar.hidden = false; bar.dataset.phase = info.phase;
   const busy = !!comparing;
   const text = {
     edit: info.canConfirm ? '摆放合法，确认后 AI 开始布线' : info.reason || '摆放中',
     waiting: '等 AI 开始布线……', ready: '布线好了，可以进入布线看板',
-    stale: info.canConfirm ? '摆放在布线开始之后改过：需要 AI 重新运行 route review start，本页不会自己重布' : '摆放在布线开始之后改过，需要重新布线；' + info.reason
+    stale: info.canConfirm ? '摆放在布线开始之后改过：请让 AI 重新布线' : '摆放在布线开始之后改过，需要重新布线；' + info.reason
   }[info.phase];
   $('placeState').textContent = { edit: '摆放中', waiting: '已确认摆放', ready: '布线好了', stale: '摆放改过了' }[info.phase];
   $('placeNote').textContent = text;

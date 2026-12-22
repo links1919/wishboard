@@ -17,8 +17,11 @@ import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
 import { createPlaceSession } from './placeui.js';
 
+import { live } from './live.js';
+import { placeName } from './place.js';
+import { boardDir } from '../stages/progress.js';
 import { stages } from './stages.js';
-const assets = new Map([['', 'text/html'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -60,6 +63,18 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
   const waitRoot = home();
   const messages = queue(dir, waitRoot);
   const place = ctx.placeDir ? createPlaceSession(ctx, messages, startService) : null;
+  const ai = ctx.home ? null : live(ctx);
+  const boardRoot = boardDir(ctx);
+  const publish = async (route,body,result) => {
+    if (route==='send') ai.enqueue(messages,result.id);
+    if (route==='decide' && result.decision) ai.enqueue(messages,body.id);
+    if (route==='confirm' || route==='stages' && ['pass','back','revise'].includes(body.action)) ai.enqueue(messages);
+    if (route==='proposal' && ['accept','reject'].includes(body.action) && ai.status().connected) {
+      const row=await messages.notify('用户已'+(body.action==='accept'?'采用':'退回')+'主动方案 '+body.seq+'，仅确认收到。',{});
+      ai.enqueue(messages,row.id);
+    }
+    return result;
+  };
   const ticket = secret(), session = secret(), admin = secret();
   let draft, writing = false;
   let armed = true, last = now(), checked = last, origin, model;
@@ -116,7 +131,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         } else return deny();
         return send(200, { url: await startService(target) });
       }
-      if (!post && route === 'state') return send(200, place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) });
+      if (!post && route === 'state') return send(200, {live:ai.status(), ...(place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -128,7 +143,11 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (!post) return deny();
       const body = await jsonBody(req, limit);
-      if (route === 'stages') return send(200, await stages(ctx,messages,body,startService));
+      if (route === 'live') return send(200,ai.control(body));
+      if (route === 'stages') {
+        if (body.action==='pass' && (ai.status().busy || ai.status().queued)) throw Error('请等 AI 做完再确认');
+        return send(200, await publish(route,body,await stages(ctx,messages,body,startService)));
+      }
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
       if (route === 'ai-arrange') {
@@ -136,7 +155,8 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         if (typeof body.enabled !== 'boolean') throw Error('开关值须为布尔值');
         return send(200, { enabled: assist(dir, body.enabled) });
       }
-      if (place) return send(200, await place.post(route, body));
+      if (place && route==='confirm' && boardRoot) throw Error('请在过关检查中确认');
+      if (place) return send(200, await publish(route,body,await place.post(route, body)));
       let request;
       if (route === 'withdraw' || route === 'copy') {
         if (typeof body.id !== 'string' || !idPattern.test(body.id)) return deny();
@@ -158,14 +178,14 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
           model = snapshot(board, openChanges(reviewDir, board, ctx.workDir));
           draft = draftFor(dir, model);
         }
-        return send(200, { ...model.page, aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view() });
+        return send(200, { ...model.page, ...(boardRoot && {name:placeName(boardRoot)}), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view() });
       }
       // 对比和决定只绑定已送回的快照。当前版在对比期间变化时，由 decide 在锁内提示差异。
       if (route === 'compare' || route === 'decide') {
         fields(body, ['revision','version','id','token','no', ...(route === 'decide' ? ['action','text','confirmVersion'] : [])]);
         if (route === 'compare') return send(200, comparison(ctx, body));
         writing = true;
-        try { return send(200, await decide(ctx, body)); } finally { writing = false; }
+        try { return send(200, await publish(route,body,await decide(ctx, body))); } finally { writing = false; }
       }
       if (!model || body.revision !== draft.revision || body.version !== model.board.version || (changed && !(route === 'select' && body.type === 'text'))) {
         return send(409, { error: '板子或草稿已更新，请刷新并核对最新选区' });
@@ -193,7 +213,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
           model?.worker?.terminate();
           model = snapshot(next, pcb || openChanges(reviewDir, next, ctx.workDir));
           draft = draftFor(dir, model);
-          return send(200, { ...model.page, aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view(), note, result });
+          return send(200, { ...model.page, ...(boardRoot && {name:placeName(boardRoot)}), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, draft: draft.view(), note, result });
         } finally { writing = false; }
       }
       if (route === 'export') {
@@ -210,10 +230,10 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         fields(body, ['revision', 'version', ...(request ? ['id'] : ['png', 'crops'])]);
         writing = true;
         try {
-          return send(200, request ? await draft.withdraw(request, messages) : await submitRequest(ctx, review => {
+          return send(200, request ? await draft.withdraw(request, messages) : await publish(route,body,await submitRequest(ctx, review => {
             if (review.current !== board.version || manualHead(reviewDir, review)?.cursor) throw Error('板子或草稿已更新，请刷新');
             return draft.submit(body, messages);
-          }));
+          })));
         } finally { writing = false; }
       }
       return deny();
@@ -230,8 +250,8 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
     checked = time;
     const wait = read(path.join(waitRoot, 'wait.json'));
     if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > time)) last = time;
-    if (time - last >= 7200000) server.close();
+    if (time - last >= 7200000 && !ai?.status().busy) server.close();
   }, 30000);
-  server.once('close', () => { clearInterval(timer); model?.worker?.terminate(); });
+  server.once('close', () => { clearInterval(timer); ai?.close(); model?.worker?.terminate(); });
   return { server, info: { pid: process.pid, port: server.address().port, admin } };
 }

@@ -81,7 +81,7 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       if (input.stale) throw Error('板框或安装孔已修改，请按当前板子重新布线');
       if (draft || !design || !geometry) throw Error(draft ? '请先保存手动草稿' : '缺少复查版本或底稿');
       const bad = finishLint(input);
-      advice = [...lintIssues(bad),...moduleAdvice(dir)];
+      advice = [...lintIssues(bad,dir),...moduleAdvice(dir)];
       pass('建议 '+advice.length+' 项');
       name = 'drc-lite';
       const errors = drcIssues(design,geometry);

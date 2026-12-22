@@ -20,7 +20,9 @@ export function moduleAdvice(dir,existing) {
   ];
 }
 
-export function lintIssues(results) {
+export function lintIssues(results,dir) {
+  if (dir && read(path.join(dir,'板子.json'))?.无需安装孔)
+    results=results.filter(r=>!['WL-MECH-002','WL-MECH-003'].includes(r.id));
   return [...results].sort((a,b)=>Number(b.id==='WL-RTE-001')-Number(a.id==='WL-RTE-001')).flatMap(r => r.problems?.map(p => ({
     rule:r.id,net:p.net,step:1,text:[r.severity,rationale.get(r.id),p.text].join('，')+'。在电路要点确认供电角色和线宽后重检'
   })) || [{rule:r.id,step:/^WL-RTE/.test(r.id) ? 4 : /^WL-MECH/.test(r.id) ? 2 : 3,

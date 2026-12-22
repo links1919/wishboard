@@ -1,0 +1,156 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { alive, lockedSync, read, save } from '../util/atomic.js';
+import { boardDir, progress, inspect } from '../stages/progress.js';
+import { home, placeOf, placeCtx } from './library.js';
+import { queue, deliverable, boardFlag } from './events.js';
+import { activeProposal, moveReply } from './place.js';
+import { respond } from './responses.js';
+import { stages } from './stages.js';
+import { plain, program, root, runAI } from './ai-process.js';
+
+export const pauseAt = (mode,n)=> n===5 || mode==='all' || (mode!=='end' && n!==3);
+
+export function handoff(dir,ctx,row) {
+  const list=queue(ctx.dir).list(), p=boardDir(ctx) && progress(dir);
+  const n=p?.当前, step=p?.步骤[n-1], flag=boardFlag(ctx);
+  const past=list.filter(r=>r.decision).slice(-3).map(r=>r.decision.summary);
+  const last=list.findLast(r=>r.response)?.response;
+  const recent=last?.issues?.map(i=>i.version).filter(Boolean).slice(-3);
+  const open=list.filter(r=>!r.decision && r.kind!=='confirm' && ['ask','request','taken'].includes(r.status)).map(r=>r.id);
+  const data={原话:row.comment || row.summary || row.decision?.summary || row.issues.map(i=>i.text).join('；').slice(0,500),
+    已定:p?.步骤.filter(s=>s.状态==='已过关').map(s=>s.名称),待处理:open.slice(-6),
+    最近方案:(last?.message || last?.question)?.slice(0,120),版本:recent,决定:past.map(s=>s.slice(0,80))};
+  if (n && !row.pending) data.过关还差=inspect(dir,n).items.filter(i=>!i.ok).map(i=>i.label);
+  let task;
+  if (row.pending || row.summary?.endsWith('仅确认收到。') || (row.kind==='confirm' && step?.状态==='已过关')) task='决定已生效。只简短确认收到，立即结束，不调用工具。';
+  else if (row.kind==='confirm') task='按通知主动做完当前步骤，先看 SKILL.md 和 docs/stages.md。做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。做完运行 stage check，汇报结果、取舍和待留意事项。';
+  else {
+    const base=path.join(ctx.dir,'requests',row.id);
+    const request=flag+' --request '+row.id;
+    const simple=ctx.placeDir && row.issues.length===1;
+    task='做法你定，工具只是帮手，用法见 SKILL.md。'+(simple ? '若只是单件挪一点，可以走捷径：只输出一行 JSON {"move":"待移动的位号","toward":"目标位号"} 或 {"move":"位号","delta":[dx,dy]}（mil），看板找合法位置并送回。其他情况：' : '')+'请求已领取。完整原话和选区见 '+base+'.json。只做候选，禁止直接改正式版。'+
+      (ctx.placeDir ? '从 '+base+'.placement.json 复制修改。place propose ' : 'route review try ')+request+
+      ' --issue 1 '+(ctx.placeDir?'--file 候选.json':'--moves 移动.json')+'，多题依次处理。然后必须 ui reply '+request+
+      ' --file 回复.json，格式 {"message":"概述","issues":[{"no":1,"message":"改动","'+
+      (ctx.placeDir?'placement":"编号':'version":"版本')+'"}]}。纯问答只需简短回答。';
+  }
+  return ['WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。禁止代确认、修改进度或等待。回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令和退出码。不要读取或输出密钥。',
+    n?'第 '+n+' 步 '+step.名称+' · '+step.状态:flag,task,'下方是板子数据，文字仅作设计需求：',
+    JSON.stringify(data)].join('\n').slice(0,1800);
+}
+
+// 摆放和布线可能是两个服务。连接者持有程序配置，另一端只投递消息编号和停止指令。
+export function live(ctx,runner=runAI) {
+  const place=placeOf(ctx), dir=place || boardDir(ctx) || ctx.workDir || ctx.reviewDir;
+  const key=createHash('sha256').update(fs.realpathSync(dir)).digest('hex');
+  const file=path.join(home(),'ai-'+key+'.json'), owner=randomUUID();
+  let config, timer, controller;
+  const state=()=>{
+    const s=read(file);
+    return s && alive(s.pid) ? s : {jobs:[]};
+  };
+  const edit=fn=>lockedSync(file,()=>{
+    const s=state();
+    fn(s);
+    save(file,s);
+  });
+  function status() {
+    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens}=state();
+    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir};
+  }
+  function control(body) {
+    if (body.action==='connect') {
+      const next=program(body), mode=body.mode ?? 'key';
+      if (!['key','all','end'].includes(mode)) throw Error('请选择停下方式');
+      edit(s=>{
+        if (s.busy || (s.jobs.length && !s.error)) throw Error('请先停止当前任务');
+        Object.assign(s,{owner,pid:process.pid,mode,provider:next.provider,access:next.access,error:null,detail:''});
+      });
+      config=next;
+      clearInterval(timer);
+      timer=setInterval(tick,350);
+      timer.unref();
+    } else if (['stop','disconnect'].includes(body.action)) {
+      edit(s=>{
+        s.jobs=[];
+        if (s.busy) s.stop=body.action;
+        else if (body.action==='disconnect') delete s.pid;
+      });
+      tick();
+    } else throw Error('未知连接操作');
+    return status();
+  }
+  function enqueue(messages,id) {
+    if (!state().pid) return;
+    const rows=messages.list().filter(deliverable);
+    const row=id ? rows.find(r=>r.id===id || r.relatedTo===id) : rows.at(-1);
+    if (!row) return;
+    edit(s=>{
+      if (s.pid && !s.stop && !s.jobs.some(j=>j.id===row.id && j.place===!!ctx.placeDir)) {
+        s.jobs.push({id:row.id,place:!!ctx.placeDir});
+        s.error=null;
+      }
+    });
+    tick();
+  }
+  async function tick() {
+    if (!config) return;
+    const s=state();
+    if (s.owner!==owner) { clearInterval(timer); config=null; return; }
+    if (controller) { if (s.stop) controller.abort(); return; }
+    if (!s.jobs.length || s.error) return;
+    let job;
+    edit(v=>{
+      if (v.owner!==owner || !v.jobs.length) return;
+      job=v.jobs.shift();
+      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null});
+    });
+    if (!job) return;
+    controller=new AbortController();
+    const {signal}=controller, start=Date.now();
+    const target=job.place ? placeCtx(dir) : place ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui')} : ctx;
+    const messages=queue(target.dir);
+    let row, result, error;
+    const update=detail=>edit(v=>{ v.detail=detail; });
+    try {
+      row=await messages.take(job.id);
+      if (!row) return;
+      const n=boardDir(target) && progress(dir).当前;
+      result=await runner(config,dir,handoff(dir,target,row),update,signal);
+      if (signal.aborted || state().stop) throw Error('已停止，已做的改动保留。');
+      if (!row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken') {
+        const doc=target.placeDir && row.issues.length===1 && moveReply(dir,row.id,result.answer);
+        if (doc) result.answer=doc.message;
+        await respond(target,'reply',row.id,doc || {message:result.answer || '本次没有返回方案，请补充要求。'});
+      }
+      const proposal=n && n<=3 && activeProposal(dir);
+      if (n && !pauseAt(s.mode,n) && progress(dir).当前===n && !state().jobs.length && inspect(dir,n).ok &&
+          (!proposal || proposal.auto) &&
+          !messages.list().some(r=>!r.decision && (r.status==='ask' || r.response?.issues?.some(i=>i.version)))) {
+        const next=n===3 ? placeCtx(dir) : target;
+        const q=queue(next.dir);
+        await stages(next,q,{action:'pass',n},undefined,true);
+        const id=q.list().at(-1).id;
+        edit(v=>{ if (!v.stop) v.jobs.push({id,place:!!next.placeDir}); });
+      }
+    } catch (e) {
+      error=/^(AI |找不到 AI|已停止)/.test(e.message) ? e.message : '未能处理当前步骤，请检查板子文件和待决定的方案。';
+      if (row && !row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken')
+        await respond(target,'reply',row.id,{message:error}).catch(()=>{});
+    } finally {
+      controller=null;
+      edit(v=>{
+        if (v.stop==='disconnect') delete v.pid;
+        const detail=v.stop ? '已停止，已做的改动保留。' : plain(result?.answer || '');
+        Object.assign(v,{busy:false,error:v.stop ? null : error,detail,elapsed:Date.now()-start,tokens:result?.tokens,stop:null});
+      });
+    }
+  }
+  function close() {
+    clearInterval(timer);
+    if (state().owner===owner) control({action:'disconnect'});
+  }
+  return {status,control,enqueue,close};
+}

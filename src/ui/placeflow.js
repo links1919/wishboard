@@ -201,13 +201,13 @@ export function placeStatus(ctx, messages, ev, raw) {
     reason, review, sha: sha(raw).slice(0, 16) };
 }
 
-export function confirmPlacement(ctx, messages) {
+export function confirmPlacement(ctx, messages, automatic=false) {
   const dir = ctx.placeDir, current = currentPlacement(dir);
   const status = placeStatus(ctx, messages, current.ev, current.raw);
   const staged = boardDir(ctx);
   if (status.reason || (!staged && !status.canConfirm)) throw Error(status.reason || '现在不能确认摆放');
   const no = saveSnapshot(dir, current.rows, current.raw);
-  const summary = staged ? pass(dir,'作者',3) : `用户确认摆放（摆放历史/${no}），请运行 route review start`;
+  const summary = staged ? pass(dir,automatic?'自动检查':'作者',3) : `用户确认摆放（摆放历史/${no}），请运行 route review start`;
   return queue(ctx.dir).notify(summary, boardOf(dir, current)).then(request => {
     appendLog(dir, { 命令: '看板确认摆放', 说明: '用户在看板上确认摆放', 来源: 'ui', 摆放历史: no, SHA256: sha(current.raw) });
     return request;

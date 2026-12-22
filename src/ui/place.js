@@ -253,6 +253,38 @@ function comparisonImage(dir, name, before, after) {
   return { svg: path.join(folder, name + '.svg'), png: note ? null : path.join(folder, name + '.png'), note };
 }
 
+// 简单位移由 AI 给出方向，沿指定方向搜索，仍经 propose 校验、建快照，等用户采用。
+export function moveReply(dir,id,answer) {
+  let action;
+  try { action=JSON.parse(answer.replace(/^```(?:json)?|```$/g,'').trim()); } catch { return null; }
+  if (!action || typeof action.move!=='string') return null;
+  const rows=read(basePlacement(dir,id)), data=load(dir);
+  const source=rows.find(r=>r.ref===action.move), target=rows.find(r=>r.ref===action.toward);
+  if (!source || source.x==null || source.locked || source.锁定) throw Error('不能移动这个器件');
+  let candidate;
+  if (target && target.x!=null) {
+    const distance=p=>Math.hypot(target.x-p.x,target.y-p.y);
+    const before=distance(source);
+    let best=before;
+    for (const step of [100,50,25,10,5]) {
+      for (const dx of [-step,0,step]) for (const dy of [-step,0,step]) {
+        const d=distance({x:source.x+dx,y:source.y+dy});
+        if (d>=best) continue;
+        const trial=applyEdit(data,rows,{type:'move',refs:[source.ref],delta:[dx,dy]});
+        if (!check(data,trial,new Set(),[]).length) { candidate=trial; best=d; }
+      }
+    }
+  } else if (action.delta) candidate=applyEdit(data,rows,{type:'move',refs:[source.ref],delta:action.delta});
+  if (!candidate) return {message:'没有找到符合要求的合法位置，请调整要求。'};
+  const file=path.join(dir,'ui','requests',id+'.candidate.json');
+  save(file,candidate);
+  propose(dir,{request:id,issue:1,file});
+  const placement=proposals(dir).findLast(r=>r.request===id && r.issue===1).snapshot;
+  const dest=candidate.find(r=>r.ref===source.ref);
+  const message=source.ref+' 从 ('+source.x+', '+source.y+') 移至 ('+dest.x+', '+dest.y+') mil，检查合法。';
+  return {message:'已生成摆放方案，请看对比。',issues:[{no:1,message,placement}]};
+}
+
 export function propose(dir, { request, issue, file, reason }) {
   checkPlaceDir(dir);
   const active = request===undefined;
@@ -297,7 +329,7 @@ export function propose(dir, { request, issue, file, reason }) {
         : progress?.初始摆放 && progress.初始摆放!==current.sha;
       const confirmed=progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
         queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1);
-      rec.auto=!manual && !confirmed && !hasReview(dir);
+      rec.auto=progress?.当前!==1 && !manual && !confirmed && !hasReview(dir);
       rec.previous=current.rows;
       rec.description=[reason,changes.map(describeMove).join('，'),statLine(before.stats,after.stats)].filter(Boolean).join(' · ');
       if (rec.auto) writeStep(dir,{type:'ai',raw:Buffer.from(json(rows)),expected:current.raw});

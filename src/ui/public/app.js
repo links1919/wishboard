@@ -387,8 +387,11 @@ function card(message) {
 }
 async function refresh() {
   try {
-    const { messages, ai, since, board, done, place, aiArrange } = await api('state');
-    if (!$('five').hidden) await showStage({poll:true});
+    const { live, messages, ai, since, board, done, place, aiArrange } = await api('state');
+    if (!$('five').hidden) {
+      if (connection?.busy && !live.busy) stepStamp=undefined;
+      await showStage({poll:true});
+    }
     finishState(done);
     if (place) placeBar(place);
     else if (!$('aiArrange').disabled) $('aiArrange').checked = aiArrange;
@@ -401,6 +404,7 @@ async function refresh() {
     document.body.classList.toggle('away', ai === 'away');
     $('ai').classList.remove('closed');
     $('ai').textContent = ai === 'waiting' ? 'AI 在等你说话' : ai === 'busy' ? `AI 正在改（${Math.floor(sec / 60)} 分 ${sec % 60} 秒）` : 'AI 不在，消息会先存着';
+    paintLive(live);
     const signature = JSON.stringify(messages);
     if (signature === lastHistory) return;
     lastHistory = signature;
@@ -439,7 +443,7 @@ async function loadBoard(updated = false, payload = null) {
   if ((updated && !payload) || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
 }
 async function init() {
-  editorInit(); await loadBoard(); gestures();
+  initLive(); editorInit(); await loadBoard(); gestures();
   await showStage({n:Number(location.hash.slice(1)) || undefined});
   await refresh(); setInterval(refresh, 1200);
 }

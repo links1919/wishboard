@@ -41,7 +41,7 @@ function responseCard(m, article) {
     if (r.issues?.some(i => i.version)) {
       for (const [action, label] of [['adopt', '采用到这一步'], ['refine', '采用并继续改…']]) {
         const step = button(label, () => decide(action, comparing?.no));
-        step.className = 'adopt'; step.dataset.action = action; step.disabled = true;
+        step.className = 'adopt'; step.dataset.action = action; step.disabled = true; step.title = '先点「看对比」，看过再采用';
         actions.append(step);
       }
     }

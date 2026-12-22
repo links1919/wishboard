@@ -23,6 +23,7 @@ export function resize(dir,changes) {
       if (key in changes && changes[key]!==old[key]) b[k]=mil(changes[key]);
     if ('holes' in changes) {
       if (!Array.isArray(changes.holes)) throw Error('holes 需要数组');
+      b.无需安装孔 = !changes.holes.length;
       b.安装孔 = changes.holes.map((h,i)=>{
         if (!Array.isArray(h?.at)) throw Error('安装孔 '+(i+1)+' 缺 at 坐标');
         return {...h,at:h.at.map(mil),...Object.fromEntries(['drill','pad','r'].filter(k=>k in h).map(k=>[k,mil(h[k])]))};

@@ -10,6 +10,16 @@ function markFinal() {
   }
   svg.append(group);
 }
+function suggestion(rule,text,content) {
+  const details=element('details');
+  const point=text.split(' · ').at(-1).replace(/^(must|should|nice|advisory|建议|必须)[，, ]*/i,'').split(/[。；，：]/)[0];
+  const plain={'WL-RTE-001':'请核对供电线宽，避免走线过细','WL-MECH-001':'请检查接口是否方便插拔',
+    '模块占地重叠':'两个模块靠得太近，小件可能放不下','模块边界':'模块预留空间可能超出板框'};
+  const label=plain[rule] || (point.length>38 ? point.slice(0,37)+'…' : point);
+  details.append(element('summary','建议 · '+label),content || element('div',rule+' · '+text));
+  details.className=rule==='WL-RTE-001'?'unmet':'advice';
+  return details;
+}
 function showFinal(gate,report) {
   const heading = element('h3','终审报告 · '+report.version);
   gate.append(heading,element('strong',report.conclusion));
@@ -22,7 +32,7 @@ function showFinal(gate,report) {
     });
     row.className = 'finalIssue';
     if (i.rule==='WL-RTE-001') row.style.color='#c00';
-    gate.append(row);
+    gate.append(report.advice?.includes(i) ? suggestion(i.rule,i.line,row) : row);
   }
   if (report.issues.length) heading.append(button('复制给 AI',async ()=>{
     try {
@@ -50,6 +60,9 @@ async function showStage({poll,n,action,changes,open} = {}) {
   try { data = await api('stages',{n,stamp:poll ? stepStamp : undefined,action,changes,open}); }
   finally { fetchingStep = false; }
   if (data.legacy || data.unchanged) return;
+  if (data.check && data.check.n===data.p.当前 && connection?.connected && !comparing && !open &&
+      (data.waiting && data.review || !page.place && !data.p.已有PCB && [2,3].includes(data.check.n)))
+    return showStage({n:data.check.n,open:true});
   if (data.url) return location.assign(data.url + '#' + n);
   const {p,check,stamp,waiting,review} = data;
   n = check.n;
@@ -72,22 +85,26 @@ async function showStage({poll,n,action,changes,open} = {}) {
     bar.append(tab);
   });
   const title = element('h2',`过关检查 · ${check.name}`);
+  title.append(button('复制给 AI',async()=>{
+    try {
+      await navigator.clipboard.writeText(check.items.map(i=>[i.label,i.detail,i.command].filter(Boolean).join(' · ')).join('\n'));
+      notice('检查和命令已复制');
+    } catch { notice('请允许访问剪贴板'); }
+  }));
   const retry = button('刷新',() => stageAction({n}));
   title.append(retry);
   gate.replaceChildren(title);
   if (n === 2 && !p.已有PCB) gate.append(element('p','先摆主件和接口，给周围的小件留出位置。'));
-  if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 运行 route review start，生成复查版本。'));
+  if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 生成布线图。'));
   if (finalReport) showFinal(gate,finalReport);
   else for (const item of check.items) {
     if (item.advice) {
-      const hint=element('div','建议 · '+item.label+' '+item.detail);
-      hint.style.color=item.label==='WL-RTE-001'?'#c00':'#865400';
-      gate.append(hint);
+      gate.append(suggestion(item.label,item.detail));
       continue;
     }
-    const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label);
+    const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label.replace('drc-lite 错误为 0','间距和连接检查没有错误').replace('已有复查版本','已有布线图'));
     line.className = item.ok ? 'met' : 'unmet';
-    if (!item.ok) line.append(element('small',item.detail),element('code',item.command));
+    if (!item.ok) line.append(element('small',item.detail.replace('请运行 wish nets suggest','请让 AI 分析网络用途').replace('缺少复查版本','还没有布线图')));
     gate.append(line);
   }
   if (check.trunks?.length) {
@@ -103,13 +120,46 @@ async function showStage({poll,n,action,changes,open} = {}) {
     gate.append(list);
   }
   const active = p.当前 === n && p.步骤[n-1].状态 === '进行中';
-  const next = button(!active ? p.步骤[n-1].状态 : n === 3 ? '摆放确认，开始布线' : n === 5 ? '这一步过关，完成检查' : '这一步过关，进入下一步', async () => {
+  const next = button(n===5?'确认交付':'确认，继续', async () => {
     next.disabled = true;
     await stageAction({n,action:'pass'});
     if (next.isConnected) next.disabled = false;
   });
-  next.id = 'passStep'; next.disabled = !check.ok || !active;
-  gate.append(next);
+  next.id='passStep';
+  next.disabled=!check.ok || !!connection?.busy;
+  next.dataset.blocked=String(!check.ok);
+  if (active && !(waiting && review)) {
+    const box=element('section');
+    box.className='confirmation';
+    const summary=['','已梳理器件分组和关键网络','已摆好主件和接口','小件已就位','小件和布线已完成','终审通过，可以交付'];
+    const note=['','核对器件归属和供电线宽','看看接口朝向和模块间距','看看小件离主件是否够近','重点看供电走线和小件位置','核对交付版本和终审结果'];
+    box.append(element('b',check.ok?(n===5?check.report.conclusion:summary[n]):'还有检查项未通过'));
+    if (n===1) {
+      const map=element('div');
+      map.className='groupMap';
+      for (const g of [...data.groups.分组].sort((a,b)=>b.小组.length-a.小组.length).slice(0,4)) {
+        const ids=g.小组.flatMap(u=>u.成员.filter(m=>m.状态==='确定').map(m=>m.位号));
+        map.append(element('span',g.主件+' → '+(ids.slice(0,4).join('、')||'独立')+(ids.length>4?'…':'')));
+      }
+      box.append(map);
+    } else if (!waiting && !comparing) {
+      const image=element('img');
+      image.alt=check.name+'整板图';
+      const preview=svg.cloneNode(true);
+      preview.setAttribute('viewBox',[0,0,page.width+2*page.margin,page.height+2*page.margin].join(' '));
+      image.src=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(preview)],{type:'image/svg+xml'}));
+      image.onload=image.onerror=()=>URL.revokeObjectURL(image.src);
+      box.append(image);
+    }
+    const hints=check.items.filter(i=>i.advice).length;
+    box.append(element('p',note[n]+' · '+hints+' 条建议'),next,button('我要改',async()=>{
+      const changes=await question('这一步要怎么改？',{send:'发给 AI'},true);
+      if (changes) { await stageAction({n,action:'revise',changes}); notice('已发送修改要求'); }
+    }));
+    title.after(box);
+    proposalNote();
+  }
+  if (p.步骤[n-1].状态==='已过关') title.after(button('退回这一步',()=>stageAction({n,action:'back'})));
   circuit.hidden = n !== 1;
   document.body.classList.toggle('reading',n === 1);
   if (n === 1) renderCircuit(data);

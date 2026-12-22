@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="app.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="live.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
@@ -10,7 +10,24 @@
   <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开板子…</h1><span id="version"></span>
   <button id="health" title="逐处定位"></button><span id="wires" hidden></span><button id="connect" hidden></button>
   <div id="ai" role="status">正在连接</div>
+  <button id="stopAI" hidden>停止</button><button id="linkAI">连接 AI</button>
 </header>
+<dialog id="settings">
+  <form id="connection">
+    <h2>连接本机 AI</h2>
+    <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+    <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
+    <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
+    <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+    <label>暂停确认<select id="pause"><option value="key">关键步骤停</option><option value="all">每步都停</option><option value="end">一路做到底（交付前停）</option></select></label>
+    <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+    <p>完全访问：AI 可以在这台电脑上运行命令和读写文件，不再逐条询问，请只用于你信任的工程。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。</p>
+    <p>发消息或确认后会调用本机程序，消耗你的 AI 额度。每次新开对话。工作目录：</p>
+    <small id="paths"></small>
+    <p id="liveError" role="alert"></p>
+    <div class="row"><button type="button" id="unlink">断开连接</button><button type="button" id="cancelAI">取消</button><button class="primary">确认连接</button></div>
+  </form>
+</dialog>
 <nav id="five" hidden aria-label="画板五步"></nav>
 <main>
   <section id="circuit" hidden></section>
@@ -44,6 +61,7 @@
     <footer><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span><output id="size"></output></footer>
   </section>
   <aside>
+    <div id="activity" hidden role="status"></div>
     <section id="gate" hidden></section>
     <details id="layoutChecks">
       <summary>布局检查（不影响合法性）</summary>

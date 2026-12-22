@@ -2,7 +2,7 @@ import { resize, dimensions } from '../stages/size.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { read } from '../util/atomic.js';
-import { boardDir, progress, inspect, pass } from '../stages/progress.js';
+import { boardDir, progress, inspect, pass, back } from '../stages/progress.js';
 import { choose, roles, updateNets, widths } from '../stages/nets.js';
 import { setLock } from '../stages/trunks.js';
 import { placeCtx } from './library.js';
@@ -10,20 +10,28 @@ import { hasReview, reviewOf } from './place.js';
 import { confirmPlacement } from './placeflow.js';
 
 // 只接受当前会话对应的目录。布线检查比较费时，文件未变时轮询不重复计算。
-export async function stages(ctx,messages,body,startService) {
+export async function stages(ctx,messages,body,startService,automatic=false) {
   const dir = boardDir(ctx);
   if (!dir) return { legacy:true };
   const file = name => path.join(dir,name+'.json');
   let p = progress(dir), n = body.n ?? p.当前;
   if (!Number.isInteger(n) || n < 1 || n > 5) throw Error('无效步骤');
   if (body.action === 'pass') {
+    if (messages.list?.().some(r=>!r.decision && (r.status==='ask' || r.response?.issues?.some(i=>i.version))))
+      throw Error('请先采用或退回待决定的方案');
     if (n !== p.当前) throw Error('步骤已变化，请刷新');
     if (n === 3) {
       if (!ctx.placeDir) throw Error('请在摆放视图确认');
-      await confirmPlacement(ctx,messages);
-    } else await messages.notify(pass(dir,'作者',n),{stage:n});
+      await confirmPlacement(ctx,messages,automatic);
+    } else await messages.notify(pass(dir,automatic?'自动检查':'作者',n),{stage:n});
     p = progress(dir);
     n = p.当前;
+  } else if (body.action==='back') {
+    p=back(dir,n);
+    await messages.notify('用户退回第 '+n+' 步，请重新处理这一步。',{stage:n});
+  } else if (body.action==='revise') {
+    if (n!==p.当前 || typeof body.changes!=='string' || !body.changes.trim() || body.changes.length>500) throw Error('请在当前步骤写下修改要求');
+    await messages.notify('重做第 '+n+' 步，用户要求：'+body.changes,{stage:n});
   } else if (body.action==='size') {
     resize(dir,body.changes);
   } else if (body.action === 'net' || body.action === 'group') {

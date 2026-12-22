@@ -1347,6 +1347,13 @@ export function formatReviewTry(res, enabled = false) {
 /**
  * 指定当前版。允许选任何全连通且 DRC = 0 的版本（包括比 v0 更差的，此时首行写明退化项和理由）。
  */
+function guardStage(reviewDir,n) {
+  if (path.basename(reviewDir)!=='review') return;
+  const p=read(path.join(path.dirname(reviewDir),'进度.json'));
+  if (p && (p.当前<n || (n===5 && p.步骤[4].状态!=='已过关')))
+    throw new InputError('请先在看板确认前面的步骤，试布结果仍然保留');
+}
+
 export function reviewPick(opts = {}) {
   guardDraft(resolveReviewDir(opts).reviewDir);
   const { reviewDir } = resolveReviewDir({ dir: opts.dir, work: opts.work });
@@ -1361,6 +1368,7 @@ export function reviewPick(opts = {}) {
     throw new InputError(`找不到版本 ${verId}，可选：${Object.keys(review.versions).join(', ')}`);
   }
 
+  if (!opts.webDecision) guardStage(reviewDir,4);
   if (review.versions[verId].request && !opts.webDecision) throw new InputError('用户提出的修改只能在网页上采用');
   if (review.aiChoice && review.current!==verId) {
     const locks=lockedNets(boardPlan(path.dirname(reviewDir)));
@@ -1436,6 +1444,7 @@ export async function reviewDone(opts = {}) {
 }
 
 async function runDone(opts) {
+  guardStage(resolveReviewDir(opts).reviewDir,5);
   const { reviewDir, workDir, isWork } = resolveReviewDir({ dir: opts.dir, work: opts.work });
   const review = loadReviewState(reviewDir);
   const reason = String(opts.reason || '').trim();

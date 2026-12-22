@@ -230,5 +230,34 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #gate code { overflow-wrap:anywhere; }
 #gate .finalIssue { display:block; width:100%; margin:6px 0; text-align:left; white-space:normal; overflow-wrap:anywhere; color:#a32832; }
 .unmet { color: #9b5105; }
-#passStep { width: 100%; margin-top: 12px; }
+#passStep { width: 64%; margin: 8px 6px 0 0; }
+#gate .advice { color:#815410; }
+.groupMap { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+.groupMap span { background:white; font-size:12px; padding:4px; }
 #passStep:disabled { background: #e3e9eb; color: #5d7179; }
+#five button[aria-pressed=true] small { color:white; opacity:1; }
+#linkAI { color:var(--green); border:1px solid #80b3a7; }
+#stopAI,#liveError,.failed { color:#a32832; }
+#settings { width:min(460px,95vw); padding:24px; border:0; border-radius:14px; color:var(--ink); }
+#settings::backdrop { background:#16353266; }
+#settings h2 { font-size:20px; }
+#settings label { justify-content:space-between; margin:12px 0; }
+#settings input,#settings select { width:70%; height:auto; padding:6px; border:1px solid var(--rule); border-radius:5px; }
+#settings p { font-size:13px; margin:8px 0; }
+#settings .primary { background:var(--green); color:white; font-weight:600; padding:6px 14px; }
+#settings small { display:block; white-space:pre-line; overflow-wrap:anywhere; margin:10px 0; }
+#settings .row { justify-content:flex-end; gap:8px; }
+#activity { display:grid; gap:2px; background:var(--mint); padding:8px 18px; font-size:13px; overflow-wrap:anywhere; }
+#activity.failed { background:#fff1ed; }
+#gate details { padding:4px 0; }
+#gate summary { cursor:pointer; }
+#gate .confirmation { background:#f1f7f6; padding:10px 12px; border-radius:9px; margin:8px 0; }
+.confirmation img { max-height:105px; width:100%; object-fit:contain; }
+.confirmation textarea { width:100%; }
+#history .adopt:disabled { opacity:.4; cursor:not-allowed; }
+#seeProposal { display:block; width:100%; margin:6px 0; background:#fff0d9; color:#815410; font-weight:600; }
+dialog.proposal { width:min(1400px,95vw); max-width:none; }
+.proposal img { display:block; width:100%; max-height:62vh; object-fit:contain; }
+.proposal .row { justify-content:flex-start; gap:10px; margin:10px 0; }
+.proposal .primary { background:var(--green); color:white; font-weight:600; padding:6px 18px; }
+.proposal details { font-size:12px; }

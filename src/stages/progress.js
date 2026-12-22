@@ -47,11 +47,11 @@ function placement(dir, n, add, advise) {
     const bad = !Array.isArray(rows) ? errors : confirmedGroups(groups).map(g => g.main).filter(id => invalid.has(id) || notes.some(x => x.refs.includes(id)));
     add('主件和接口已摆放且合法',bad,'wish place check --place <板目录>');
     const plan = moduleCheck(dir,data,groups,Array.isArray(rows)?rows:[]);
-    advise([...lintIssues(results.filter(r=>r.status==='fail')),...moduleAdvice(dir,plan)]);
+    advise([...lintIssues(results.filter(r=>r.status==='fail'),dir),...moduleAdvice(dir,plan)]);
     return plan;
   } else {
     add('确定成员已摆放且合法',errors,'wish place check --place <板目录>');
-    advise([...lintIssues(results.filter(r=>r.status==='fail')),...moduleAdvice(dir)]);
+    advise([...lintIssues(results.filter(r=>r.status==='fail'),dir),...moduleAdvice(dir)]);
   }
 }
 
@@ -67,7 +67,7 @@ function routed(dir,n,add,advise) {
     if (!ready) { add('已有 PCB 或复查版本',missing,start); return {}; }
     const input = finishInput(dir,board);
     const report = currentReport(dir,input);
-    advise([...lintIssues(finishLint(input)),...moduleAdvice(dir)]);
+    advise([...lintIssues(finishLint(input),dir),...moduleAdvice(dir)]);
     const errors = runDrcLite(design,geometry).errors;
     add('drc-lite 错误为 0',errors.length ? [errors.length+' 处'] : [],cmd);
     add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
@@ -81,7 +81,7 @@ function routed(dir,n,add,advise) {
   add('全部网络布通',open,start);
   const errors = ready && runDrcLite(design,geometry).errors;
   add('drc-lite 错误为 0',!ready ? missing : errors.length ? [`${errors.length} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
-  if (ready) advise(lintIssues(finishLint(board)));
+  if (ready) advise(lintIssues(finishLint(board),dir));
   return {trunks};
 }
 
@@ -118,7 +118,7 @@ export function pass(dir,who,expected) {
     const next = p.步骤.findIndex(s => s.状态 === '未开始');
     if (next >= 0) { p.当前 = next+1; p.步骤[next].状态 = '进行中'; }
     save(file(dir),p);
-    return `用户确认第 ${n} 步过关，${next < 0 ? '画板五步已完成' : '进入'+names[next]}` + (n === 3 ? '，请运行 route review start --place <板目录>' : '');
+    return `${who==='自动检查'?'自动检查第':'用户确认第'} ${n} 步过关，${next < 0 ? '画板五步已完成' : '进入'+names[next]}` + (n === 3 ? '，请运行 route review start --place <板目录>' : '');
   });
 }
 export function back(dir,n) {
