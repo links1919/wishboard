@@ -125,11 +125,11 @@ export function moved(a, b) {
   const out = [];
   for (const r of b) {
     const o = by.get(r.ref);
-    if (!o || rnd(o.x) !== rnd(r.x) || rnd(o.y) !== rnd(r.y) || o.rot !== r.rot || o.side !== r.side) out.push({ ref: r.ref, from: o, to: r });
+    if (!o || ![o.x,o.y,r.x,r.y].every(Number.isFinite) || rnd(o.x) !== rnd(r.x) || rnd(o.y) !== rnd(r.y) || o.rot !== r.rot || o.side !== r.side) out.push({ ref: r.ref, from: o, to: r });
   }
   return out;
 }
-const fmt = r => r ? `(${rnd(r.x)}, ${rnd(r.y)})${r.rot ? ' ' + r.rot + '°' : ''}${r.side === 'bottom' ? ' 背面' : ''}` : '未摆';
+const fmt = r => Number.isFinite(r?.x) ? `(${rnd(r.x)}, ${rnd(r.y)})${r.rot ? ' ' + r.rot + '°' : ''}${r.side === 'bottom' ? ' 背面' : ''}` : '未摆';
 export const describeMove = m => `${m.ref} ${fmt(m.from)} → ${fmt(m.to)}`;
 const signed = n => (n > 0 ? '+' : '') + rnd(n);
 export const statLine = (a, b) => `非地飞线总长 ${a.wire} → ${b.wire}（${signed(b.wire - a.wire)}）；交叉 ${a.cross} → ${b.cross}（${signed(b.cross - a.cross)}）`;
@@ -174,7 +174,9 @@ export function saveHistory(dir, history) {
 export function writeStep(dir, step) {
   return lockedSync(stateLock(dir), () => {
     const file = path.join(dir, 'placement.json');
-    const history = historyOf(dir, fs.readFileSync(file));
+    const raw=fs.readFileSync(file);
+    if (step.expected && !raw.equals(step.expected)) throw Error('摆放已变，请刷新');
+    const history = historyOf(dir, raw);
     let next;
     if (step.type === 'undo' || step.type === 'redo') {
       const cursor = history.cursor + (step.type === 'undo' ? -1 : 1);
@@ -186,6 +188,7 @@ export function writeStep(dir, step) {
       next = { states: states.slice(drop), cursor: states.length - 1 - drop };
     }
     const bytes = Buffer.from(next.states[next.cursor], 'base64');
+    next.manual = step.type!=='ai' || history.manual===true;
     save(file, bytes);
     saveHistory(dir, next);
     return { bytes, history: next };
@@ -196,7 +199,36 @@ export function writeStep(dir, step) {
 const proposalFile = dir => path.join(dir, 'ui', 'proposals.json');
 export const proposals = dir => read(proposalFile(dir), []);
 export const basePlacement = (dir, id) => path.join(dir, 'ui', 'requests', id + '.placement.json');
-export const MAX_TRIES = 8;
+export function activeProposal(dir) {
+  return proposals(dir).filter(p=>p.request==='ai' && !p.decision).at(-1);
+}
+
+function checkLocks(data,current,rows) {
+  const locked=new Set(data.parts.filter(p=>p.locked).map(p=>p.位号));
+  for (const row of current) if (locked.has(row.ref) || row.locked || row.锁定) {
+    const target=rows.find(r=>r.ref===row.ref);
+    if (!target || ['x','y','rot','side','locked','锁定'].some(k=>row[k]!==target[k])) throw Error(row.ref+' 已锁定');
+  }
+}
+
+export function decideActive(dir,seq,action) {
+  return lockedSync(path.join(dir,'ui','来历'),()=>{
+    const list=proposals(dir), p=list.find(p=>p.seq===seq && p.request==='ai' && !p.decision);
+    if (!p || !['accept','reject','view'].includes(action)) throw Error('方案已变化');
+    if (action==='view') return {image:fs.readFileSync(path.join(dir,'ui','proposals',`ai-1-${p.snapshot}.svg`),'base64')};
+    const now=readPlacement(dir);
+    if (action==='accept' || (p.auto && keyOf(now.rows)===p.toKey)) {
+      const rows=action==='accept'?readSnapshot(dir,p.snapshot).rows:p.previous;
+      const data=load(dir);
+      checkLocks(data,now.rows,rows);
+      if (action==='accept' && !evaluate(data,rows).legal) throw Error('方案已不合法');
+      writeStep(dir,{type:'decision',raw:Buffer.from(json(rows)),expected:now.raw});
+    }
+    p.decision=action;
+    save(proposalFile(dir),list);
+    return {};
+  });
+}
 
 /** 这个问题的出发摆放：本消息里上一个问题已有的方案，没有就取消息发出时的摆放。 */
 export function startOf(dir, request, issue) {
@@ -221,19 +253,19 @@ function comparisonImage(dir, name, before, after) {
   return { svg: path.join(folder, name + '.svg'), png: note ? null : path.join(folder, name + '.png'), note };
 }
 
-/** wish place propose：检查、存快照、记来历，绝不改 placement.json。 */
-export function propose(dir, { request, issue, file }) {
+export function propose(dir, { request, issue, file, reason }) {
   checkPlaceDir(dir);
-  const no = Number(issue);
-  if (!/^r[1-9]\d*$/.test(request || '') || !Number.isInteger(no) || no < 1 || !file) throw Error('需要 --place、--request、--issue 和 --file');
+  const active = request===undefined;
+  if (active) request='ai';
+  const no = active ? 1 : Number(issue);
+  if ((!active && !/^r[1-9]\d*$/.test(request)) || !Number.isInteger(no) || no<1 || !file) throw Error('需要 --place、--file，回复时加 --request 和 --issue');
   if (fs.statSync(file).size > 1048576) throw Error('新摆放文件过大');
   let rows;
   try { rows = parseJson(fs.readFileSync(file, 'utf8')); } catch (e) { throw Error('无法读取新摆放文件：' + e.message); }
   const row = queue(path.join(dir, 'ui')).list().find(r => r.id === request);
-  if (!row || !['taken', 'reply', 'ask'].includes(row.status)) throw Error('消息不存在、尚未领取或用户已经决定');
-  if (!row.issues.some(i => i.no === no)) throw Error('请用 --issue 指定这条消息中的问题编号');
+  if (!active && (!row || !['taken', 'reply', 'ask'].includes(row.status))) throw Error('消息不存在、尚未领取或用户已经决定');
+  if (!active && !row.issues.some(i => i.no === no)) throw Error('请用 --issue 指定这条消息中的问题编号');
   const used = proposals(dir).filter(p => p.request === request && p.issue === no).length;
-  if (used >= MAX_TRIES) throw Error(`${request} 问题 ${no} 已试 ${MAX_TRIES} 次，请先回复用户`);
   if (!Array.isArray(rows)) throw Error('新摆放不合法，没有保存（不计次数）：\n新摆放必须是器件数组');
   const data = load(dir);
   const after = evaluate(data, rows);
@@ -241,29 +273,48 @@ export function propose(dir, { request, issue, file }) {
     const shown = after.errors.slice(0, 12);
     throw Error(['新摆放不合法，没有保存（不计次数）：', ...shown, ...(after.errors.length > shown.length ? [`……另有 ${after.errors.length - shown.length} 条`] : [])].join('\n'));
   }
-  const start = startOf(dir, request, no);
+  const current=readPlacement(dir);
+  checkLocks(data,current.rows,rows);
+  const start = active ? {...current,key:keyOf(current.rows),label:'当前摆放'} : startOf(dir, request, no);
   const changes = moved(start.rows, rows);
   if (!changes.length) throw Error('新摆放和出发摆放（' + start.label + '）相同，没有挪动任何器件（不计次数）');
   const before = evaluate(data, start.rows);
   const number = saveSnapshot(dir, rows, Buffer.from(json(rows)));
+  const picture = comparisonImage(dir, `${request}-${no}-${number}`,
+    { ...before, label: String(start.label) }, { ...after, label: number });
   const record = lockedSync(path.join(dir, 'ui', '来历'), () => {
     const list = proposals(dir);
     const rec = { seq: list.length + 1, request, issue: no, snapshot: number, fromKey: start.key, toKey: after.key,
       from: start.label, at: new Date().toISOString(), moved: changes.map(c => c.ref) };
+    const prev=list.filter(p=>p.request===request && p.issue===no).at(-1);
+    rec.stats=after.stats;
+    const baseline=prev?.stats ?? before.stats;
+    rec.streak=after.stats.wire<baseline.wire || after.stats.cross<baseline.cross ? 0 : (prev?.streak??0)+1;
+    if (active) {
+      const progress=read(path.join(dir,'进度.json'));
+      const h=read(historyFile(dir));
+      const manual=h ? h.manual!==false || h.states[h.cursor]!==current.raw.toString('base64')
+        : progress?.初始摆放 && progress.初始摆放!==current.sha;
+      const confirmed=progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
+        queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1);
+      rec.auto=!manual && !confirmed && !hasReview(dir);
+      rec.previous=current.rows;
+      rec.description=[reason,changes.map(describeMove).join('，'),statLine(before.stats,after.stats)].filter(Boolean).join(' · ');
+      if (rec.auto) writeStep(dir,{type:'ai',raw:Buffer.from(json(rows)),expected:current.raw});
+    }
     save(proposalFile(dir), [...list, rec]);
     return rec;
   });
-  const picture = comparisonImage(dir, `${request}-${no}-${number}`,
-    { ...before, label: String(start.label) }, { ...after, label: number });
   const shown = changes.slice(0, 10).map(describeMove);
   return [
-    `${request} 问题 ${no} · ${start.label} → 摆放历史/${number}.json（第 ${used + 1}/${MAX_TRIES} 次，placement.json 没有改）`,
+    `${request} 问题 ${no} · ${start.label} → 摆放历史/${number}.json（第 ${used + 1} 次，${record.auto?'已生效，可退回':'placement.json 没有改'}）`,
     `挪了 ${changes.length} 个器件：`,
     ...shown.map(s => '  ' + s), ...(changes.length > shown.length ? [`  ……另有 ${changes.length - shown.length} 个`] : []),
     statLine(before.stats, after.stats),
     '检查：合法（与 place check 同一套规则）',
     `对比图：${picture.png || picture.svg}${picture.note ? '（' + picture.note + '）' : ''}`,
-    `下一步：后面还有问题就继续 --issue ${no + 1}（出发会自动取本方案）；全部做完用 ui reply 写 "placement": "${number}"。`
+    ...(record.streak>=3 ? ['连续 3 次没有改善，建议换思路，或把目前最好的结果交给用户看。'] : []),
+    active ? '可在看板查看主动方案和对比图。' : `下一步：后面还有问题就继续 --issue ${no + 1}（出发会自动取本方案）；全部做完用 ui reply 写 "placement": "${number}"。`
   ].join('\n');
 }
 

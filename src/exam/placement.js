@@ -19,21 +19,23 @@ export function facing(p, rot, back) {
 }
 
 // expand 默认带垫圈。考场按 E14 同步更新孔位、实际焊盘和路由禁布区。
-function mount(ex, options) {
+function mount(ex, options, custom) {
   const { design: d, geometry, holes } = ex;
   d.meta.layout.mounting.washer = false;
-  const { radius } = screwSpec(buildContext(ex));
-  // 保留定制孔位的毫米换算精度，避免 expand 的 0.1 mil 板宽舍入影响右、上孔位。
-  if (options.edge != null) Object.assign(d.board,{width:rnd(G.mm2mil(70)),height:rnd(G.mm2mil(40))});
+  const { radius: defaultRadius } = screwSpec(buildContext(ex));
   const { width: W, height: H } = d.board;
   const { edge, drill, pad } = options;
-  for (const h of holes) {
-    if (edge != null) h.at = [h.at[0] < W/2 ? edge : G.mm2mil(70)-edge, h.at[1] < H/2 ? edge : G.mm2mil(40)-edge].map(rnd);
-    h.drill = drill ?? h.drill;
-    h.pad = pad ?? h.pad;
+  for (const [i,h] of holes.entries()) {
+    const spec = custom?.[i];
+    const radius = spec?.r ?? defaultRadius;
+    if (edge != null) h.at = [h.at[0] < W/2 ? edge : W-edge, h.at[1] < H/2 ? edge : H-edge].map(rnd);
+    h.drill = spec?.drill ?? drill ?? h.drill;
+    h.pad = spec?.pad ?? pad ?? h.pad;
     h.r = radius;
     const [x,y] = h.at, a = h.pad/2;
-    if (!(h.drill > 0 && h.pad >= h.drill && x < W && y < H) ||
+    if (![x,y,h.drill,h.pad,radius].every(Number.isFinite) || radius < a ||
+        holes.slice(0,i).some(k=>Math.hypot(k.at[0]-x,k.at[1]-y)<a+k.pad/2) ||
+        !(h.drill > 0 && h.pad >= h.drill && x < W && y < H) ||
         G.pointEdgeDist(x,y,W,H,d.meta.layout.board.cornerRadius)-a < (d.pcb.rules.edgeClearance ?? 12) ||
         (edge != null && 2*(edge+radius) > Math.min(W,H))) throw Error('安装孔尺寸、孔距或铜边距不合法');
     d.pcb.place[h.ref] = [x,y,0];
@@ -41,7 +43,7 @@ function mount(ex, options) {
     f.bbox = G.rect(-a,-a,a,a);
     Object.assign(f.pads[0], { width:h.pad, height:h.pad, hole:h.drill, shape:'ELLIPSE' });
     const k = d.meta.layout.keepouts.find(k => k.ref === h.ref);
-    Object.assign(k,{ circle:{at:h.at,r:radius},rect:[x-radius,y-radius,x+radius,y+radius],reason:'M3 不带垫圈（E14）' });
+    Object.assign(k,{ circle:{at:h.at,r:radius},rect:[x-radius,y-radius,x+radius,y+radius],reason:'安装孔禁布区' });
   }
   d.meta.wishboard.floorplan.holes = holes;
 }
@@ -67,12 +69,24 @@ export function positionedFrame(data, rows) {
 
 // 每个器件是一个原点为封装原点的独立实例，不引入功能块内部约束。
 export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []) {
-  const refMap = Object.fromEntries([1,2,3,4].map(i => [`mh${i}.H1`, `H10${i}`]));
+  const custom = board?.安装孔;
+  const width = board?.width ?? (mounting?.edge != null ? rnd(G.mm2mil(70)) : undefined);
+  const height = board?.height ?? (mounting?.edge != null ? rnd(G.mm2mil(40)) : undefined);
+  const cornerRadius = board?.圆角 ?? G.mm2mil(3);
+  if (board && (![width,height,cornerRadius].every(Number.isFinite) || Math.min(width,height)<=0 ||
+      cornerRadius<0 || 2*cornerRadius>Math.min(width,height) ||
+      (custom && (!Array.isArray(custom) || custom.some(h=>!Array.isArray(h?.at) || h.at.length!==2)))))
+    throw Error('板宽、板高、圆角或安装孔坐标无效');
+  const refs = Array.from({length:custom?.length ?? 4},(_,i)=>custom?.[i].ref ?? 'H'+(101+i));
+  if (new Set(refs).size!==refs.length || refs.some(r=>!/^H\d+$/.test(r) || parts.some(p=>p.位号===r))) throw Error('安装孔位号无效或重复');
+  const refMap = Object.fromEntries(refs.map((r,i)=>[`mh${i+1}.H1`,r]));
   const design = { name: '摆放考场', blocks: [], parts: [], powers: {}, nets: {}, pcb: { rules: board?.规则 || {} },
-    sch: { place: {}, flags: [], wires: [] }, meta: { layout: { board: { cornerRadius: G.mm2mil(3) } }, wishboard: { refMap, instances: {}, bottomParts: {} } } };
+    sch: { place: {}, flags: [], wires: [] }, meta: { layout: { board: { cornerRadius } }, wishboard: { refMap, instances: {}, bottomParts: {} } } };
   const geometry = { parts: [], footprints: [] };
   const ordered = [];
-  const floorplan = { board: { width_mm: 70, height_mm: 40 }, mounting: { screw: 'M3', type: 'isolated' }, blocks: {} };
+  const floorplan = { board: { width_mm: width ? width*.0254 : 70, height_mm: height ? height*.0254 : 40 },
+    dimensionsMil: width ? {W:width,H:height} : undefined,
+    mounting: { screw: 'M3', type: refs.length ? 'isolated' : 'none', centers:custom?.map(h=>h.at) }, blocks: {} };
   for (const n of nets) if (n.类型 !== '信号') {
     design.powers[n.网络] = n.类型 === '地' ? 'down' : 'up';
     design.nets[n.网络] = { width: n.线宽 ?? (n.类型 === '地' ? 20 : 27) };
@@ -94,7 +108,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   library ??= loadLibrary({ dirs: [DEFAULT_BLOCKS_DIR] });
   const ex = expand({ composed: { design, geometry, ordered }, floorplan, library, stitch: false, now: new Date(0) });
   if (!ex.ok) throw Error(JSON.stringify(ex.issues));
-  mount(ex, board?.孔参数 ?? mounting ?? {});
+  mount(ex, custom ? {} : board?.孔参数 ?? mounting ?? {}, custom);
   // 单器件不是路由功能块，不能把外框当成额外的跨块代价。
   ex.design.meta.wishboard.fixedHoles = true;
   ex.design.meta.wishboard.floorplan.blocks = {};

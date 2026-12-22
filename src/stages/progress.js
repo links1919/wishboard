@@ -1,3 +1,4 @@
+import { lintIssues, moduleAdvice } from './final-report.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { read, save, lockedSync } from '../util/atomic.js';
@@ -35,9 +36,7 @@ export function progress(dir) {
   })) throw Error('进度.json 步骤或状态无效');
   return p;
 }
-const must = results => results.filter(r => r.status === 'fail' && r.severity === 'must').map(r => r.id);
-
-function placement(dir, n, add) {
+function placement(dir, n, add, advise) {
   const data = load(dir), rows = read(path.join(dir,'placement.json'));
   const groups = read(path.join(dir,'分组.json'));
   const invalid = new Set(), notes = [];
@@ -47,28 +46,20 @@ function placement(dir, n, add) {
   if (n === 2) {
     const bad = !Array.isArray(rows) ? errors : confirmedGroups(groups).map(g => g.main).filter(id => invalid.has(id) || notes.some(x => x.refs.includes(id)));
     add('主件和接口已摆放且合法',bad,'wish place check --place <板目录>');
-    const holes = results.filter(r => /MECH-00[23]$/.test(r.id) && r.status !== 'pass').map(r => r.id);
-    // 展开会按孔参数生成实际孔，不能把漏孔或手改孔表当成合规。
-    if (data.board.安装孔.length !== ex.holes.length || ex.holes.some(h => !data.board.安装孔.some(k =>
-      h.ref === k.ref && ['drill','pad','r'].every(key => Math.abs(k[key]-h[key]) < .01) &&
-      h.at.every((v,i) => Math.abs(v-k.at[i]) < .01)))) holes.push('安装孔与孔参数不符');
-    add('安装孔合规',holes,'核对板子.json 的孔参数，再运行 wish place check --place <板目录>');
     const plan = moduleCheck(dir,data,groups,Array.isArray(rows)?rows:[]);
-    const command = 'wish place modules --place <板目录>';
-    add('模块占地互不重叠',plan.overlaps.map(o => o.text),command);
-    add('模块不出板、不压安装孔',plan.bounds,command);
-    add('对外接口靠板边（WL-MECH-001）',plan.edges,command);
+    advise([...lintIssues(results.filter(r=>r.status==='fail')),...moduleAdvice(dir,plan)]);
     return plan;
   } else {
     add('确定成员已摆放且合法',errors,'wish place check --place <板目录>');
-    add('布局 must 失败为 0',must(results),'wish place check --place <板目录>');
+    advise([...lintIssues(results.filter(r=>r.status==='fail')),...moduleAdvice(dir)]);
   }
 }
 
-function routed(dir,n,add) {
+function routed(dir,n,add,advise) {
   const start = 'wish route review start --place <板目录>';
   const board = currentBoard(dir,n===5);
   const {design,geometry,draft} = board;
+  if (board.stale) add('布线匹配板框',['板框或安装孔已修改'],start);
   if (draft) add('手动修改已保存',['仍有草稿'],'先在看板保存，再运行 wish stage check');
   const missing = ['缺少复查版本'], ready = design && geometry;
   if (n === 5) {
@@ -76,7 +67,7 @@ function routed(dir,n,add) {
     if (!ready) { add('已有 PCB 或复查版本',missing,start); return {}; }
     const input = finishInput(dir,board);
     const report = currentReport(dir,input);
-    add('lint must 失败为 0',must(finishLint(input)),cmd);
+    advise([...lintIssues(finishLint(input)),...moduleAdvice(dir)]);
     const errors = runDrcLite(design,geometry).errors;
     add('drc-lite 错误为 0',errors.length ? [errors.length+' 处'] : [],cmd);
     add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
@@ -90,6 +81,7 @@ function routed(dir,n,add) {
   add('全部网络布通',open,start);
   const errors = ready && runDrcLite(design,geometry).errors;
   add('drc-lite 错误为 0',!ready ? missing : errors.length ? [`${errors.length} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
+  if (ready) advise(lintIssues(finishLint(board)));
   return {trunks};
 }
 
@@ -99,6 +91,7 @@ export function inspect(dir,n) {
   n ??= p.当前;
   if (!valid(n)) throw Error('步骤必须是 1～5');
   const add = (label, problems, command) => items.push({ label, ok:!problems.length, detail:problems.join('、'), command });
+  const advise = list=>items.push(...list.map(i=>({label:i.rule,detail:i.text,ok:true,advice:true})));
   if (p.步骤[n-1].状态 === '跳过') add('已有 PCB，跳过',[],'');
   else if (n === 1) {
     const groups = read(path.join(dir,'分组.json')), entries = read(path.join(dir,'电路要点.json'))?.网络;
@@ -111,8 +104,8 @@ export function inspect(dir,n) {
     const b = read(path.join(dir,p.已有PCB ? 'design.json' : '板子.json'));
     const board = p.已有PCB ? b?.board : b;
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
-  } else if (n <= 3) plan = placement(dir,n,add);
-  else routing = routed(dir,n,add);
+  } else if (n <= 3) plan = placement(dir,n,add,advise);
+  else routing = routed(dir,n,add,advise);
   return { n, name:names[n-1], items, plan, ...routing, ok:items.every(item => item.ok) };
 }
 export function pass(dir,who,expected) {
@@ -121,7 +114,7 @@ export function pass(dir,who,expected) {
     if (step.状态 !== '进行中' || (expected !== undefined && n !== expected)) throw Error('步骤已变化或已完成，请刷新');
     const check = inspect(dir,n);
     if (!check.ok) throw Error('不能过关：'+check.items.filter(x => !x.ok).map(x => x.label+'：'+x.detail).join('；'));
-    Object.assign(step,{ 状态:'已过关', 过关时间:new Date().toISOString(), 确认人:who, 检查摘要:check.items.map(x => x.label+'：通过') });
+    Object.assign(step,{ 状态:'已过关', 过关时间:new Date().toISOString(), 确认人:who, 检查摘要:check.items.map(x => x.label+(x.advice?'：建议 '+x.detail:'：通过')) });
     const next = p.步骤.findIndex(s => s.状态 === '未开始');
     if (next >= 0) { p.当前 = next+1; p.步骤[next].状态 = '进行中'; }
     save(file(dir),p);

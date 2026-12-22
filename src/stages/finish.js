@@ -13,7 +13,7 @@ import { exportEpro2 } from '../import/export.js';
 import { verifyPcb } from '../client/finish.js';
 import { currentBoard, applyRoles } from './current.js';
 import { boardPlan, lockedNets } from './trunks.js';
-import { lintIssues, writeReport } from './final-report.js';
+import { lintIssues, moduleAdvice, writeReport } from './final-report.js';
 
 export function finishInput(dir,board = currentBoard(dir)) {
   const locks = lockedNets(boardPlan(dir));
@@ -51,7 +51,7 @@ export function currentReport(dir,input) {
 
 export function finishLint({design,geometry,localPower}) {
   return runLint({design,geometry,localPower,rulesDoc:loadRules(DEFAULT_RULES)}).results
-    .filter(r=>r.severity==='must' && r.status==='fail');
+    .filter(r=>r.status==='fail');
 }
 
 function drcIssues(design,geometry) {
@@ -71,17 +71,18 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
     const input = finishInput(dir);
     const {design,geometry,draft,locks} = input;
     const steps = [];
-    let name = 'lint must', out;
+    let name = 'lint', out, advice=[];
     const pass = detail => steps.push({name,status:'通过',detail});
     function stop(issues,status='未通过',detail=issues.length+' 项') {
       steps.push({name,status,detail});
-      return writeReport(dir,input,{steps,issues,out,stop:name});
+      return writeReport(dir,input,{steps,advice,issues,out,stop:name});
     }
     try {
+      if (input.stale) throw Error('板框或安装孔已修改，请按当前板子重新布线');
       if (draft || !design || !geometry) throw Error(draft ? '请先保存手动草稿' : '缺少复查版本或底稿');
       const bad = finishLint(input);
-      if (bad.length) return stop(lintIssues(bad));
-      pass('失败 0');
+      advice = [...lintIssues(bad),...moduleAdvice(dir)];
+      pass('建议 '+advice.length+' 项');
       name = 'drc-lite';
       const errors = drcIssues(design,geometry);
       if (errors.length) return stop(errors);
@@ -137,6 +138,6 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
     } catch (e) {
       return stop([{rule:name,step:draft || !design || !geometry ? 4 : 5,text:e.message}]);
     }
-    return writeReport(dir,input,{steps,issues:[],out});
+    return writeReport(dir,input,{steps,advice,issues:[],out});
   });
 }

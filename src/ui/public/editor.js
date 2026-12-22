@@ -392,6 +392,29 @@ function placeBar(info) {
   if (!page?.place || !info) return;
   if (!$('aiArrange').disabled) $('aiArrange').checked = info.aiArrange;
   const bar = $('placebar');
+  let proposal=$('activeProposal');
+  if (!proposal) {
+    proposal=button('AI 主动方案',()=>{});
+    proposal.id='activeProposal';
+    bar.prepend(proposal);
+  }
+  const p=info.proposal;
+  proposal.hidden=!p;
+  if (p) {
+    proposal.textContent='AI 方案 '+p.seq+(p.auto?' · 已生效，查看或退回':' · 待采用');
+    proposal.onclick=()=>enqueue(async()=>{
+      const decide=action=>api('proposal',{...session(),seq:p.seq,action});
+      const dialog=element('dialog'), img=element('img');
+      const raw=atob((await decide('view')).image);
+      img.src=URL.createObjectURL(new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'image/svg+xml'}));
+      img.style.maxWidth='88vw'; img.style.maxHeight='60vh';
+      const choose=action=>enqueue(async()=>{await decide(action); dialog.close(); await loadBoard(true);});
+      dialog.append(img,element('p',p.description),button('采用',()=>choose('accept')),
+        button('退回',()=>choose('reject')),button('关闭',()=>dialog.close()));
+      dialog.onclose=()=>{URL.revokeObjectURL(img.src); dialog.remove();};
+      document.body.append(dialog); dialog.showModal();
+    });
+  }
   bar.hidden = false; bar.dataset.phase = info.phase;
   const busy = !!comparing;
   const text = {

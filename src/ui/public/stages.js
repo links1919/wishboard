@@ -5,7 +5,7 @@ function markFinal() {
   svg.querySelector('.finalMarks')?.remove();
   if (!finalReport || page.place || comparing) return;
   const group = vector('g',{class:'finalMarks','pointer-events':'none'});
-  for (const {no,at} of finalReport.issues) {
+  for (const {no,at} of [...finalReport.issues,...(finalReport.advice||[])]) {
     if (at) group.append(badge(no,'#bb232f',...xy(...at),13/svg.getScreenCTM().a));
   }
   svg.append(group);
@@ -15,12 +15,13 @@ function showFinal(gate,report) {
   gate.append(heading,element('strong',report.conclusion));
   for (const s of report.steps) gate.append(element('div',[s.name,s.status,s.detail].join(' · ')));
   if (report.out) gate.append(element('code',report.out));
-  for (const i of report.issues) {
+  for (const i of [...report.issues,...(report.advice||[])]) {
     const row = button(i.line,()=>{
       if (!i.at) return fit();
       focusSelection([...i.at,...i.at]);
     });
     row.className = 'finalIssue';
+    if (i.rule==='WL-RTE-001') row.style.color='#c00';
     gate.append(row);
   }
   if (report.issues.length) heading.append(button('复制给 AI',async ()=>{
@@ -78,6 +79,12 @@ async function showStage({poll,n,action,changes,open} = {}) {
   if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 运行 route review start，生成复查版本。'));
   if (finalReport) showFinal(gate,finalReport);
   else for (const item of check.items) {
+    if (item.advice) {
+      const hint=element('div','建议 · '+item.label+' '+item.detail);
+      hint.style.color=item.label==='WL-RTE-001'?'#c00':'#865400';
+      gate.append(hint);
+      continue;
+    }
     const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label);
     line.className = item.ok ? 'met' : 'unmet';
     if (!item.ok) line.append(element('small',item.detail),element('code',item.command));
@@ -113,7 +120,7 @@ function optionsFor(items,value) {
   select.value = value;
   return select;
 }
-function renderCircuit({entries,groups,roles,defaults}) {
+function renderCircuit({size,entries,groups,roles,defaults}) {
   const view = $('circuit'), pending = Object.entries(entries).filter(([,e]) => e.状态 === '待确认');
   const choices = element('details'), list = element('div');
   function unit(ids,items,why) {
@@ -160,5 +167,23 @@ function renderCircuit({entries,groups,roles,defaults}) {
       理由:role.value === e.角色 ? e.理由 : `作者改为${role.value}`})),button('否掉',() => edit('普通')));
   }
   view.replaceChildren(head,choices,table);
+  if (size) {
+    const box = element('fieldset'), fields = {};
+    box.append(element('legend','板子尺寸 · mm'));
+    for (const [key,label] of Object.entries({width:'宽',height:'高',radius:'圆角'})) {
+      const input = fields[key] = element('input');
+      input.type='number'; input.step='any'; input.value=size[key];
+      box.append(label,input);
+    }
+    const holes=element('textarea');
+    holes.value=JSON.stringify(size.holes); holes.rows=3; holes.style.width='100%';
+    box.append(element('div','安装孔 · 无孔填 []，示例 [{"at":[5,5],"drill":3.2,"pad":4,"r":4}]'),holes,
+      button('保存尺寸',()=>{
+        const changes=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.valueAsNumber]));
+        try { changes.holes=JSON.parse(holes.value); } catch { return notice('安装孔 JSON 格式有误'); }
+        stageAction({n:1,action:'size',changes});
+      }));
+    view.prepend(box);
+  }
   if (!items.length) view.append(element('p','没有符合条件的网络。'));
 }

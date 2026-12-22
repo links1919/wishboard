@@ -36,7 +36,7 @@ node bin/wish.js place arrange --place <摆放目录> --file 新摆放.json --ou
 
 `--file` 和 `--out` 必须成对，可同一路径，已有输出会被覆盖。只打印摘要和合法性检查，不改当前摆放、不存快照、不计次。修好错误后再走下面的 `propose` 流程。**考场独立摆**才用 `.\wish.cmd place arrange`：它直接改 `placement.json`，合法时存快照，不支持文件参数。
 
-1. `wait` 给出摆放问题后，按题号用 `node bin/wish.js place propose --place <摆放目录> --request r1 --issue 1 --file 新摆放.json` 出新摆放。合法才存成 `摆放历史/NNN.json` 并给出前后对比；不合法就拒绝并列原因，不计次数。同题最多 8 次，后一题默认从前一题的方案出发。
+1. `wait` 给出摆放问题后，按题号用 `node bin/wish.js place propose --place <摆放目录> --request r1 --issue 1 --file 新摆放.json` 出新摆放。合法才存成 `摆放历史/NNN.json` 并给出前后对比；不合法就拒绝并列原因，不计次数。同题不限次数，后一题默认从前一题的方案出发。
 2. 全部做完用 `ui reply --place <摆放目录> --request r1 --file reply.json`，每题写 `"placement": "003"`（不要写 `version`）。回复前自己看一眼 `ui/proposals/` 里的对比图。
 3. 用户在看板上点“摆放确认，开始布线”后，`wait` 会把排着的决定一次给出，每条一行、按发生顺序，旧目录的“用户确认摆放（摆放历史/003），请运行 route review start”在最后。照做，页面会自己提示用户进入布线看板。
 4. 不要直接改 `placement.json`：那等于替用户采用。采用与否由用户在看板上决定。

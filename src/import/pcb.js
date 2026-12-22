@@ -153,7 +153,26 @@ export function readPcb(project, lib) {
   const template = (doc.records.get('RULE_TEMPLATE\u0001RULE_TEMPLATE') || {}).body || null;
   return {
     doc, comps, compById, padNets, skipped, netNames, segs, tracks: chainSegments(segs), vias, polys, outlineRec, regions, pours, teardrops, strings, rules, pref,
-    template: template ? template.name : null, outline: outlineRec ? parseOutlinePath(outlineRec.path) : null,
+    template: template ? template.name : null, outline: outlineRec ? boardOutline(outlineRec.path) : null,
     counts: { ...doc.stats.byType }, tombstones: { ...doc.stats.tombByType }
   };
+}
+
+// 识别 L 路径和导出器的四段 90° 圆弧，不能把一般多边形裁成外接矩形。
+function boardOutline(path) {
+  const o=parseOutlinePath(path);
+  if (o.kind!=='poly' || !o.points.length || (Array.isArray(path[0]) && path.length>1)) return o;
+  const pts=o.points.slice();
+  if (key3(pts[0])===key3(pts.at(-1))) pts.pop();
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+  if (!o.hasArc && pts.length===4 && new Set(pts.map(key3)).size===4 &&
+      pts.every(([a,b],i)=>a===pts[(i+1)%4][0] || b===pts[(i+1)%4][1]))
+    return {kind:'rect',x,y,w,h,r:0};
+  const r=xs[0]-x;
+  const expected=[[r,0],[w-r,0],[w,r],[w,h-r],[w-r,h],[r,h],[0,h-r],[0,r]];
+  const raw=Array.isArray(path[0])?path[0]:path;
+  if (pts.length===8 && r>0 && r<=Math.min(w,h)/2 && raw.filter((v,i)=>v==='ARC' && raw[i+1]===90).length===4 &&
+      expected.every(([a,b],i)=>key3([a+x,b+y])===key3(pts[i]))) return {kind:'rect',x,y,w,h,r};
+  return o;
 }

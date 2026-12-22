@@ -61,15 +61,22 @@ export function material(project, mode, mounting) {
   // 先筛所有 PCB 文档（含历史计数），不解读有摆放或走线的板。
   const docs = project.docs.filter(d => d.docType === 'PCB');
   for (const doc of docs) {
-    if (['COMPONENT','PAD_NET','VIA','LINE','POLY','REGION','POUR','TEARDROP'].some(k => doc.stats.byType[k])) {
+    if (['COMPONENT','PAD_NET','VIA','LINE','REGION','POUR','TEARDROP'].some(k => doc.stats.byType[k])) {
       throw Error('只接受空 PCB 的原理图副本');
     }
   }
   const sch = readSchematic(project);
   if (!sch.parts.length) throw Error('原理图没有器件');
+  let board;
   const rules = { ...PCB_RULE_DEFAULTS };
   for (const doc of docs) {
     const pcb = readPcb({ docs: [doc] }, sch.lib);
+    if (pcb.polys.some(p=>p!==pcb.outlineRec)) throw Error('只接受空 PCB 的原理图副本');
+    if (pcb.outlineRec) {
+      const o = pcb.outline;
+      if (o?.kind!=='rect') throw Error('空 PCB 暂不支持非矩形板框');
+      board = {width:o.w,height:o.h,圆角:o.r ?? 0,安装孔:[]};
+    }
     const r = readAuthorRules(pcb);
     if (r?.defaultTrack) rules.trackWidth = r.defaultTrack;
     if (r?.clearance) rules.clearance = r.clearance;
@@ -92,7 +99,7 @@ export function material(project, mode, mounting) {
       功能: hint(p), ...orientation(fp), 本体来源: fp.bboxSource, 本体框: body, 本体尺寸: [body.x2-body.x1, body.y2-body.y1].map(x => +x.toFixed(3)),
       占位框: f.bbox, 焊盘: f.pads.map(q => ({ ...q, net: q.net ?? null, 类型: q.layer === 12 ? '直插' : '贴片' })) };
   });
-  const { design: d, holes } = frame({mounting});
+  const { design: d, holes } = frame({mounting,board});
   return { symbols: sch.powerNets, positions: Object.fromEntries(sch.parts.map(p => [p.ref, p.position])),
     parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...d.board, 圆角: d.meta.layout.board.cornerRadius,
     安装孔: holes, 孔参数: mounting, 建议板边距离: 40, 规则: rules } };
@@ -121,7 +128,7 @@ function routeGuide() {
 - 每轮同时对比「出发版」和 \`v0\`。相对当前版 **更好** 且相对 \`v0\` **不是更差** → 自动采用；持平 / 需要判断 / 更差 → 不自动采用，可用 \`pick\` 手动选用。
 - \`pick\` 可选任何 **全连通且 DRC = 0** 的版本（包括比 \`v0\` 更差的，输出和报告首行会注明差在哪里和理由）；未布通或有 DRC 错误的版本不能选。
 - \`edits\` 不合法（撞线、间距不够等）时整组不执行、**不消耗轮数**（会记入 \`review.json\`）。
-- 轮数上限 **8 轮**；连续 2 轮没有变好会提示「可以考虑结束」。
+- 不限轮数，连续 3 次没有改善会提示换思路。
 
 ## 二、三种改线办法怎么选
 
@@ -213,7 +220,7 @@ function task({ board: b, parts }) {
 ## 固定条件
 
 作者要求：两层板；70 mm × 40 mm；圆角；M3 安装孔。
-板框和四个安装孔不能动。圆角半径 3 mm。孔心（mil）：${b.安装孔.map(h => `(${h.at.join(', ')})`).join('、')}；钻孔直径 ${round(b.安装孔[0].drill)}，焊盘直径 ${round(b.安装孔[0].pad)}，两面禁布半径 ${round(b.安装孔[0].r)}（M3 螺丝加铜柱，不加垫片）。板子.json 中 at 为孔心，r 为禁布半径。两面声明铺地铜。晶振、非屏蔽电感占位框向外扩 20 mil，两面禁铺，禁止其他网络走线和过孔。
+板框和安装孔见板子.json，圆角半径 ${round(b.圆角)} mil，安装孔 ${b.安装孔.length} 个，at 为孔心，r 为禁布半径。两面声明铺地铜。晶振、非屏蔽电感占位框向外扩 20 mil，两面禁铺，禁止其他网络走线和过孔。
 
 ## 填写方法
 
@@ -234,7 +241,7 @@ place check 不布线、不限次数。先看摆放.png（无浏览器时看摆�
 合法摆放自动编号，相同摆放沿用原编号。退回时把对应快照（例如 \`摆放历史/001.json\`）复制覆盖 \`placement.json\`，再运行 place check。
 图和清单只说明现状，不代表评分结论，飞线短不等于一定好布。
 
-try ${manual ? '检查你的走线' : '自动试布（1 个方案）'}并生成预览.svg 和 预览.png，最多 8 次，摆放不合法也计次。${guided ? '摆好后运行 route review start（多方案布线）从当前 placement.json 进入看图改线（最多 start 3 次；若又改了摆放必须重新 start，轮数清零），结束后运行 route review done --reason "<理由>"。文件参数只能是考场目录里的普通文件名，不接受路径和链接。' : ''}${manual ? '' : 'place try' + (guided ? '、route review start' : '') + ' 可能需要几分钟，请把命令超时设为 10 分钟（被中断的命令不计次数）。'}所有命令都会追加记录.jsonl，不得清空或绕过限制。
+try ${manual ? '检查你的走线' : '自动试布（1 个方案）'}并生成预览.svg 和 预览.png，不限次数。${guided ? '摆好后运行 route review start（多方案布线）从当前 placement.json 进入看图改线（最多 start 3 次；若又改了摆放必须重新 start，轮数清零），结束后运行 route review done --reason "<理由>"。文件参数只能是考场目录里的普通文件名，不接受路径和链接。' : ''}${manual ? '' : 'place try' + (guided ? '、route review start' : '') + ' 可能需要几分钟，请把命令超时设为 10 分钟（被中断的命令不计次数）。'}所有命令都会追加记录.jsonl，不得清空或绕过限制。
 
 ## 评分看什么
 

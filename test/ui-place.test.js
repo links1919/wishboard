@@ -195,7 +195,7 @@ test('看板：页面数据来自 place check 的同一套代码；拖动合法�
   assert.equal(check(data, readPlacement(dir).rows).length, 0);
 });
 
-test('propose：不合法时拒绝且不改 placement.json；合法的存快照、不计失败次数；方案串成一条线；同题最多 8 次', async t => {
+test('propose：不合法时拒绝且不改 placement.json；合法的存快照、不计失败次数；方案串成一条线；同题允许超过 8 次', async t => {
   const { dir, data, rows, file } = await room(t);
   const web = await serve(t, dir);
   const id = await askTwo(web);
@@ -235,10 +235,9 @@ test('propose：不合法时拒绝且不改 placement.json；合法的存快照�
   assert.equal(proposals(dir).at(-1).from, rec.snapshot);
   run(dir, 'r1', 1, moveBy(rows, a.ref, 0, -30));
   assert.equal(proposals(dir).at(-1).from, '消息发出时');
-  // 同一个问题最多 8 次：已用 2 次（含上面一次），再出 6 次后第九次拒绝；拒绝的不计。
   for (let i = 0; i < 6; i++) run(dir, 'r1', 1, moveBy(rows, a.ref, 0, -40 - i * 5));
-  assert.throws(() => run(dir, 'r1', 1, moveBy(rows, a.ref, 0, -90)), /已试 8 次/);
-  assert.equal(proposals(dir).filter(p => p.issue === 1).length, 8);
+  run(dir, 'r1', 1, moveBy(rows, a.ref, 0, -90));
+  assert.equal(proposals(dir).filter(p => p.issue === 1).length, 9);
   void data; void q;
 });
 
@@ -398,7 +397,7 @@ test('wait 一次给出排着的全部决定：先采用，再确认，只运行
   assert.equal(formatMessage(await queue(ctx.dir).wait(0), ctx).split('\n').length, 2);
 });
 
-test('三处小修：带 BOM 的 --moves / --edits / reply.json 能读；考场里 --moves 能挪单器件；失败的试改不计入 8 次', async t => {
+test('三处小修：带 BOM 的 --moves / --edits / reply.json 能读；考场里 --moves 能挪单器件；失败的试改不计次', async t => {
   const { dir, rows, ctx } = await room(t);
   await examRoute(dir, ['route', 'review', 'start']);
   const reviewDir = path.join(dir, 'review');
@@ -426,12 +425,13 @@ test('三处小修：带 BOM 的 --moves / --edits / reply.json 能读；考场�
   ];
   for (let i = 0; i < 12; i++) await assert.rejects(reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, goal: '失败', ...failing[i % failing.length] }));
   assert.equal(attempts(), 1, '12 次失败都不计');
-  // 成功的才计：再成功 7 次后第九次被拒绝。
+  // 成功的才计：再成功 7 次后第九次仍能提交。
   for (let i = 0; i < 7; i++) await reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, moves: bom('m.json', { reason: '再挪', moves: [{ ref: rows[3].ref, at: [rows[3].x + 15 + 5 * (i + 1), rows[3].y - 25] }] }) });
-  await assert.rejects(reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, moves: bom('m2.json', move()) }), /已试 8 次/);
+  await reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, moves: bom('m2.json', move()) });
+  assert.equal(attempts(),9);
   // --edits 也带 BOM
   const edits = bom('edits.json', { version: 1, routesHash: 'x', edits: [] });
-  await assert.rejects(reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, goal: 'x', edits }), /已试 8 次/);
+  await assert.rejects(reviewTry({ dir: reviewDir, noPng: true, request: 'r1', issue: 1, goal: 'x', edits }), /hash|编辑|edits/i);
   void ctx; void tryMoves;
 });
 
@@ -560,4 +560,29 @@ test('分组开关数据随文件增删刷新，待定未选不着色，摆放�
   fs.unlinkSync(file);
   assert.equal((await web.refresh()).info.groups,undefined);
   assert.doesNotMatch((await web.post('copy',{ id })).text,/place arrange/);
+});
+
+test('主动提交从空板生效，看板可退回，手动改后要等采用',async t=>{
+  const {dir,rows,file}=await room(t);
+  const blank=rows.map(({ref})=>({ref,x:null,y:null,rot:null,side:null}));
+  fs.writeFileSync(file,json(blank));
+  const web=await serve(t,dir);
+  const send=()=>propose(dir,{file:tmpJson({placeDir:dir},rows),reason:'恢复合法位置'});
+  assert.match(send(),/已生效/);
+  assert.deepEqual(read(file),rows);
+  await web.refresh();
+  const {seq,description}=web.page.place.proposal;
+  assert.match(description,/恢复合法位置/);
+  const decide=action=>web.post('proposal',{...web.session(),seq,action});
+  assert.ok((await decide('view')).image);
+  assert.equal((await decide('reject')).http,200);
+  assert.deepEqual(read(file),blank);
+  await web.refresh();
+  await web.post('edit',{...web.session(),action:{type:'move',refs:[rows[0].ref],delta:[5,0]}});
+  const before=read(file);
+  assert.match(send(),/没有改/);
+  assert.deepEqual(read(file),before);
+  await web.refresh();
+  assert.equal((await web.post('proposal',{...web.session(),seq:web.page.place.proposal.seq,action:'accept'})).http,200);
+  assert.deepEqual(read(file),rows);
 });

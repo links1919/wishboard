@@ -7,7 +7,7 @@ import { draftFor } from './draft.js';
 import { makePicker, displaySelection } from './selection.js';
 import { assist } from '../assist.js';
 import { formatMessage } from './events.js';
-import { applyEdit, evaluate, findSnapshot, historyOf, pageOf, readPlacement, saveSnapshot, writeStep, hasReview, reviewOf } from './place.js';
+import { activeProposal, decideActive, applyEdit, evaluate, findSnapshot, historyOf, pageOf, readPlacement, saveSnapshot, writeStep, hasReview, reviewOf } from './place.js';
 import { boardOf, confirmPlacement, placeComparison, placeDecide, placeStatus } from './placeflow.js';
 
 const fields = (body, names) => {
@@ -25,6 +25,7 @@ export function createPlaceSession(ctx, messages, startRoute) {
     const { raw, rows, sha } = readPlacement(dir);
     const overlay = groupOverlay(dir);
     const netTime = fs.statSync(path.join(dir,'电路要点.json'),{throwIfNoEntry:false})?.mtimeMs;
+    overlay.hash += ':'+fs.statSync(path.join(dir,'板子.json')).mtimeMs;
     if (netTime) overlay.hash += ':' + netTime;
     if (model?.sha === sha && model.page.board.groupHash === overlay.hash) return model;
     data = load(dir);
@@ -41,7 +42,8 @@ export function createPlaceSession(ctx, messages, startRoute) {
   }
   const info = () => {
     const m = refresh();
-    return { ...placeStatus(ctx, messages, m.ev, m.raw), aiArrange: assist(ctx.dir) };
+    const p=activeProposal(dir);
+    return { proposal:p && {seq:p.seq,auto:p.auto,description:p.description}, ...placeStatus(ctx, messages, m.ev, m.raw), aiArrange: assist(ctx.dir) };
   };
   const full = () => ({ ...refresh().page, done: false, draft: draft.view(), place: info() });
   const guard = (body, textOk = false) => {
@@ -82,6 +84,7 @@ export function createPlaceSession(ctx, messages, startRoute) {
         return { url: await startRoute({ dir: path.join(reviewOf(dir), 'ui'), reviewDir: reviewOf(dir), workDir: null }) };
       }
       guard(body, route === 'select');
+      if (route==='proposal') return decideActive(dir,body.seq,body.action);
       if (route === 'pick') {
         const { action, cycle } = body;
         if (!['point', 'box'].includes(action.type)) throw Error('访问无效');

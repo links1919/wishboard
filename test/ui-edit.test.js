@@ -264,15 +264,15 @@ async function requested(t, count = 1, input, items = []) {
   return { dir, open, ctx, q, trial, reply, key, act };
 }
 
-test('按问题试改：不占轮数，不动手动草稿，第九次拒绝，普通 try 仍拒绝草稿', async t => {
+test('按问题试改：不占轮数，不动手动草稿，第九次仍可用，普通 try 仍拒绝草稿', async t => {
   const { dir, open, trial } = await requested(t,2);
   await change(dir, open(), move);
   const before = bytes(open());
   for (let i=0; i<8; i++) assert.equal((await trial()).autoAdopted, false);
-  await assert.rejects(trial(), /8 次/);
+  assert.equal((await trial()).version,'v9');
   await assert.rejects(trial(1,800,{ request:'r99' }), /消息不存在/);
   await assert.rejects(reviewTry({ dir }), /草稿/);
-  assert.equal((await trial(2,780)).from, 'v8');
+  assert.equal((await trial(2,780)).from, 'v9');
   assert.equal(loadReviewState(dir).roundsUsed,0);
   assert.equal(current(dir).version,'v0');
   assert.equal(bytes(open()),before);
@@ -413,21 +413,20 @@ test('AI 移动：补不通也存为未布完，不送回新增的断网', async
   await assert.rejects(trial(1,450), /禁布|隔断|禁止/);
 });
 
-test('普通 try 的输出与 05-2 逐字节相同；相同的改线绑定消息后，断网增加不能送回', async t => {
+test('普通 try 不再显示轮数上限；相同的改线绑定消息后，断网增加不能送回', async t => {
   const { dir, reply } = await requested(t);
   const opts = { dir, goal:'移除 SIG', noPng:true, release:['SIG'], edits:{ version:1,
     routesHash:routesHash(sample().design), edits:[{ op:'rip', targets:['t1'], reason:'重新布线' }] } };
   const text = formatReviewTry(await reviewTry(opts)).replaceAll(dir.replaceAll('\\','/'),'<dir>');
   assert.equal(text, `断开网络：SIG
-第 1/8 轮 → v1（出发 v0，routesHash 4cbe4e5eb87d64da）| 目标：移除 SIG
+第 1 轮 → v1（出发 v0，routesHash 4cbe4e5eb87d64da）| 目标：移除 SIG
 第 4 级代价（相对当前）：非地过孔 0→0，非地线长(mil) 1200→600，弯数 0→0，小台阶+锯齿 0→0
 结论：未自动采用（相对当前版「更差」，相对 v0「更差」，当前仍为 v0）
 变化指标（相对出发版）：
   [↓] 未布通网络：0 → 1
   [↑] 非地线长(mil)：1200 → 600
 改前图：<dir>/v1/before.svg
-改后图：<dir>/v1/after.svg
-剩余轮数：7/8（WishBoard 默认值，待校准）`);
+改后图：<dir>/v1/after.svg`);
   const out = await reviewTry({ ...opts, request:'r1', issue:1 });
   await assert.rejects(reply(out.version),/没连上/);
 });

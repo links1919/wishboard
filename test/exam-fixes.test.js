@@ -143,7 +143,7 @@ test('04f-5：旧记录不倒扣，自动起计、重复 start 不重置，超�
   fs.writeFileSync(log, '{"命令":"try"}\n');
   let line;
   assert.throws(() => attempt(dir, 'try', null, s => { line = s; }), /缺少 placement/);
-  assert.match(line, /从这条命令算起\n已用 .*place try 还剩 6 次；route review start 还剩 3 次/);
+  assert.match(line, /从这条命令算起\n已用 .*place try 已用 2 次；route review start 还剩 3 次/);
   const start = new Date(Date.now() - 91 * 60000).toISOString();
   fs.writeFileSync(log, JSON.stringify({ 开始时间: start, 命令: 'start' }) + '\n');
   attempt(dir, 'start', null, s => { line = s; });

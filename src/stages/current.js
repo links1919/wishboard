@@ -17,7 +17,13 @@ export function currentBoard(dir,allowBase = true) {
     design = read(path.join(dir,'design.json'));
     geometry = read(path.join(dir,'geometry.json'));
   }
-  return {design,geometry,draft,version};
+  const b=read(path.join(dir,'板子.json'));
+  const stale=!!(design && b?.安装孔 && (
+    b.width!==design.board.width || b.height!==design.board.height ||
+    Math.abs(b.圆角-(design.meta?.layout?.board?.cornerRadius??0))>.001 ||
+    JSON.stringify(b.安装孔.map(h=>[h.ref,h.at,h.drill,h.pad,h.r]))!==
+      JSON.stringify((design.meta?.wishboard?.floorplan?.holes||[]).map(h=>[h.ref,h.at,h.drill,h.pad,h.r]))));
+  return {design,geometry,draft,version,stale};
 }
 
 // 检查使用最新角色；不回写导入底稿或历史版本。

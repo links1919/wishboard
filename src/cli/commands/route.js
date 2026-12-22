@@ -225,8 +225,8 @@ async function runReview(argv, io) {
 
   if (action === 'start') {
     const a = parseArgs(rest, {
-      values: ['design', 'geometry', 'dir', 'work', 'place', 'plan', 'variants', 'max-rounds', 'concurrency'],
-      flags: ['keep', 'strip-tracks', 'json', 'no-png']
+      values: ['design', 'geometry', 'dir', 'work', 'place', 'from', 'plan', 'variants', 'max-rounds', 'concurrency'],
+      flags: ['tool','keep', 'strip-tracks', 'json', 'no-png']
     });
     const { MAX_VARIANTS } = await import('../../route/index.js');
     const variants = a.variants !== undefined ? Math.round(num(a.variants, 'variants', 1, MAX_VARIANTS)) : undefined;
@@ -238,17 +238,17 @@ async function runReview(argv, io) {
       const { load, read } = await import('../../exam/pack.js');
       try {
         const dir = path.join(a.place,'review');
-        const ex = assemble(load(a.place),read(path.join(a.place,'placement.json')));
-        a.plan = boardPlan(a.place,a.plan ? read(a.plan) : null);
-        if (fs.existsSync(path.join(dir,'review.json')) && fs.existsSync(path.join(a.place,'进度.json'))) {
-          const result = await mod.reviewTry({dir,expectedPlace:ex.design.pcb.place,goal:'按当前网络锁整板重布',plan:a.plan || {version:1},noPng:a['no-png']});
-          io.stdout(a.json ? JSON.stringify(result) : mod.formatReviewTry(result));
-          return result.ok ? 0 : 1;
-        }
-        if (fs.existsSync(path.join(a.place,'进度.json'))) ex.design.meta.wishboard.trunks = boardTrunks(a.place);
-        Object.assign(a,{ design:ex.design, geometry:ex.geometry, dir:path.join(a.place,'review') });
+        const data=load(a.place);
+        const {design,geometry}=assemble(data,read(path.join(a.place,'placement.json')));
+        design.meta.wishboard.trunks=boardTrunks(a.place);
+        const {placeRoutes}=await import('../../route/review.js');
+        const res=await placeRoutes({dir,design,geometry,variants,concurrency,plan:boardPlan(a.place,a.plan?read(a.plan):null),
+          routes:a.from?read(a.from):undefined,tool:a.tool||!a.from,png:!a['no-png'],nets:new Set(data.nets.map(n=>n.网络))});
+        io.stdout(a.json?JSON.stringify(res):res.text);
+        return 0;
       } catch (e) { throw new InputError(e.message); }
     }
+    if (a.from || a.tool) throw new InputError('--from 和 --tool 需要 --place');
     const res = await mod.reviewStart({
       dir: a.dir || null,
       work: a.work || null,
@@ -490,7 +490,7 @@ export const command = {
   usage: [
     'node bin/wish.js route --design <d.json> --geometry <g.json> [--variants 1..6] [--plan <p.json>] [--only <网络或区域>] [--out <routed.json>] [--strip-tracks]',
     'node bin/wish.js route lock|unlock --place <板目录> --net <网络名>',
-    'node bin/wish.js route review start --place <板目录> [--variants N]',
+    'node bin/wish.js route review start --place <板目录> [--from AI走线.json] [--tool] [--variants N]',
     'node bin/wish.js route review <start|show|try|pick|done> (--dir <目录> | --work <工作目录>) [...]',
     'node bin/wish.js route plan-check <route-plan.json> --design <d.json> --geometry <g.json> [--json]',
     'node bin/wish.js route compare <a.json> <b.json> [--geometry <g.json>] [--json]',

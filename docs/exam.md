@@ -42,7 +42,7 @@
 
 方式 C 在摆放完成后通过 `./wish route review start`（使用多方案布线）从当前 `placement.json` 进入看图改线回路（最多 `start` 3 次；之后若改了 `placement.json` 必须重新 `start`，轮数清零），改完运行 `./wish route review done --reason "<理由>"`。
 
-全部命令在 `记录.jsonl` 逐行追加时间、命令、原始 placement 字节 SHA-256 和指标或错误。`place try` 共 8 次，非法答案也计次，超额也记录；方式 C 的 `route review start` 最多 3 次，每轮 `try` 上限 8 轮。锁文件 `记录.jsonl.lock` 记录进程号：若进程仍在运行会提示“上一条命令还在运行，请等它结束”；若上次命令被超时强杀留下死锁，后续命令会自动接管并在 `记录.jsonl` 记一行“上一条命令被中断”，被中断的 `try` / `start` 不计次数。本地日志不是防篡改系统。
+全部命令在 `记录.jsonl` 逐行追加时间、命令、原始 placement 字节 SHA-256 和指标或错误。`place try` 不限次数，非法答案也记录；方式 C 的 `route review start` 最多 3 次，复查不限轮数。锁文件 `记录.jsonl.lock` 记录进程号：若进程仍在运行会提示“上一条命令还在运行，请等它结束”；若上次命令被超时强杀留下死锁，后续命令会自动接管并在 `记录.jsonl` 记一行“上一条命令被中断”，被中断的 `try` / `start` 不计次数。本地日志不是防篡改系统。
 
 ## 考后（审核者）
 

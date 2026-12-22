@@ -282,12 +282,15 @@ function finishCommand(log, entry, status) {
   entry.超时 = elapsed > limit;
   history.push(entry);
   const left = (cmd, max) => Math.max(0, max - history.filter(e => e.命令 === cmd).length);
-  const tries = left('try', 8);
+  const tries = history.filter(e=>e.命令==='try');
   const starts = left('route review start', mode === 'C' ? 3 : 0);
   const messages = [];
   if (!start && entry.命令 !== 'start') messages.push('未运行 start，从这条命令算起');
-  if (entry.命令 === 'route review start' && tries === 8) messages.push(`还没有用过 place try，还剩 ${tries} 次`);
-  messages.push(`已用 ${elapsed.toFixed(1)} 分钟，还剩 ${Math.max(0, limit - elapsed).toFixed(1)} 分钟${entry.超时 ? '（已超时，仍可继续）' : ''}；place try 还剩 ${tries} 次；route review start 还剩 ${starts} 次`);
+  if (entry.命令 === 'route review start' && !tries.length) messages.push(`还没有用过 place try`);
+  messages.push(`已用 ${elapsed.toFixed(1)} 分钟，还剩 ${Math.max(0, limit - elapsed).toFixed(1)} 分钟${entry.超时 ? '（已超时，仍可继续）' : ''}；place try 已用 ${tries.length} 次；route review start 还剩 ${starts} 次`);
+  if (entry.命令==='try' && tries.length>=3 && tries.slice(-3).every(t=>
+      (t.错误 || JSON.stringify(t.指标))===(entry.错误 || JSON.stringify(entry.指标))))
+    messages.push('连续 3 次没有改善，建议换思路，或把目前最好的结果交给用户看。');
   fs.appendFileSync(log, JSON.stringify(entry) + '\n');
   status?.(messages.join('\n'));
 }
@@ -343,10 +346,6 @@ export function attempt(dir, cmd, zoom = null, status, opts = {}) {
     if (cmd === 'start') return '考场计时已开启，重复运行不重置。';
     const raw = fs.existsSync(file) ? fs.readFileSync(file) : null;
     if (raw) entry.SHA256 = createHash('sha256').update(raw).digest('hex');
-    if (cmd === 'try' && fs.existsSync(log)) {
-      const used = fs.readFileSync(log,'utf8').split('\n').filter(l => l && JSON.parse(l).命令 === 'try').length;
-      if (used >= 8) throw Error('try 最多 8 次，已用完');
-    }
     if (grouped && opts.argv) opts = parseArgs(opts.argv, cmd === 'group'
       ? { values:['choose'], flags:['reset'] } : { values:['only','side','targets'], flags:['redo'] });
     const groups = grouped && grouping(dir, cmd, opts, entry);
@@ -446,7 +445,6 @@ export async function examRoute(dir, argv, status) {
         reviewDir,
         mode: 'exam',
         level: null,
-        maxRounds: 8,
         designObj: evalRes.design,
         geometryObj: evalRes.geometry,
         designLabel: 'placement.json',

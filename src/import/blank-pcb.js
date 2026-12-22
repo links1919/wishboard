@@ -20,9 +20,10 @@ export function populateBlank(bytes,r,design,dir) {
   let before, after, lines;
   if (r.pcb) {
     ({before,after,lines} = streamParts(data,r));
-    if (r.pcb.doc.stats.byType.COMPONENT || r.pcb.outlineRec || r.pcb.segs.length || r.pcb.vias.length)
+    if (r.pcb.doc.stats.byType.COMPONENT || r.pcb.segs.length || r.pcb.vias.length)
       throw Error('底稿 PCB 不是空板，不能初始化');
-    lines = lines.map(l=>l.trimEnd()).filter(Boolean);
+    lines = lines.map(l=>l.trimEnd()).filter(Boolean)
+      .filter(l=>!r.pcb.outlineRec || E.parseRecord(l).body?.polyType!=='BOARD_OUTLINE');
     const poly = E.parseRecord(E.pcbPolyLine({layerId:11,path:outline(design),ticketBase:0}));
     lines.push(E.formatRecord(poly.head,{...poly.body,polyType:'BOARD_OUTLINE'}));
   } else {

@@ -164,9 +164,11 @@ export function placeDecide(ctx, body) {
 }
 
 // ---------------------------------------------------------------- 摆放确认
-/** 布线目录里 v0 的摆放是否与当前 placement.json 一致。 */
+/** 布线目录里当前版 的摆放是否与当前 placement.json 一致。 */
 export function reviewMatches(dir, rows) {
-  const file = path.join(reviewOf(dir), 'v0', 'design.json');
+  const version=read(path.join(reviewOf(dir),'review.json'))?.current || 'v0';
+  if (!/^(v\d+|alt[12])$/.test(version)) return false;
+  const file = path.join(reviewOf(dir), version, 'design.json');
   if (!fs.existsSync(file)) return false;
   let design;
   try { design = read(file); } catch { return false; }

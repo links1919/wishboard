@@ -24,7 +24,8 @@ export function initialize(dir, data, { name, existing = false, matched = true }
   put('网络',nets);
   if (!existing) put('placement',data.parts.map(p => ({ ref:p.位号,x:null,y:null,rot:null,side:null })));
   updateNets(dir);
-  put('进度',{...initial(existing,matched), 板名:name || data.board.名称 || path.basename(dir)});
+  const 初始摆放=existing ? undefined : createHash('sha256').update(fs.readFileSync(path.join(dir,'placement.json'))).digest('hex');
+  put('进度',{...initial(existing,matched),初始摆放, 板名:name || data.board.名称 || path.basename(dir)});
 }
 export function fromSchematic(dir,project,name) {
   initialize(dir,material(project,'C',{}),{ name });

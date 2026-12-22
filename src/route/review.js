@@ -10,19 +10,19 @@ import { InputError, loadDesign, loadGeometry, displayPath } from '../lint/load.
 import { formatJson, parseJson } from '../util/json.js';
 import { ROUTER_VERSION, resolveDefaultMultiVariants } from './params.js';
 import { routeVariants, normalizeVariantCount } from './variants.js';
-import { boardPlan, boardTrunks } from '../stages/trunks.js';
+import { boardPlan, boardTrunks, lockedNets } from '../stages/trunks.js';
 import { routeDesign } from './router.js';
 import { editRoutes } from './edit.js';
 import { findHotspots, HOTSPOT_KINDS } from './hotspots.js';
 import { renderRouteSvg, regionInventory, formatRegionInventory, writePreviewFiles } from './preview.js';
 import { checkRoutePlan } from './plan.js';
 import { parseRegion } from './ref.js';
-import { routesHash } from './provenance.js';
+import { writeProvenance, routesHash } from './provenance.js';
 import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
 
 export const REVIEW_DEFAULTS = Object.freeze({
-  standaloneMaxRounds: 8, // 独立使用默认上限（WishBoard 默认值，待校准）
+  standaloneMaxRounds: null,
   l3MaxRounds: 8,         // 流水线 L3 默认上限（WishBoard 默认值，待校准）
   l2MaxRounds: 3,         // 流水线 L2 默认上限（WishBoard 默认值，待校准）
   maxRoundsNote: 'WishBoard 默认值，待校准'
@@ -85,6 +85,7 @@ export function loadReviewState(reviewDir, { mode = null } = {}) {
   if (!data || data.schema !== 'wishboard-route-review/1') {
     throw new InputError(`${displayPath(file)} 不是有效的复查记录（schema 应为 wishboard-route-review/1）`);
   }
+  if (data.mode!=='pipeline') data.maxRounds=null;
   return data;
 }
 
@@ -153,6 +154,99 @@ export function describeWorseItems(cmp) {
     }
   }
   return items.length ? items.join('、') : (cmp.decidedByName || '关键指标');
+}
+
+// --place 的起点保留所有候选，只有 pick 会切换用户正在看的版本。
+export async function placeRoutes({dir,design,geometry,plan,variants,concurrency,routes,tool,png,nets}) {
+  fs.mkdirSync(dir,{recursive:true});
+  return locked(path.join(dir,'review.json'),async()=>{
+    guardDraft(dir);
+    let review=fs.existsSync(path.join(dir,'review.json')) ? loadReviewState(dir) : null;
+    if (review?.done) throw new InputError('复查已经结束');
+    const base=review && loadVersionDesign(dir,review.current);
+    const locks=lockedNets(plan);
+    if (base && locks.size && JSON.stringify(base.pcb.place)!==JSON.stringify(design.pcb.place))
+      throw new InputError('摆放已变，不能搬动锁定网络');
+    const errors=[];
+    const xy=p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite);
+    const positive=n=>Number.isFinite(n) && n>0;
+    for (const k of ['tracks','vias']) {
+      const items=routes && Object.hasOwn(routes,k) ? routes[k] : [];
+      if (!Array.isArray(items)) throw new InputError(k+' 需要数组');
+      const fixed=(base?.pcb[k] || []).filter(t=>locks.has(t.net));
+      const added=[];
+      for (const [i,t] of items.entries()) {
+        const bad=msg=>errors.push(k+'['+i+'] '+msg);
+        if (!nets.has(t?.net)) { bad('未知网络 '+t?.net); if (!t) continue; }
+        if (locks.has(t.net) && base) {
+          if (!fixed.some(f=>JSON.stringify(f)===JSON.stringify(t))) bad(t.net+' 已锁定');
+          continue;
+        }
+        if (k==='tracks') {
+          if (![1,2].includes(t.layer)) bad('layer 只能为 1、2');
+          if (!positive(t.width)) bad('width 需要正数');
+          if (!Array.isArray(t.points) || t.points.length<2) bad('points 至少两个折点');
+          else t.points.forEach((p,j)=>{if (!xy(p)) bad('points['+j+'] 需要 [x,y]');});
+        } else {
+          if (!xy(t.at)) bad('at 需要 [x,y]');
+          if (!positive(t.drill) || !positive(t.diameter) || t.diameter<=t.drill) bad('外径 diameter 须大于正孔径 drill');
+        }
+        added.push(t);
+      }
+      design.pcb[k]=[...fixed,...added];
+    }
+    if (routes!==undefined && !Array.isArray(routes?.tracks) && !Array.isArray(routes?.vias)) errors.push('需要 tracks 或 vias 数组');
+    if (errors.length) throw new InputError(errors.join('\n'));
+    design.pcb.mode='routed';
+    writeProvenance(design,design.pcb.tracks.map(()=>'model'),design.pcb.vias.map(()=>'model'));
+    const candidates=[];
+    if (routes) candidates.push({design:structuredClone(design),goal:'AI 走线'});
+    if (tool) {
+      const r=await routeVariants(design,geometry,{variants:variants||1,concurrency,plan,stitch:true,
+        floorplan:design.meta.wishboard.floorplan,context:'standalone'});
+      for (const [i,d] of (r.allVariants?.map(x=>x.result.design) || [r.design]).entries())
+        candidates.push({design:d,goal:(routes?'AI + ':'')+'工具布线 '+(i+1)});
+    }
+    for (const {design:d,goal} of candidates) {
+      const metrics=measureRouting(d,geometry,{includeCongestion:false});
+      let id='v0';
+      if (!review) {
+        review=initReviewFromRouted({reviewDir:dir,designObj:d,geometryObj:geometry,v0Metrics:metrics,planDoc:plan}).review;
+      } else {
+        id='v'+review.nextTrySeq++;
+        const from=review.current;
+        const unconnected=metrics.connectivity.unconnected.length,drcErrors=metrics.drc.errors;
+        const meta={id,from,goal,kind:'candidate',routesHash:routesHash(d),boardHash:boardHash(d),
+          ok:!unconnected&&!drcErrors,unconnected,drcErrors};
+        const files=saveVersionSnapshot(dir,id,{design:d,metrics,geometry,meta,planDoc:plan});
+        review.versions[id]={...meta,...files,summary:summarizeMetricsShort(metrics)};
+        review.history.push({type:'candidate',version:id,goal,at:new Date().toISOString()});
+      }
+      if (id==='v0') {
+        const file=path.join(dir,id,'meta.json');
+        writeJson(file,{...readJson(file),goal});
+      }
+      review.versions[id].goal=goal;
+      review.aiChoice=true;
+      saveReviewState(dir,review);
+    }
+    const comparison=[];
+    for (const [id,v] of Object.entries(review.versions)) {
+      const m=loadVersionMetrics(dir,id), d=loadVersionDesign(dir,id), g=loadVersionGeometry(dir,id);
+      const target=path.join(dir,id,'board');
+      if (!fs.existsSync(target+'.svg') || (png && !fs.existsSync(target+'.png')))
+        writePreviewFiles(renderRouteSvg({design:d,geometry:g,metrics:m,hotspots:{},title:id+' 整板'}),target,{png});
+      comparison.push({id,来源:v.goal,布通:m.connectivity.ratio,间距错误:m.drc.errors,非地过孔:m.vias.nonGnd,
+        线长mil:Math.round(m.length.total_mil),转弯:m.bends.total,整板图:target+(fs.existsSync(target+'.png')?'.png':'.svg')});
+      if (m.drc.errors) {
+        const {runDrcLite}=await import('../drc-lite/check.js');
+        for (const e of runDrcLite(d,g).errors) errors.push(id+' '+[e.a,e.b,e.at,e.text].join(' '));
+      }
+    }
+    const table=[Object.keys(comparison[0]).join(' | '),...comparison.map(row=>Object.values(row).join(' | ')),
+      ...errors,'请看整板图，执行 wish route review pick <版本> --dir "'+dir+'" --reason "选择理由"'];
+    return {ok:true,review,comparison,errors,text:table.join('\n')};
+  });
 }
 
 function summarizeMetricsShort(m) {
@@ -370,7 +464,7 @@ export async function reviewStart(opts = {}) {
   const maxRounds = opts.maxRounds !== undefined && opts.maxRounds !== null
     ? Number(opts.maxRounds)
     : defaultMax;
-  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 50) {
+  if (mode==='pipeline' && (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 50)) {
     throw new InputError(`--max-rounds 要是 1～50 之间的整数，收到 ${opts.maxRounds}`);
   }
 
@@ -550,7 +644,7 @@ export function initReviewFromRouted({
     level,
     created_at: nowIso,
     updated_at: nowIso,
-    maxRounds: resolvedMax,
+    maxRounds: mode==='pipeline'?resolvedMax:null,
     maxRoundsNote: REVIEW_DEFAULTS.maxRoundsNote,
     roundsUsed: 0,
     nextTrySeq: 1,
@@ -614,7 +708,7 @@ export function formatReviewStart(res, enabled = false) {
   const { review, reviewDir } = res;
   const v0 = review.versions.v0;
   const L = [];
-  L.push(`已初始化复查目录：${displayPath(reviewDir)}（当前版 v0，routesHash ${v0.routesHash}，轮数上限 ${review.maxRounds} 轮·${review.maxRoundsNote}）`);
+  L.push(`已初始化复查目录：${displayPath(reviewDir)}（当前版 v0，routesHash ${v0.routesHash}，${review.maxRounds?'轮数上限 '+review.maxRounds+' 轮':'不限轮数'}）`);
   L.push(`  v0：${v0.summary}`);
   const hint = placementHint(res.v0Metrics, review.exam ? Math.max(0, 3 - review.exam.startCount) : null);
   if (hint) L.push(hint);
@@ -729,10 +823,10 @@ function padHint(review, metrics) {
 /** 格式化 show 输出：严格保证 ≤ 60 行（任务 04e 第 4.3 节）。 */
 export function formatReviewShow(res, enabled = false) {
   const { review, version, routesHash: rHash, metrics, baseMetrics, cmpBase, hotspots, preview, zoom, inventory, inventoryPath } = res;
-  const rem = Math.max(0, review.maxRounds - review.roundsUsed);
+  const rem = review.maxRounds ? Math.max(0, review.maxRounds - review.roundsUsed) : '不限';
   const L = [];
 
-  L.push(`复查状态：查看 ${version}（当前采用 ${review.current}，routesHash ${rHash}）| 轮数 ${review.roundsUsed}/${review.maxRounds}（剩 ${rem} 轮，${review.maxRoundsNote}）`);
+  L.push(`复查状态：查看 ${version}（当前采用 ${review.current}，routesHash ${rHash}）| 轮数 ${review.roundsUsed}${review.maxRounds?'/'+review.maxRounds:''}（剩余 ${rem}）`);
   if (review.currentWorseNotice && version === review.current) {
     L.push(`⚠ ${review.currentWorseNotice}`);
   }
@@ -833,9 +927,8 @@ async function requestTrial(opts, review, dir) {
   const row = queue(path.join(opts.work || dir, 'ui')).list().find(r => r.id === request);
   if (!row || !['taken','reply','ask'].includes(row.status)) throw new InputError('消息不存在、尚未领取或用户已经决定');
   if (!row.issues.some(i => i.no === issue)) throw new InputError('请用 --issue 指定这条消息中的问题编号');
-  const attempts = review.requestAttempts ??= {};
+  review.requestAttempts ??= {};
   const key = request + ':' + issue;
-  if (attempts[key] >= 8) throw new InputError(`${request} 问题 ${issue} 已试 8 次，请先回复用户`);
   const prior = Object.values(review.versions).filter(v => v.request === request && v.issue < issue)
     .sort((a,b) => b.issue - a.issue || Number(b.id.slice(1)) - Number(a.id.slice(1)))[0];
   return { request, issue, key, start: prior?.id || row.board.version };
@@ -861,6 +954,12 @@ async function runTry(opts) {
   const staged = path.basename(reviewDir)==='review' && fs.existsSync(path.join(board,'进度.json'));
   if (staged && !opts.edits && !opts.moves && !opts.plan) opts = {...opts,plan:boardPlan(board) || {version:1}};
   const goal = String(opts.goal || moveDoc?.reason || (trial ? `${trial.request} 问题 ${trial.issue}` : '')).trim();
+  function reminder(improved) {
+    const counters=review.streaks ??= {};
+    const key=trial?.key ?? 'goal:'+goal;
+    counters[key]=improved ? 0 : (counters[key]||0)+1;
+    return counters[key]>=3 ? '连续 3 次没有改善，建议换思路，或把目前最好的结果交给用户看。' : null;
+  }
   const cmdLabel = review.mode === 'exam' ? 'route review try' : 'wish route review try';
   if (!goal) throw new InputError(`${cmdLabel} 必须写明 --goal "<想改善什么>"`);
   if ((opts.edits && opts.plan) || (!opts.edits && !opts.plan && !moveDoc)) {
@@ -869,8 +968,8 @@ async function runTry(opts) {
   if (opts.only && !opts.plan) {
     throw new InputError('--only 只能配合 --plan 使用');
   }
-  if (!trial && review.roundsUsed >= review.maxRounds) {
-    throw new InputError(`已达到轮数上限（${review.roundsUsed}/${review.maxRounds} 轮），请用 ${reviewHintCmd(review, reviewDir, 'pick <vN> --reason "..."')} 选定版本后运行 ${reviewHintCmd(review, reviewDir, 'done --reason "..."')}`);
+  if (!trial && review.maxRounds!=null && review.roundsUsed >= review.maxRounds) {
+    throw new InputError(`已达到轮数上限（${review.roundsUsed}${review.maxRounds?'/'+review.maxRounds:''} 轮），请用 ${reviewHintCmd(review, reviewDir, 'pick <vN> --reason "..."')} 选定版本后运行 ${reviewHintCmd(review, reviewDir, 'done --reason "..."')}`);
   }
 
   const fromId = opts.from || trial?.start || review.current;
@@ -938,9 +1037,11 @@ async function runTry(opts) {
         suggestion: er.report.suggestion,
         failures: er.report.failures
       });
+      const considerStopHint=reminder(false);
       saveReviewState(reviewDir, review);
       return {
         ok: false,
+        considerStopHint,
         rejected: true,
         padHint: padHint(review, fromMetrics),
         consumedRound: false,
@@ -980,9 +1081,11 @@ async function runTry(opts) {
         consumedRound: false,
         errors: pchk.errors
       });
+      const considerStopHint=reminder(false);
       saveReviewState(reviewDir, review);
       return {
         ok: false,
+        considerStopHint,
         rejected: true,
         padHint: padHint(review, fromMetrics),
         consumedRound: false,
@@ -1035,7 +1138,7 @@ async function runTry(opts) {
   const fullyLegal = newMetrics.drc.errors === 0 && newMetrics.connectivity.unconnected.length === 0;
 
   // 自动采用规则（第 4.2 节）：相对当前版“更好”，并且相对 v0 不是“更差”，自动成为当前版
-  const autoAdopted = !trial && cmpCurrent.verdict === 'better' && cmpBase.verdict !== 'worse';
+  const autoAdopted = !review.aiChoice && !staged && !trial && cmpCurrent.verdict === 'better' && cmpBase.verdict !== 'worse';
   if (autoAdopted) {
     review.current = verId;
     review.currentPickReason = null;
@@ -1044,9 +1147,7 @@ async function runTry(opts) {
   } else if (!trial) {
     review.nonBetterStreak = (review.nonBetterStreak || 0) + 1;
   }
-  const considerStopHint = !trial && review.nonBetterStreak >= 2
-    ? `连续 ${review.nonBetterStreak} 轮没有变好，可以考虑结束（${reviewHintCmd(review, reviewDir, 'done --reason "..."')}）`
-    : null;
+  const considerStopHint = reminder(cmpFrom.verdict==='better');
 
   // 若这次是 --edits 继承出发版本的规划路径，方便 done 时同步 route-plan.json
   const effectivePlan = planDoc || (review.versions[fromId].planFile ? readJson(path.join(reviewDir, review.versions[fromId].planFile)) : null);
@@ -1164,13 +1265,14 @@ async function runTry(opts) {
 /** 格式化 try 输出：严格保证 ≤ 30 行（任务 04e 第 4.3 节）。 */
 export function formatReviewTry(res, enabled = false) {
   const { review } = res;
-  const rem = Math.max(0, review.maxRounds - review.roundsUsed);
+  const rem = review.maxRounds ? Math.max(0, review.maxRounds - review.roundsUsed) : '不限';
   const L = [];
 
   const disconnected = res.routeReport?.localReroute?.disconnected || res.disconnected || res.routeReport?.connectivity?.unconnected;
   if (disconnected?.length) L.push(`断开网络：${disconnected.join('、')}`);
   if (res.rejected) {
-    L.push(`试改被拒（未执行、未计入轮数，仍剩 ${rem}/${review.maxRounds} 轮）| 出发 ${res.from} | 目标：${res.goal}`);
+    if (res.considerStopHint) L.push(res.considerStopHint);
+    L.push(`试改被拒（未执行、未计入轮数，剩余 ${rem}${review.maxRounds?'/'+review.maxRounds:''} 轮）| 出发 ${res.from} | 目标：${res.goal}`);
     if (res.padHint) L.push(res.padHint);
     if (res.suggestion) L.push(res.suggestion.text);
     for (const f of res.failures || []) {
@@ -1190,7 +1292,8 @@ export function formatReviewTry(res, enabled = false) {
     L.push(`${res.request} 问题 ${res.issue} · ${from} → ${version}${disconnected?.length ? '（未布完）' : ''} · ${goal}`);
     const m = res.moveReport;
     if (m) L.push(`移动 ${m.moves.map(i => i.ref + ' → [' + i.at + ']' + (i.angle != null ? ' ' + i.angle + '°' : '')).join('、')}；断开 ${m.removed} 根，补回 ${m.restored} 根`);
-  } else L.push(`第 ${review.roundsUsed}/${review.maxRounds} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
+  } else L.push(`第 ${review.roundsUsed}${review.maxRounds?'/'+review.maxRounds:''} 轮 → ${version}（出发 ${from}，routesHash ${res.routesHash}）| 目标：${goal}`);
+  if (considerStopHint) L.push(considerStopHint);
   if (res.padHint) L.push(res.padHint);
   const cost = cmpCurrent.tiers.find(t => t.tier === 4);
   if (cost) L.push(`第 4 级代价（相对当前）：${cost.items.map(i => `${i.label} ${i.a}→${i.b}`).join('，')}`);
@@ -1235,7 +1338,7 @@ export function formatReviewTry(res, enabled = false) {
   }
   L.push(`改前图：${beforePreview.pngPath ? `${displayPath(beforePreview.pngPath)} | ` : ''}${displayPath(beforePreview.svgPath)}`);
   L.push(`改后图：${afterPreview.pngPath ? `${displayPath(afterPreview.pngPath)} | ` : ''}${displayPath(afterPreview.svgPath)}`);
-  L.push(`剩余轮数：${rem}/${review.maxRounds}（${review.maxRoundsNote}）${considerStopHint ? `；${considerStopHint}` : ''}`);
+  if (review.maxRounds) L.push(`剩余轮数：${rem}/${review.maxRounds}`);
   return reviewText(L.slice(0, 30), enabled);
 }
 
@@ -1259,6 +1362,16 @@ export function reviewPick(opts = {}) {
   }
 
   if (review.versions[verId].request && !opts.webDecision) throw new InputError('用户提出的修改只能在网页上采用');
+  if (review.aiChoice && review.current!==verId) {
+    const locks=lockedNets(boardPlan(path.dirname(reviewDir)));
+    if (locks.size) {
+      const copper=id=>{
+        const {pcb}=loadVersionDesign(reviewDir,id);
+        return JSON.stringify([pcb.tracks,pcb.vias].map(items=>items.filter(t=>locks.has(t.net))));
+      };
+      if (copper(review.current)!==copper(verId)) throw new InputError('候选会改变用户锁定的网络，无法切换');
+    }
+  }
   const verMetrics = loadVersionMetrics(reviewDir, verId);
   const baseMetrics = loadVersionMetrics(reviewDir, review.baseVersion || 'v0');
   if (verMetrics.drc.errors > 0 || verMetrics.connectivity.unconnected.length > (opts.webDecision?.maxUnconnected ?? 0)) {
@@ -1367,7 +1480,7 @@ async function runDone(opts) {
   reportLines.push(`- 最终采用版本：**${finalId}**（routesHash \`${routesHash(finalDesign)}\`）`);
   reportLines.push(`- 相对默认版 v0：**${cmpBase ? cmpBase.verdict_cn : '与 v0 相同'}**`);
   reportLines.push(`- 结束理由：${reason}`);
-  reportLines.push(`- 轮数：已用 ${review.roundsUsed}/${review.maxRounds} 轮（${review.maxRoundsNote}）`);
+  reportLines.push(`- 轮数：已用 ${review.roundsUsed}${review.maxRounds?'/'+review.maxRounds:''} 轮（${review.maxRoundsNote}）`);
   reportLines.push(`- 最终指标：${review.versions[finalId].summary}`);
   reportLines.push(`- v0 指标：${review.versions.v0.summary}`);
   reportLines.push('');

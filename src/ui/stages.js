@@ -1,3 +1,4 @@
+import { resize, dimensions } from '../stages/size.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { read } from '../util/atomic.js';
@@ -23,6 +24,8 @@ export async function stages(ctx,messages,body,startService) {
     } else await messages.notify(pass(dir,'作者',n),{stage:n});
     p = progress(dir);
     n = p.当前;
+  } else if (body.action==='size') {
+    resize(dir,body.changes);
   } else if (body.action === 'net' || body.action === 'group') {
     if (n !== 1 || !body.changes) throw Error('需要电路要点修改');
     if (body.action === 'net') updateNets(dir,body.changes,'作者');
@@ -40,6 +43,6 @@ export async function stages(ctx,messages,body,startService) {
     fs.statSync(file(k),{throwIfNoEntry:false})?.mtimeMs)].join(':');
   if (body.stamp === stamp && !body.action) return { unchanged:true };
   const result = { p, stamp, check:inspect(dir,n), waiting:n >= 4 && !!ctx.placeDir, review:hasReview(dir) };
-  if (n === 1) Object.assign(result,{ entries:read(file('电路要点')).网络, groups:read(file('分组')),roles,defaults:widths(read(file('板子'))) });
+  if (n === 1) Object.assign(result,{ size:p.已有PCB ? null : dimensions(read(file('板子'))), entries:read(file('电路要点')).网络, groups:read(file('分组')),roles,defaults:widths(read(file('板子'))) });
   return result;
 }

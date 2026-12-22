@@ -125,9 +125,9 @@ test('看懂电路→模块落位→小件就位：重检、孔位、布局、�
   const seed = get(fixture,'起点'), data = load(dir);
   put(dir,'placement',seed);
   put(dir,'板子',{...data.board,安装孔:[]});
-  assert.throws(() => pass(dir,'作者'),/安装孔/);
+  assert.ok(inspect(dir).ok);
   put(dir,'板子',data.board);
-  assert.throws(() => pass(dir,'作者'),/MECH-001/);
+  assert.ok(inspect(dir).ok && inspect(dir).items.some(i=>i.advice && i.label==='WL-MECH-001'));
   const positions = {J1:[65,790,90],J2:[1000,65,0],J3:[2691,630,90],J4:[1920,1510,0]};
   const legal = structuredClone(seed);
   for (const r of legal) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
@@ -140,7 +140,7 @@ test('看懂电路→模块落位→小件就位：重检、孔位、布局、�
   const {rows,summary} = arrange(data,seed,groups);
   assert.match(summary,/局部引线 20\/20/);
   put(dir,'placement',rows);
-  assert.throws(() => pass(dir,'作者'),/MECH-001/);
+  assert.ok(inspect(dir).ok && inspect(dir).items.some(i=>i.advice && i.label==='WL-MECH-001'));
   for (const r of rows) if (positions[r.ref]) [r.x,r.y,r.rot] = positions[r.ref];
   put(dir,'placement',rows);
   const design = assemble(data,rows).design;
@@ -198,13 +198,13 @@ test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
   replace(bad);
   assert.throws(() => pass(dir,'作者'),/drc-lite/);
   replace(tracks);
-  assert.throws(() => pass(dir,'作者'),/WL-MECH-003/);
+  assert.ok(inspect(dir).items.some(i=>i.advice && i.label==='WL-MECH-003'));
   design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
   design.pcb.place.MH1 = [450,470,0];
   replace(tracks);
   assert.throws(() => pass(dir,'作者'),/终审未跑/);
   assert.equal(finish(dir,delivery).ok,true);
-  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/电气检查通过；缺原理图和丝印，不能直接下单[\s\S]*WishBoard.eprj3/);
+  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/不能直接下单[\s\S]*WishBoard.eprj3/);
   assert.equal(progress(dir).步骤[4].状态,'进行中');
   replace([]);
   assert.throws(() => pass(dir,'作者'),/终审未跑或已过期/);
@@ -213,16 +213,15 @@ test('复查检查当前版连通与 DRC，交付必须重新检查', t => {
   assert.throws(() => pass(dir,'作者'),/已完成/);
 });
 
-test('终审首项失败即停止，宽度问题带位号、网络、坐标、编号圈及修法', t => {
+test('终审建议不阻断交付，宽度问题带位号、网络、坐标、编号圈及修法', t => {
   const {dir,design} = routed(t);
   design.powers = {SIG:'up'};
   put(dir,'review/v0/design',design);
   const before = get(dir,'进度');
   const r = finish(dir,delivery);
-  assert.equal(r.stop,'lint must');
-  assert.equal(r.steps.length,1);
-  assert.ok(!fs.readdirSync(dir).some(n=>n.startsWith('交付-')));
-  const issue = r.issues.find(i=>i.rule==='WL-PWR-002');
+  assert.equal(r.ok,true);
+  assert.match(r.conclusion,/建议先看/);
+  const issue = r.advice.find(i=>i.rule==='WL-PWR-002');
   assert.match(issue.line,/#\d+ · WL-PWR-002 · R1.1 \/ SIG · \(200, 250\) mil · 回第 1 步 .*线宽/);
   assert.ok(fs.readFileSync(path.join(dir,'终审整板.svg'),'utf8').includes('>'+issue.no+'</text></g>'));
   assert.equal(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8').split('\n').filter(l=>l.includes(issue.line)).length,1);
@@ -238,9 +237,9 @@ test('仅已确认的局部电源可用板规默认宽度，导出失败不运�
   put(dir,'review/v0/design',design);
   const role = (角色,线宽) => put(dir,'电路要点',{网络:{SIG:{状态:'确定',角色,线宽}}});
   role('电源',10);
-  assert.equal(finish(dir,delivery).stop,'lint must');
+  assert.ok(finish(dir,delivery).advice.some(i=>i.rule==='WL-PWR-002'));
   role('局部电源',9);
-  assert.equal(finish(dir,delivery).stop,'lint must');
+  assert.ok(finish(dir,delivery).advice.some(i=>i.rule==='WL-PWR-002'));
   role('局部电源',10);
   let ran = false;
   const report = finish(dir,{exportProject(){throw Error('输出不可写');},verify(){ran=true;}});
@@ -349,4 +348,37 @@ test('已有 PCB：网表差异需显式确认；另一份底稿不能继承已�
   assert.equal(await run('test/fixtures/import/mini.epro2'),2);
   assert.match(errors.at(-1),/另一块板/);
   assert.equal(matched(),true);
+});
+
+test('板子尺寸支持无孔、任意孔位、圆角和越界校验',async t=>{
+  const {resize}=await import('../src/stages/size.js');
+  const {frame}=await import('../src/exam/placement.js');
+  const dir=adc(t);
+  const size={width:100,height:80,radius:2,holes:[]};
+  assert.deepEqual(resize(dir,size),size);
+  const ex=frame({board:load(dir).board});
+  assert.equal(ex.holes.length,0);
+  assert.deepEqual(ex.design.board,{width:3937.008,height:3149.606,layers:2});
+  assert.equal(ex.design.meta.layout.board.cornerRadius,78.74);
+  const holes=Array.from({length:6},(_,i)=>({at:[10+i*10,30],drill:2,pad:3,r:3}));
+  resize(dir,{holes});
+  const board=load(dir).board;
+  assert.deepEqual(frame({board}).holes,board.安装孔);
+  assert.throws(()=>resize(dir,{holes:[{at:[100,10]}]}),/安装孔/);
+  assert.deepEqual(load(dir).board,board);
+});
+
+test('布线候选保留输入线，追加版本，逐项报错，只有 pick 切换',async t=>{
+  const {placeRoutes,reviewPick}=await import('../src/route/review.js');
+  const {dir,design}=routed(t);
+  const geometry=get(dir,'review/geometry');
+  const opts={dir:path.join(dir,'versions'),design,geometry,nets:new Set(['SIG']),png:false};
+  await assert.rejects(placeRoutes({...opts,routes:{tracks:[{},{}],vias:[{}]}}),/tracks\[0\].*tracks\[1\].*vias\[0\]/s);
+  const tracks=[{net:'SIG',layer:1,width:10,points:[[200,250],[700,250]]}];
+  const r=await placeRoutes({...opts,routes:{tracks},tool:true});
+  assert.equal(r.comparison.length,2);
+  assert.deepEqual(get(dir,'versions/v1/design').pcb.tracks[0],tracks[0]);
+  assert.equal(r.review.current,'v0');
+  assert.throws(()=>reviewPick({dir:opts.dir,version:'v1'}),/理由/);
+  assert.equal(reviewPick({dir:opts.dir,version:'v1',reason:'核对等长'}).review.current,'v1');
 });

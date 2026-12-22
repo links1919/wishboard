@@ -75,7 +75,7 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   const notes = [];
   const design = clone(composed.design);
   const geometry = clone(composed.geometry);
-  const { W, H } = boardMil(floorplan);
+  const { W, H } = floorplan.dimensionsMil ?? boardMil(floorplan);
   design.board = { width: W, height: H, layers: 2 };
   const place = {};
   const tracks = [];
@@ -151,7 +151,7 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
       if (inst.problems.length) issues.push(...inst.problems.map((p) => issue(p.code, 'error', 'floorplan.mounting', p.msg, p.fix)));
       else {
         const g = inst.mounting;
-        const centers = holeCenters(W, H, g.edge);
+        const centers = floorplan.mounting?.centers ?? holeCenters(W, H, g.edge);
         const hx = centers.map((c, i) => ({ id: `mh${i + 1}`, inst: { ...inst, parts: inst.parts } }));
         const prev = design.meta.wishboard.refMap || {};
         const refMap = assignRefs([...composed.ordered.map((x) => ({ id: x.id, inst: x.inst })), ...hx], prev);

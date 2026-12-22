@@ -9,21 +9,11 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
 
 ## 有原理图，还没有 PCB
 
-用 `wish new 原理图副本.epro2` 建板（多板加 `--board 板名`）。下文 `B` 换成打印出的板目录。运行 `wish ui start --place B`，再 `wish ui wait --place B`。
+**目标**　读懂原理图、用途和机械要求，做出装得下、能通电、便于生产的板。把关键取舍、板图和验证结果交给用户判断。
 
-**过关由用户决定。** 先 `wish stage status --board B`、`wish stage check --board B`，说明还差什么。正式入口是看板按钮；只有用户在对话里明确要求过这一步，AI 才能运行 `wish stage pass --board B`。检查全绿不等于授权。详见[画板五步](docs/stages.md)。
+**不能碰的底线**　不改原工程，不替用户过关，不把没验证的说成通过，不动用户锁定的东西。缺件、实际碰撞、出板、压孔、间距错误、断网、客户端 DRC 违规和铺铜后飞线都要解决。第 1 步要明确器件归属和电源网。
 
-1. **看懂电路**：读 `B/电路要点.md`；`wish nets show --board B` 查看建议，核对引脚后用 `wish nets set --board B --file 角色.json` 写理由。`wish place group --place B --choose 选择.json` 定归属。无待定、无未处理、板框有效，由用户确认。
-2. **模块落位**：先摆主件和接口，`wish place check --place B` 核对。主件摆放合法、安装孔合规后由用户确认。
-   `wish place modules --place B [--file 主件种子.json] [--out 候选.json]` 生成模块让位候选，保留当前摆放。
-   第 2、3 步可用 `wish place try --place B --file 候选.json` 看整板快速试布、未通干线和多孔网所属模块。缺的小件在内存里试摆，不写复查版本。快速试布限制搜索量，最终以第 4 步为准。
-3. **小件就位**：`wish place arrange --place B --file 出发摆放.json --out 新摆放.json` 试摆。成员摆放合法、布局 must 失败为零，等用户点“摆放确认，开始布线”。
-4. **模块互连**：收到决定后 `wish route review start --place B`，切换到 `wish ui wait --dir B/review`。`wish route review show --dir B/review` 逐题复查。当前版全通、drc-lite 零错误后由用户确认。
-   `wish route lock|unlock --place B --net <网络名>` 锁定或解锁网络。
-5. **检查交付**：`wish stage check --board B --stage 5` 复核当前版。lint must 失败和 drc-lite 错误都是零，用户确认后再交付。
-   `wish stage finish --board B` 生成终审报告和嘉立创 PCB 工程，客户端未跑不能过关。
-
-摆放只改请求里的出发副本，`wish place propose --place B --request r1 --issue 1 --file 新摆放.json`；`wish ui reply --place B --request r1 --file reply.json` 写明 `placement` 编号，等待用户选择。
+**可以用的工具**　[看板和五步检查](docs/stages.md)可读写工程副本、改板框、查几何和做终审。工具的建议可以不听，可以自己写脚本算，可以随时回头改前面的步骤。自动摆件和自动布线都是可选的。可主动提交摆放，用[布线复查](docs/route-review.md)导入自己的线、交给工具补线，或比较多个版本，看整板图和数字后写明选择理由。
 
 ## 已有 .epro2，要检查或改好
 

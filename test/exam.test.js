@@ -76,15 +76,15 @@ test('未开分组的 place check 只列摆放失败项，不影响合法性', t
   }
 });
 
-test('check 不用额度，非法 try 也记录，拒绝第九次', t => {
+test('check 不用额度，非法 try 也记录，允许第九次', t => {
   const { dir,file,rows } = setup(t);
   for (let i=0;i<8;i++) assert.throws(() => attempt(dir,'try'),/未摆/);
   fs.writeFileSync(file,json(rows));
   assert.match(attempt(dir,'check'),/^合法/);
-  assert.throws(() => attempt(dir,'try'),/最多 8 次/);
+  attempt(dir,'try');
   const log = fs.readFileSync(path.join(dir,'记录.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(log.length,10); assert.match(log[8].SHA256,/^[a-f0-9]{64}$/);
-  assert.ok(!fs.existsSync(path.join(dir,'预览.svg')));
+  assert.ok(fs.existsSync(path.join(dir,'预览.svg')));
 });
 
 test('B 原样检查短路、间距不足、断开、死头；同摆放另评自动布线', t => {

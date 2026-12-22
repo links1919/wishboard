@@ -3,7 +3,7 @@
 //   2. 2.2/2.3 hotspots plane_cut 新口径 + 可简化弯逐条 edit 校验（合法可照抄、撞禁区不给建议）
 //   3. 2.4 工具地过孔让位与补回、扇出过孔补不回时整组回滚、作者/模型过孔不让位 + 2.5 两处小修
 //   4. 3 多方案布线：并行度不影响结果、需要判断不替换、备选最多 2 个、确定性逐字节一致
-//   5. 4 复查回路：自动采用、不自动采用、pick 更差首行提示、拒绝未布通/DRC>0、轮数上限、非法 edits 不计轮数、输出行数上限
+//   5. 4 复查回路：自动采用、不自动采用、pick 更差首行提示、拒绝未布通/DRC>0、取消独立轮数上限、非法 edits 不计轮数、输出行数上限
 //   6. 5 流水线：L2 复查采用后 check 逐字节不变、改 floorplan 后模型线按合法性保留/去掉、L3 不写 routes.json 且须 review done、块内模板走线不可改
 import './setup.js';
 import { test, after } from 'node:test';
@@ -336,7 +336,7 @@ test('04e-3/8：多方案并行度 1 vs 最大结果逐字节相同，且两次�
 });
 
 // ---------------------------------------------------------------- 5. 第 4 节：wish route review 复查回路
-test('04e-4：review 回路覆盖自动采用、不采用、连续 2 轮提示、pick 更差与拒绝未布通、非法 edits 不计轮数、轮数上限、输出行数限制', async () => {
+test('04e-4：review 回路覆盖自动采用、不采用、连续 3 轮提示、pick 更差与拒绝未布通、非法 edits 不计轮数、取消独立轮数上限、输出行数限制', async () => {
   const dir = path.join(tmpDir('wish-rev-'), 'session');
   // 构造带 1 处短跳线的板作为 v0（--keep）
   const b = makeBoard({
@@ -422,7 +422,7 @@ test('04e-4：review 回路覆盖自动采用、不采用、连续 2 轮提示�
   assert.equal(openRes.review.current, 'v1');
   assert.throws(() => reviewPick({ dir, version: 'v2', reason: '想选未布通版' }), /未布通|不能选用/);
 
-  // (d) 再改一个比 v0 更差但全通且 0 DRC 的版本 v3（给 S2 多打 2 孔并绕大圈）→ 连续 2 轮未变好触发“可以考虑结束”提示
+  // (d) 再改一个比 v0 更差但全通且 0 DRC 的版本 v3（给 S2 多打 2 孔并绕大圈）→ 不同目标不累计
   const worseRes = await reviewTry({
     dir,
     from: 'v0',
@@ -441,8 +441,8 @@ test('04e-4：review 回路覆盖自动采用、不采用、连续 2 轮提示�
   });
   assert.equal(worseRes.ok, true);
   assert.equal(worseRes.autoAdopted, false);
-  assert.ok(worseRes.considerStopHint, '连续两轮未变好应提示可以考虑结束');
-  assert.match(formatReviewTry(worseRes), /可以考虑结束/);
+  assert.equal(worseRes.considerStopHint,null);
+  assert.doesNotMatch(formatReviewTry(worseRes), /换思路/);
 
   // (e) pick v3（比 v0 更差但 0 DRC 全通）→ 允许，且首行写明“比默认版更差：差在……”和理由
   const pk = reviewPick({ dir, version: 'v3', reason: '预留顶层测试通道' });
@@ -450,20 +450,13 @@ test('04e-4：review 回路覆盖自动采用、不采用、连续 2 轮提示�
   const pkFirstLine = formatReviewPick(pk).split('\n')[0];
   assert.match(pkFirstLine, /^比默认版更差：差在.*预留顶层测试通道/);
 
-  // (f) 用满第 4 轮后再试改 → 达到轮数上限被拒
-  await reviewTry({
-    dir,
-    from: 'v1',
-    goal: '第 4 轮持平改动',
-    edits: { version: 1, routesHash: h1, edits: [{ op: 'rip', targets: ['t2'], reason: '重画 S1' }, { op: 'draw', net: 'S1', layer: 1, width: 10, points: [[120, 300], [680, 300]], reason: '原样重画' }] },
-    noPng: true
-  });
-  await assert.rejects(() => reviewTry({
-    dir,
-    goal: '超限第 5 轮',
-    edits: { version: 1, routesHash: h1, edits: [{ op: 'rip', targets: ['t2'], reason: 'x' }] },
-    noPng: true
-  }), /轮数上限/);
+  // 旧记录的轮数上限不再生效。
+  for (let i=0;i<3;i++) {
+    const res=await reviewTry({dir,from:'v1',goal:'原样重画',
+      edits:{version:1,routesHash:h1,edits:[{op:'rip',targets:['t2'],reason:'重画 S1'},
+        {op:'draw',net:'S1',layer:1,width:10,points:[[120,300],[680,300]],reason:'原样重画'}]},noPng:true});
+    if (i===2) assert.match(res.considerStopHint,/换思路/);
+  }
 
   // (g) 重新 pick v3 后 review done：首行与 report.md 首行均写明“比默认版更差”
   reviewPick({ dir, version: 'v3', reason: '最终决定保留顶层通道' });
