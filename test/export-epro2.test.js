@@ -41,6 +41,29 @@ test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t
   assert.ok(back.pcb.pours.every(p=>Array.isArray(p.path[0])));
 });
 
+test('空板写回：没起名的线用嘉立创的自动名，阻值容值和通道编号跟着原理图', {skip:!!findSkill().notFound}, t=>{
+  // 换成客户端的 e 编号，去掉 SIG 标签，器件库里电阻默认 1k（R1 在图上改成了 10k）。
+  const ids = {s_j1:'e21',s_r1:'e22',s_c1:'e23',s_r2:'e24'};
+  const base = editStream(buildFixture({blank:true}), text=>text
+    .replace(/"(s_(?:j1|r1|c1|r2))"/g,(_,id)=>`"${ids[id]}"`).replace(/"w([1-6])"/g,'"e10$1"')
+    .replace(/"value":"SIG(NAL)?"/g,'"value":""')
+    .replace('"Supplier Part":"C000002"','"Supplier Part":"C000002","Value":"1k"'));
+  const src = importProject(base);
+  assert.deepEqual([...src.sch.autoNames],[['N_R1_2','$1N103']]);
+  const data = material(src.project,'C',{});
+  const out = path.join(temp(t),'copy.epro2');
+  const result = exportEpro2({base,out,...frame(data,baseline(data)),initializeBlank:true,preserveSilk:true});
+  assert.ok(result.ok,result.error);
+  const back = importProject(out);
+  assert.ok(back.cmp.ok);
+  const nets = new Set(liveRecords(back.pcb.doc,'PAD_NET').map(r=>r.body.padNet));
+  assert.deepEqual([...nets].sort(),['$1N103','GND','VCC']);
+  const attrs = Object.fromEntries(liveRecords(back.pcb.doc,'COMPONENT').map(r=>[r.body.attrs['Unique ID'],r.body.attrs]));
+  assert.equal(attrs.gge0002.Value,'10k');
+  assert.equal(attrs.gge0003.Value,'100nF');
+  assert.deepEqual(Object.values(attrs).map(a=>a['Channel ID']).sort(),['$1e21','$1e22','$1e23','$1e24']);
+});
+
 test('终审写回保留底稿丝印', t => {
   const {design,geometry,pcb} = importProject(base);
   const out = path.join(temp(t),'copy.epro2');

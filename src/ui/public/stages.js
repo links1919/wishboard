@@ -231,6 +231,11 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
     card.append(element('b',g.主件),element('span',ids.join('、')||'独立'));
     overview.append(card);
   }
+  for (const u of groups.独立小组 || []) {
+    const card=element('div');
+    card.append(element('b',u.成员.join('、')),element('span','独立'));
+    overview.append(card);
+  }
   const waiting=list.childElementCount, wide=Object.entries(entries).filter(([,e])=>e.状态==='确定' && e.线宽 && /电源|地/.test(e.角色));
   view.replaceChildren(element('h2','AI 整理的结果，你来审批'),
     element('p',waiting ? '还有 '+waiting+' 组器件没定归属，AI 会来定，你不用填。' : '哪个小件跟着哪个主件摆，看看合不合理。'),

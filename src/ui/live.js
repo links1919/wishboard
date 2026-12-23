@@ -75,8 +75,9 @@ export function live(ctx,runner=runAI) {
     save(file,s);
   });
   function status() {
-    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens}=state();
-    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir};
+    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens,at}=state();
+    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir,
+      quiet:busy && at ? Math.floor((Date.now()-at)/60000) : 0};
   }
   function control(body) {
     if (body.action==='connect') {
@@ -131,7 +132,7 @@ export function live(ctx,runner=runAI) {
     edit(v=>{
       if (v.owner!==owner || !v.jobs.length) return;
       job=v.jobs.shift();
-      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null});
+      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now()});
     });
     if (!job) return;
     controller=new AbortController();
@@ -139,7 +140,7 @@ export function live(ctx,runner=runAI) {
     const target=job.place ? placeCtx(dir) : place ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui')} : ctx;
     const messages=queue(target.dir);
     let row, result, error;
-    const update=detail=>edit(v=>{ v.detail=detail; });
+    const update=detail=>edit(v=>{ v.detail=detail; v.at=Date.now(); });
     try {
       row=await messages.take(job.id);
       if (!row) return;

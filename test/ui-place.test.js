@@ -587,3 +587,14 @@ test('主动提交从空板生效，看板可退回，手动改后要等采用',
   assert.equal((await web.post('proposal',{...web.session(),seq:web.page.place.proposal.seq,action:'accept'})).http,200);
   assert.deepEqual(read(file),rows);
 });
+
+test('第 3 步只挪小件直接生效，动了主件要等采用',async t=>{
+  for (const [main,want] of [['不在这块板上',/已生效/],[null,/没有改/]]) {
+    const {dir,rows,file}=await room(t);
+    const moved=rows.map((r,i)=>i ? r : {...r,x:r.x+5});
+    fs.writeFileSync(path.join(dir,'进度.json'),json({当前:3,步骤:[{},{过关时间:'2026-12-23'},{}]}));
+    fs.writeFileSync(path.join(dir,'分组.json'),json({主件:[main ?? rows[0].ref],分组:[],没分组:[]}));
+    assert.match(propose(dir,{file:tmpJson({placeDir:dir},moved),reason:'挪一点'}),want);
+    assert.deepEqual(read(file),main ? moved : rows);
+  }
+});

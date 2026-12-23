@@ -49,7 +49,9 @@ function permission(codex,access) {
     : ['--permission-mode','acceptEdits','--allowedTools','Bash(node bin/wish.js:*)','PowerShell(node bin/wish.js:*)'];
 }
 
-const secret = /sk-|bearer |api[_ -]?key|password|secret|token\s*[:=]|密钥|口令|密码|[A-Za-z0-9_-]{32,}/i;
+const secret = /sk-|bearer |api[_ -]?key|password|secret|token\s*[:=]|密钥|口令|密码/i;
+// 板目录名本身就是一长串编号。长串只打码，不因此丢掉整段汇报。
+const mask = s=>s.replace(/[A-Za-z0-9_-]{32,}/g,'…');
 const commands = [[/ui reply/,'正在把方案送回看板'],[/place propose/,'正在提交候选摆放'],[/place (?:check|show)/,'正在检查摆放'],[/place/,'正在试摆器件'],[/route review show/,'正在看布线图'],[/route/,'正在布线'],
   [/stage finish/,'正在做终审'],[/stage/,'正在核对本步条件'],[/lint/,'正在检查设计规则'],[/nets/,'正在核对网络用途']];
 export const plain = s=>s.split(/\n\s*[|`]/)[0].replace(/[*#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,90);
@@ -58,7 +60,7 @@ function describe(e) {
   const parts=e.item ? [e.item] : e.message?.content;
   if (!Array.isArray(parts)) return '正在分析板子和要求';
   const said=parts.findLast(p=>/^(agent_message|text)$/.test(p?.type) && typeof p.text==='string')?.text.trim();
-  if (said && !secret.test(said) && !/^[{[`]/.test(said)) return plain(said);
+  if (said && !secret.test(said) && !/^[{[`]/.test(said)) return plain(mask(said));
   const tool=parts.findLast(p=>/^(tool_use|command_execution|file_change)$/.test(p?.type));
   if (/file_change|Edit|Write/.test(tool?.name || tool?.type)) return '正在修改板子文件';
   const command=tool?.command || tool?.input?.command;
@@ -101,7 +103,9 @@ export function runAI({file,provider,model,effort,access='full'},dir,input,progr
         failed ||= e.type!=='error' || !/reconnecting/i.test(line);
         error=(error+line).slice(-4096);
       }
-      if (e.type==='item.started' || e.type==='assistant' || e.item?.type==='agent_message') progress(describe(e));
+      if (e.type==='error' && /reconnecting/i.test(line)) progress('网络断了，AI 正在重连，进度不会丢');
+      else if (e.type==='item.started' || e.type==='assistant' || e.item?.type==='agent_message') progress(describe(e));
+      else if (e.type==='item.completed' && e.item?.type==='command_execution') progress('正在想下一步');
       if (e.item?.type==='agent_message') answer=e.item.text;
       if (e.type==='turn.completed' || e.type==='result') {
         completed=true;
@@ -116,7 +120,7 @@ export function runAI({file,provider,model,effort,access='full'},dir,input,progr
       signal.removeEventListener('abort',stop);
       if (signal.aborted) return reject(Error('已停止，已做的改动保留。'));
       if (failed || !completed) return reject(Error(failure(error)));
-      resolve({tokens,answer:typeof answer==='string' && !secret.test(answer) ? answer.slice(0,1500) : ''});
+      resolve({tokens,answer:typeof answer!=='string' ? '' : secret.test(answer) ? '做完了。汇报里疑似有密钥，没有显示。' : mask(answer).slice(0,1500)});
     };
     child.on('close',done);
     child.on('exit',()=>setTimeout(done,2000).unref());

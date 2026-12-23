@@ -100,6 +100,7 @@ export function readSchematic(project, opts = {}) {
   const parts = [];
   const uf = new UnionFind();
   const wireNames = new Map(); // 导线节点 → [名字…]
+  const wires = []; // { node, page, id }
   const symNames = []; // 电源符号：{ node, name, kind }
   const powerNets = {}; // 电源符号名 → "up"（Power-*）或 "down"（Ground-*）
   const stats = { pages: pages.length, wires: 0, segments: 0, labels: 0, powerSymbols: 0, tJunctions: 0, pinOnWireInterior: 0, pinsTotal: 0, pinsConnected: 0 };
@@ -118,7 +119,7 @@ export function readSchematic(project, opts = {}) {
     }
     stats.wires += wireIds.size; stats.segments += segs.length;
     for (const s of segs) uf.find(s.wire);
-    for (const w of wireIds) uf.find(`p${pi}:${w}`);
+    for (const w of wireIds) { uf.find(`p${pi}:${w}`); wires.push({ node: `p${pi}:${w}`, page: pi, id: w }); }
     for (const [pid, at] of attrsBy) {
       // 空 NET 是未命名导线；否则汇总时多个不同网络都会叫空串，建模时引脚会丢成 NC。
       if (clean(at.NET) && wireIds.has(pid)) {
@@ -281,14 +282,21 @@ export function readSchematic(project, opts = {}) {
   const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
   const nets = [];
   const unnamed = [];
-  for (const g of groups.values()) {
+  // 没起名的线，嘉立创叫它“$页号N导线编号”（导线 e228 → $1N228）。交付的 PCB 用别的名字，客户端会判网表不一致。
+  const clientNames = new Map();
+  for (const w of wires.sort((a, b) => a.page - b.page || natural(a.id, b.id))) {
+    const root = uf.find(w.node);
+    if (/^e\d+$/.test(w.id) && !clientNames.has(root)) clientNames.set(root, '$' + (w.page + 1) + 'N' + w.id.slice(1));
+  }
+  const autoNames = new Map(); // 我们起的名字 → 嘉立创起的名字
+  for (const [root, g] of groups) {
     const pins = [...new Set(g.pins)].sort(natural);
     if (!pins.length) continue;
     stats.pinsConnected += pins.length;
     // 引脚少于 2 个、又没有名字的悬空线头不算网络（只有一个引脚接到一根没有名字的导线上）
     const names = [...g.names.entries()].sort((a, b) => (genericNames.has(a[0]) - genericNames.has(b[0])) || (b[1].power - a[1].power) || (b[1].count - a[1].count) || (b[0].length - a[0].length) || natural(a[0], b[0]));
     const aliases = names.map((n) => n[0]);
-    if (!aliases.length) { unnamed.push({ pins }); continue; }
+    if (!aliases.length) { unnamed.push({ pins, client: clientNames.get(root) }); continue; }
     nets.push({ name: aliases[0], aliases, pins });
   }
   // 没有名字的网络：以最小的引脚命名，N_<位号>_<引脚>
@@ -298,10 +306,11 @@ export function readSchematic(project, opts = {}) {
     let name = `N_${u.pins[0].replace('.', '_')}`;
     while (used.has(name)) name += '_';
     used.add(name);
+    if (u.client) autoNames.set(name, u.client);
     nets.push({ name, aliases: [], pins: u.pins, auto: true });
   }
   nets.sort((a, b) => natural(a.name, b.name));
   // 没有任何网络的引脚数
   stats.pinsNoNet = stats.pinsTotal - stats.pinsConnected;
-  return { parts, nets, warnings, stats, lib, powerNets, inference };
+  return { parts, nets, autoNames, warnings, stats, lib, powerNets, inference };
 }

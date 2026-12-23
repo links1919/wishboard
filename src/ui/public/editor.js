@@ -360,6 +360,8 @@ function paintRatsnest() {
   paintModules(ratsnest);
   svg.insertBefore(ratsnest, overlay?.parentNode === svg ? overlay : null);
 }
+// 一个都没摆时不算出错，只是方案还没交上来。
+const emptyBoard = () => page.missing.length > 0 && page.missing.length === page.info.total;
 function placeBoard(local) {
   const { info, status, stats } = page, before = lastStats;
   lastStats = stats;
@@ -376,15 +378,17 @@ function placeBoard(local) {
   paintRatsnest();
   for (const err of info.errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
   $('version').textContent = '摆放中' + (page.snapshot ? ' · ' + page.snapshot : '');
-  $('health').textContent = info.errors.length ? `错误 ${info.errors.length} 处` : '合法';
-  $('health').classList.toggle('bad', !!info.errors.length);
-  $('wires').hidden = false;
+  const blank = emptyBoard();
+  $('health').textContent = blank ? '还没摆' : info.errors.length ? `错误 ${info.errors.length} 处` : '合法';
+  $('health').classList.toggle('bad', !blank && !!info.errors.length);
+  $('wires').hidden = blank;
   $('wires').replaceChildren('· ', change('非地飞线总长', stats.wire, before?.wire, ' mil'), '　', change('交叉', stats.cross, before?.cross));
   $('undo').disabled = !status.dirty;
   $('redo').disabled = !status.redo;
   issueIndex = 0; cycle = null;
   if (!local) setTool(tool); else paintSelection();
-  if (info.errors.length) hint(info.errors[0].text, true);
+  if (blank) hint('板子还是空的。AI 会先打草稿比较，选好才放上来。');
+  else if (info.errors.length) hint(info.errors[0].text, true);
   else if (page.missing.length) hint('还有 ' + page.missing.join('、') + ' 没摆', true);
   placeBar(page.place);
 }
@@ -435,7 +439,7 @@ function placeBar(info) {
   bar.hidden = false; bar.dataset.phase = info.phase;
   const busy = !!comparing;
   const text = {
-    edit: info.canConfirm ? '摆放合法，确认后 AI 开始布线' : info.reason || '摆放中',
+    edit: emptyBoard() ? '等 AI 交方案' : info.canConfirm ? '摆放合法，确认后 AI 开始布线' : info.reason || '摆放中',
     waiting: '等 AI 开始布线……', ready: '布线好了，可以进入布线看板',
     stale: info.canConfirm ? '摆放在布线开始之后改过：请让 AI 重新布线' : '摆放在布线开始之后改过，需要重新布线；' + info.reason
   }[info.phase];

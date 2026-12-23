@@ -81,7 +81,7 @@ export function pageOf(dir, data, ev, { snapshotNo = null, rawSha, history } = {
     board: { version, routesHash: 'place', boardHash: rawSha.slice(0, 16) },
     snapshot: snapshotNo, legal: ev.legal, stats: ev.stats, missing: ev.missing,
     status: { dirty: history.cursor > 0, redo: history.cursor < history.states.length - 1, exportable: false },
-    info: { layout: ev.layout, pads: ctx.pads.map(p => ({ ref: p.ref, id: `${p.ref}.${p.num}`, net: p.net, at: point(p.at), layers: [] })),
+    info: { total: ev.rows.length, layout: ev.layout, pads: ctx.pads.map(p => ({ ref: p.ref, id: `${p.ref}.${p.num}`, net: p.net, at: point(p.at), layers: [] })),
       parts, nets: [], errors, bad: [...ev.invalid], unconnected: [],
       lines: ev.lines.map(w => wire(ctx, w)), ground: ev.groundLines.map(w => wire(ctx, w)),
       groundNets: [...new Set(ctx.pads.filter(p => p.net && ctx.isGround(p.net)).map(p => p.net))] } };
@@ -327,8 +327,11 @@ export function propose(dir, { request, issue, file, reason }) {
       const h=read(historyFile(dir));
       const manual=h ? h.manual!==false || h.states[h.cursor]!==current.raw.toString('base64')
         : progress?.初始摆放 && progress.初始摆放!==current.sha;
-      const confirmed=progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
-        queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1);
+      // 第 3 步本来就是挪小件，主件没动就直接生效，仍可退回。
+      const mains=read(path.join(dir,'分组.json'))?.主件 ?? [];
+      const small=progress?.当前===3 && !changes.some(c=>mains.includes(c.ref));
+      const confirmed=!small && (progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
+        queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1));
       rec.auto=progress?.当前!==1 && !manual && !confirmed && !hasReview(dir);
       rec.previous=current.rows;
       rec.description=[reason,changes.map(describeMove).join('，'),statLine(before.stats,after.stats)].filter(Boolean).join(' · ');

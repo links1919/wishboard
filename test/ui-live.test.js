@@ -40,6 +40,14 @@ test('两种 CLI 从标准输入接收文字，解析进度、回答与用量',a
   assert.deepEqual(await fake("console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'OK'}}));"+
     "console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:6,output_tokens:2}}))",'codex'),{answer:'OK',tokens:8});
 });
+test('断网重连要告诉用户；汇报里的长编号只打码，疑似密钥整段不显示',async()=>{
+  const said=[], id='dc3d2cc3-f880-470c-af43-e9dcd5b448c6';
+  const say=text=>"for (const e of [{type:'error',message:'Reconnecting... 1/5'},{type:'item.completed',item:{type:'command_execution'}},{type:'item.completed',item:{type:'agent_message',text:'"+text+"'}},{type:'turn.completed'}]) console.log(JSON.stringify(e))";
+  assert.equal((await fake(say('摆好了，图在 '+id+'/摆放.png'),'codex',s=>said.push(s))).answer,'摆好了，图在 …/摆放.png');
+  assert.match(said[0],/重连/);
+  assert.equal(said[1],'正在想下一步');
+  assert.match((await fake(say('sk-private'),'codex')).answer,/没有显示/);
+});
 test('说完却不退出的程序会被收尾，仍算成功',async()=>{
   const start=Date.now();
   assert.equal((await fake("console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'OK'}}));"+
