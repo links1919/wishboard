@@ -143,7 +143,11 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (!post) return deny();
       const body = await jsonBody(req, limit);
-      if (route === 'live') return send(200,ai.control(body));
+      if (route === 'live') {
+        ai.control(body);
+        if (body.action==='connect') await ai.begin(messages);
+        return send(200,ai.status());
+      }
       if (route === 'stages') {
         if (body.action==='pass' && (ai.status().busy || ai.status().queued)) throw Error('请等 AI 做完再确认');
         return send(200, await publish(route,body,await stages(ctx,messages,body,startService)));

@@ -13,9 +13,11 @@ export function moduleAdvice(dir,existing) {
   const rows = read(path.join(dir,'placement.json'));
   if (!groups || !Array.isArray(rows)) return [];
   const plan = existing ?? moduleCheck(dir,load(dir),groups,rows);
+  // 预留框只用来给还没摆的小件估位置。小件都摆好后以实际摆放为准，不再劝人把模块摊开。
+  const placed = rows.every(r=>Number.isFinite(r.x) && Number.isFinite(r.y));
   return [
-    ...plan.overlaps.map(o=>({rule:'模块占地重叠',step:2,text:o.text+'，小件空间可能不足'})),
-    ...plan.bounds.map(text=>({rule:'模块边界',step:2,text:text+'，预留范围可能无法使用'})),
+    ...(placed ? [] : plan.overlaps.map(o=>({rule:'模块占地重叠',step:2,text:o.text+'，小件空间可能不足'}))),
+    ...(placed ? [] : plan.bounds.map(text=>({rule:'模块边界',step:2,text:text+'，预留范围可能无法使用'}))),
     ...plan.edges.map(text=>({rule:'WL-MECH-001',step:2,text:text+'，外壳可能挡住插头'}))
   ];
 }

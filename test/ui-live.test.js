@@ -7,10 +7,12 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { program, runAI } from '../src/ui/ai-process.js';
-import { live, pauseAt } from '../src/ui/live.js';
+import { handoff, live, note, pauseAt } from '../src/ui/live.js';
 import { queue } from '../src/ui/events.js';
 import { alive } from '../src/util/atomic.js';
 import { lintIssues } from '../src/stages/final-report.js';
+import { initialize } from '../src/stages/create.js';
+import { load } from '../src/exam/pack.js';
 
 const config={provider:'claude',executable:process.execPath,model:'example',effort:'high'};
 const input='用户原话 " & echo 你好';
@@ -114,4 +116,41 @@ test('一板两个视图串行，断开后留给 ui wait，三种暂停模式',a
     assert.deepEqual([1,2,3,4,5].filter(n=>pauseAt(mode,n)),steps);
   fs.writeFileSync(path.join(dir,'板子.json'),JSON.stringify({无需安装孔:true}));
   assert.deepEqual(lintIssues([{id:'WL-MECH-002'},{id:'WL-MECH-003'}],dir),[]);
+});
+test('每次新开对话，要求和取舍靠板子笔记传下去；空文字不写',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-note-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const ctx={dir:path.join(dir,'ui'),reviewDir:dir}, row={id:'r1',kind:'confirm',summary:'继续',issues:[]};
+  assert.doesNotMatch(handoff(dir,ctx,row),/笔记/);
+  note(dir,'用户',2,' ');
+  assert.ok(!fs.existsSync(path.join(dir,'笔记.md')));
+  note(dir,'用户',2,'排针都放\n上边');
+  note(dir,'AI',2,'好');
+  assert.match(fs.readFileSync(path.join(dir,'笔记.md'),'utf8'),/第 2 步 · 用户：排针都放 上边\n- 第 2 步 · AI：好/);
+  assert.match(handoff(dir,ctx,row),/先读板目录的 笔记\.md/);
+});
+test('连上 AI 就自动做第 1 步，只发一次，做完等用户审批',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-begin-')), old=process.env.WISHBOARD_HOME;
+  process.env.WISHBOARD_HOME=path.join(dir,'home');
+  const board=path.join(dir,'board');
+  fs.mkdirSync(board);
+  initialize(board,load('test/fixtures/adc-module'));
+  const ctx={placeDir:board,dir:path.join(board,'ui')}, seen=[];
+  const ai=live(ctx,async(c,d,text)=>{ seen.push(text); await sleep(80); return {answer:'整理好了',tokens:1}; });
+  t.after(()=>{
+    ai.close();
+    if (old==null) delete process.env.WISHBOARD_HOME; else process.env.WISHBOARD_HOME=old;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const q=queue(ctx.dir);
+  await ai.begin(q);
+  assert.equal(q.list().length,0,'没连接时不启动');
+  ai.control({...config,action:'connect'});
+  await ai.begin(q);
+  await ai.begin(q);
+  for (let i=0;i<50 && (ai.status().busy || ai.status().queued);i++) await sleep(50);
+  assert.equal(seen.length,1);
+  assert.match(seen[0],/本步目标：把器件归属/);
+  assert.match(fs.readFileSync(path.join(board,'笔记.md'),'utf8'),/第 1 步 · AI：整理好了/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(board,'进度.json'),'utf8')).当前,1);
 });

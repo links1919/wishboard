@@ -11,6 +11,7 @@
 //   WISH_EPRJ3_DIR     官方 Skill 的目录（与 wish verify 相同的查找顺序）。
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { findSkill } from '../verify/official.js';
@@ -127,21 +128,26 @@ function makeClient(skill, log) {
     },
 
     // open 不接受 .epro2。让客户端从交付文件导入到空目录，仅在本地检查。
+    // 客户端读不到用户目录下的板库（返回空文件），所以先复制到系统临时目录再导入。
     importCopy(file, dir) {
       fs.mkdirSync(dir);
+      const temp = fs.mkdtempSync(path.join(os.tmpdir(),'wishboard-check-'));
+      const copy = path.join(temp,path.basename(file));
+      fs.copyFileSync(file,copy);
       const cli = createRequire(import.meta.url)(script('lib/cli.js'));
       const bin = cli.findCli(), session = cli.openProject(bin,null);
       try {
         const code = path.join(dir,'import.js');
-        fs.writeFileSync(code,`const f = await eda.sys_FileSystem.readFileFromFileSystem(${JSON.stringify(path.resolve(file))});
+        fs.writeFileSync(code,`const f = await eda.sys_FileSystem.readFileFromFileSystem(${JSON.stringify(copy)});
+if (!f?.size) throw Error('客户端读不到交付文件');
 return await eda.sys_FileManager.importProjectByProjectFile(f,'JLCEDA Pro',
-  {importOption:'ImportDocument'}, {operation:'Offline Client Local Path',folderPath:${JSON.stringify(path.resolve(dir))},fileFormat:'eprj2'});`);
+  {importOption:'ImportDocument'}, {operation:'Offline Client Local Path',folderPath:${JSON.stringify(temp)},fileFormat:'eprj2'});`);
         const result = envelope(log.run('import-copy',bin,['invoke','--session',String(session),
           '--ext-uuid','eda','--code-file',path.resolve(code),'--timeout','120000'],{cwd:dir,timeout:150000}));
-        if (!result.ok || !result.value?.uuid) throw Error('客户端导入副本失败：'+(result.error?.message || result.error));
-        const files = fs.readdirSync(dir).filter(f=>/\.eprj2$/i.test(f));
+        if (!result.ok || !result.value?.uuid) throw Error('客户端导入副本失败：'+(result.error?.message || result.error || '客户端没有返回工程，请确认它不在全在线模式'));
+        const files = fs.readdirSync(temp).filter(f=>/\.eprj2$/i.test(f));
         if (files.length !== 1) throw Error('客户端未生成唯一的本地检查工程');
-        return path.join(dir,files[0]);
+        return path.join(temp,files[0]);
       } finally { cli.closeSession(bin,session); }
     },
 

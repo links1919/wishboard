@@ -20,7 +20,7 @@ h2 { font-size: 15px; }
 #ai:before { content: ''; width: 8px; height: 8px; background: #d38b26; box-shadow: 0 0 0 4px #fff4e2; border-radius: 50%; }
 #ai.closed { position: absolute; inset: 0 0 auto; min-height: 62px; padding: 8px 24px; background: #fff4e2; color: #813b09; white-space: normal; z-index: 5; }
 body:not(.away) #ai:not(.closed):before { background: #0a957a; box-shadow: 0 0 0 4px var(--mint); }
-main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(350px,29vw,440px); height: calc(100dvh - 62px); min-height: 552px; }
+main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(350px,29vw,440px); height: calc(100dvh - 62px); min-height: 420px; }
 .board { display: grid; min-height: 0; overflow: hidden; grid-template-rows: auto auto 34px minmax(0,1fr) 40px; min-width: 0; }
 nav { padding: 0 18px; gap: 16px; font-size: 13px; border-bottom: 1px solid var(--rule); }
 #layers { background: #f1f4f5; border-radius: 8px; padding: 3px; gap: 2px; }
@@ -261,3 +261,17 @@ dialog.proposal { width:min(1400px,95vw); max-width:none; }
 .proposal .row { justify-content:flex-start; gap:10px; margin:10px 0; }
 .proposal .primary { background:var(--green); color:white; font-weight:600; padding:6px 18px; }
 .proposal details { font-size:12px; }
+/* 右栏只留一条滚动条。 */
+aside { overflow-y:auto; }
+#gate { max-height:none; overflow:visible; }
+#layoutChecks { max-height:none; overflow:visible; flex:none; }
+#editor,#scroll,#history { flex:none; overflow:visible; }
+#scroll { min-height:0; }
+.tabs { flex:none; }
+#stepTip { font-size:13px; color:var(--green); margin:4px 0; }
+.overview { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; margin:12px 0; }
+.overview div { display:grid; background:#f1f7f6; border-radius:8px; padding:8px 12px; }
+.overview span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+#circuit .hole { display:flex; align-items:center; gap:8px; margin:6px 0; }
+#circuit fieldset { border:1px solid var(--rule); border-radius:8px; margin:14px 0 0; }
+#circuit input { height:auto; margin:0 6px; }

@@ -349,13 +349,14 @@ $('send').onclick = async () => {
   } catch (err) { notice(err.message); }
   finally { sending = false; $('editor').inert = false; updateForm(); }
 };
+const lastMessage = () => $('history').lastElementChild?.scrollIntoView({ block: 'nearest' });
 function historyMode(show) {
   $('editor').hidden = show;
   $('history').hidden = !show;
   $('empty').hidden = !show || !!$('history').childElementCount;
   $('messages').setAttribute('aria-pressed', show);
   $('questions').setAttribute('aria-pressed', !show);
-  if (show) $('history').scrollTop = $('history').scrollHeight;
+  if (show) lastMessage();
 }
 $('messages').onclick = () => historyMode(true);
 $('questions').onclick = () => historyMode(false);
@@ -413,7 +414,7 @@ async function refresh() {
     const active = comparing && [...$('history').children].find(el => el.dataset.token === comparing.token);
     $('history').replaceChildren(...messages.map(m => active && m.response?.token === comparing.token && !!m.decision === comparing.decided ? active : card(m)));
     syncActions();
-    if (!comparing) $('history').scrollTop = $('history').scrollHeight;
+    if (!comparing && !$('history').hidden) lastMessage();
   } catch {
     $('ai').classList.add('closed');
     $('ai').textContent = '看板已关闭。双击 wishboard 文件夹里的“打开看板.cmd”，在最近的板子里点它就能接着用。';

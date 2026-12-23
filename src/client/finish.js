@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { save } from '../util/atomic.js';
 import { connect } from './index.js';
@@ -9,7 +10,15 @@ import { clientGate } from '../verify/index.js';
 export function verifyPcb(work,design,geometry,copy) {
   const client = connect({logDir:path.join(work,'logs')});
   if (!client.ok) return {skipped:true,reason:client.reason};
-  const project = copy ? client.importCopy(copy,path.join(work,'check')) : path.join(work,'project');
+  if (!copy) return check(client,work,design,geometry,false,path.join(work,'project'));
+  const project = client.importCopy(copy,path.join(work,'check'));
+  try { return check(client,work,design,geometry,true,project); }
+  finally {
+    // 临时检查工程用完就删，客户端还占着时留给系统清理。
+    try { fs.rmSync(path.dirname(project),{recursive:true,force:true}); } catch {}
+  }
+}
+function check(client,work,design,geometry,copy,project) {
   function run(name,args) {
     const r = client.run(project,name,args);
     if (!r.ok || !r.value) throw Error(name+'：'+(r.error?.message || r.error || '客户端没有返回结果'));

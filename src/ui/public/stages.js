@@ -97,15 +97,18 @@ async function showStage({poll,n,action,changes,open} = {}) {
   if (n === 2 && !p.已有PCB) gate.append(element('p','先摆主件和接口，给周围的小件留出位置。'));
   if (waiting) gate.append(review ? button('进入布线视图 →',() => stageAction({n,open:true})) : element('p','等待 AI 生成布线图。'));
   if (finalReport) showFinal(gate,finalReport);
-  else for (const item of check.items) {
-    if (item.advice) {
-      gate.append(suggestion(item.label,item.detail));
-      continue;
-    }
+  else for (const item of check.items.filter(i=>!i.advice)) {
     const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label.replace('drc-lite 错误为 0','间距和连接检查没有错误').replace('已有复查版本','已有布线图'));
     line.className = item.ok ? 'met' : 'unmet';
     if (!item.ok) line.append(element('small',item.detail.replace('请运行 wish nets suggest','请让 AI 分析网络用途').replace('缺少复查版本','还没有布线图')));
     gate.append(line);
+  }
+  const tips=finalReport ? [] : check.items.filter(i=>i.advice);
+  if (tips.length) {
+    const more=element('details');
+    more.append(element('summary',tips.length+' 条建议（可以不管）'),...tips.map(i=>suggestion(i.label,i.detail)));
+    more.className='advice';
+    gate.append(more);
   }
   if (check.trunks?.length) {
     const list = element('details');
@@ -134,15 +137,11 @@ async function showStage({poll,n,action,changes,open} = {}) {
     const summary=['','已梳理器件分组和关键网络','已摆好主件和接口','小件已就位','小件和布线已完成','终审通过，可以交付'];
     const note=['','核对器件归属和供电线宽','看看接口朝向和模块间距','看看小件离主件是否够近','重点看供电走线和小件位置','核对交付版本和终审结果'];
     box.append(element('b',check.ok?(n===5?check.report.conclusion:summary[n]):'还有检查项未通过'));
-    if (n===1) {
-      const map=element('div');
-      map.className='groupMap';
-      for (const g of [...data.groups.分组].sort((a,b)=>b.小组.length-a.小组.length).slice(0,4)) {
-        const ids=g.小组.flatMap(u=>u.成员.filter(m=>m.状态==='确定').map(m=>m.位号));
-        map.append(element('span',g.主件+' → '+(ids.slice(0,4).join('、')||'独立')+(ids.length>4?'…':'')));
-      }
-      box.append(map);
-    } else if (!waiting && !comparing) {
+    const tip=element('p');
+    tip.id='stepTip';
+    tip.dataset.ok=String(check.ok);
+    box.append(tip);
+    if (n>1 && !waiting && !comparing) {
       const image=element('img');
       image.alt=check.name+'整板图';
       const preview=svg.cloneNode(true);
@@ -157,6 +156,7 @@ async function showStage({poll,n,action,changes,open} = {}) {
       if (changes) { await stageAction({n,action:'revise',changes}); notice('已发送修改要求'); }
     }));
     title.after(box);
+    paintTip();
     proposalNote();
   }
   if (p.步骤[n-1].状态==='已过关') title.after(button('退回这一步',()=>stageAction({n,action:'back'})));
@@ -170,6 +170,7 @@ function optionsFor(items,value) {
   select.value = value;
   return select;
 }
+const tidy=v=>+Number(v).toFixed(2);
 function renderCircuit({size,entries,groups,roles,defaults}) {
   const view = $('circuit'), pending = Object.entries(entries).filter(([,e]) => e.状态 === '待确认');
   const choices = element('details'), list = element('div');
@@ -184,7 +185,8 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
     if (m.状态 === '待定') unit(u.成员.map(x => x.位号),[...m.候选,'独立'],m.理由);
   }
   for (const m of groups.没分组) unit([m.位号],['独立','不计'],m.理由);
-  choices.open = view.querySelector('details')?.open || false;
+  choices.className = 'choices';
+  choices.open = view.querySelector('.choices')?.open || false;
   choices.append(element('summary',`器件归属 · ${groups.主件.length} 个主件，${list.childElementCount} 组待处理`),list);
   for (const g of groups.分组) {
     const members = g.小组.flatMap(u => u.成员.filter(m => m.状态 === '确定').map(m => m.位号));
@@ -216,24 +218,57 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
     row.insertCell().append(button('确认',() => edit({角色:role.value,线宽:width.disabled ? undefined : Number(width.value),
       理由:role.value === e.角色 ? e.理由 : `作者改为${role.value}`})),button('否掉',() => edit('普通')));
   }
-  view.replaceChildren(head,choices,table);
+  const manual=element('details');
+  manual.className='manual';
+  manual.open=view.querySelector('.manual')?.open || false;
+  manual.append(element('summary','自己改（一般不用）'),choices,head,table);
+  const overview=element('div');
+  overview.className='overview';
+  for (const g of groups.分组) {
+    const ids=g.小组.flatMap(u=>u.成员.filter(m=>m.状态==='确定').map(m=>m.位号));
+    const card=element('div');
+    card.append(element('b',g.主件),element('span',ids.join('、')||'独立'));
+    overview.append(card);
+  }
+  const waiting=list.childElementCount, wide=Object.entries(entries).filter(([,e])=>e.状态==='确定' && e.线宽 && /电源|地/.test(e.角色));
+  view.replaceChildren(element('h2','AI 整理的结果，你来审批'),
+    element('p',waiting ? '还有 '+waiting+' 组器件没定归属，AI 会来定，你不用填。' : '哪个小件跟着哪个主件摆，看看合不合理。'),
+    overview,element('p','供电线宽：'+(wide.map(([name,e])=>name+' '+e.线宽+' mil').join('，')||'还没定')),
+    ...(size ? [element('p','板子 '+tidy(size.width)+' × '+tidy(size.height)+' mm，'+size.holes.length+' 个安装孔')] : []),manual);
   if (size) {
     const box = element('fieldset'), fields = {};
     box.append(element('legend','板子尺寸 · mm'));
     for (const [key,label] of Object.entries({width:'宽',height:'高',radius:'圆角'})) {
       const input = fields[key] = element('input');
-      input.type='number'; input.step='any'; input.value=size[key];
+      input.type='number'; input.step='any'; input.value=input.defaultValue=tidy(size[key]);
       box.append(label,input);
     }
-    const holes=element('textarea');
-    holes.value=JSON.stringify(size.holes); holes.rows=3; holes.style.width='100%';
-    box.append(element('div','安装孔 · 无孔填 []，示例 [{"at":[5,5],"drill":3.2,"pad":4,"r":4}]'),holes,
+    const holes=element('div'), touched=new Set();
+    const hole=h=>{
+      const row=element('div'), cells=[h.at[0],h.at[1],h.drill].map(v=>{
+        const input=element('input');
+        input.type='number'; input.step='any'; input.value=input.defaultValue=tidy(v);
+        return input;
+      });
+      row.className='hole';
+      // 没动过的数保留原始精度，动过的才换成新值。
+      row.read=()=>{
+        const [x,y,drill]=cells.map((c,i)=>c.value===c.defaultValue ? [h.at[0],h.at[1],h.drill][i] : c.valueAsNumber);
+        return drill===h.drill ? {...h,at:[x,y]} : {...(h.ref && {ref:h.ref}),at:[x,y],drill,pad:drill+(h.pad-h.drill),r:h.r+(drill-h.drill)/2};
+      };
+      row.append(element('b',h.ref||'新孔'),'距左',cells[0],'距下',cells[1],'孔径',cells[2],button('删除',()=>{touched.add('holes'); row.remove();}));
+      return row;
+    };
+    holes.append(...size.holes.map(hole));
+    box.append(element('div','安装孔 · mm'),holes,
+      button('＋ 加一个孔',()=>{touched.add('holes'); holes.append(hole({at:[5,5],drill:3.2,pad:4,r:4}));}),
       button('保存尺寸',()=>{
-        const changes=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.valueAsNumber]));
-        try { changes.holes=JSON.parse(holes.value); } catch { return notice('安装孔 JSON 格式有误'); }
+        const changes=Object.fromEntries(Object.entries(fields).filter(([,v])=>v.value!==v.defaultValue).map(([k,v])=>[k,v.valueAsNumber]));
+        if (touched.size || [...holes.querySelectorAll('input')].some(i=>i.value!==i.defaultValue)) changes.holes=[...holes.children].map(r=>r.read());
+        if (!Object.keys(changes).length) return notice('尺寸没有改动');
         stageAction({n:1,action:'size',changes});
       }));
-    view.prepend(box);
+    manual.append(box);
   }
-  if (!items.length) view.append(element('p','没有符合条件的网络。'));
+  if (!items.length) manual.append(element('p','没有符合条件的网络。'));
 }

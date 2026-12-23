@@ -1,7 +1,17 @@
 'use strict';
 let connection;
+// 告诉用户现在该做什么。
+function paintTip() {
+  const tip=$('stepTip'), s=connection;
+  if (!tip) return;
+  tip.textContent=s?.busy || s?.queued ? 'AI 正在做，你不用动手。做完这里会变绿。'
+    : tip.dataset.ok==='true' ? '看一眼，没问题就点「确认，继续」，AI 会接着做下一步。'
+    : s?.connected ? 'AI 停下了，这一步还没完成。点「我要改」告诉它怎么继续。'
+    : '点右上角「连接 AI」，它会自动开始。';
+}
 function paintLive(s) {
   connection=s;
+  paintTip();
   $('stopAI').hidden=!s.busy && !s.queued;
   $('activity').hidden=!s.connected;
   $('linkAI').textContent=s.connected?'连接设置':'连接 AI';

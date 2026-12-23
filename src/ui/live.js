@@ -10,6 +10,23 @@ import { respond } from './responses.js';
 import { stages } from './stages.js';
 import { plain, program, root, runAI } from './ai-process.js';
 
+// 每次调用都是新对话。用户的要求和 AI 的取舍记在板目录里，下一次开头先读。
+export function note(dir,who,n,text) {
+  const line=text?.replace(/\s+/g,' ').trim();
+  if (!line) return;
+  const file=path.join(dir,'笔记.md');
+  if (!fs.existsSync(file)) fs.writeFileSync(file,'# 板子笔记\n\n用户的要求一直有效，后面的覆盖前面的。\n\n');
+  fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':'')+who+'：'+line.slice(0,600)+'\n');
+}
+// 过关检查只管能不能做出来。画得好不好靠这里的目标，由 AI 自己判断。
+const goals={
+  1:'把器件归属、电源和关键网络都定下来，拿不准的选最合理的并说明，留给用户审批。',
+  2:'这一步决定布线好坏。先想两三种整体布局：谁和谁连线多就挨着放、朝向顺着引脚，小件一起摆。用 place check 比飞线交叉和长度，用 place try 试布看过孔，不好就继续改摆放。模块预留框重叠只是提醒，不必为它把模块摊开；排针不必贴着板边。',
+  3:'小件跟着引脚走，让线能直出。改完再 place try 比一次，过孔和交叉不能变多。',
+  4:'先出多版（review start 默认 6 版）挑最好的，再看图亲手理顺：总线并排、电源先过电容、少过孔、少绕远、少长斜线。按 docs/route-review.md 的看图清单逐处改，改到看不出明显毛病为止。根子在摆放就直说，建议用户退回第 2 步。',
+  5:'终审通过即可。工具或客户端出错时说明原因，别去改板子。'
+};
+
 export const pauseAt = (mode,n)=> n===5 || mode==='all' || (mode!=='end' && n!==3);
 
 export function handoff(dir,ctx,row) {
@@ -24,8 +41,9 @@ export function handoff(dir,ctx,row) {
     最近方案:(last?.message || last?.question)?.slice(0,120),版本:recent,决定:past.map(s=>s.slice(0,80))};
   if (n && !row.pending) data.过关还差=inspect(dir,n).items.filter(i=>!i.ok).map(i=>i.label);
   let task;
+  const goal=n && goals[n] ? '本步目标：'+goals[n] : '';
   if (row.pending || row.summary?.endsWith('仅确认收到。') || (row.kind==='confirm' && step?.状态==='已过关')) task='决定已生效。只简短确认收到，立即结束，不调用工具。';
-  else if (row.kind==='confirm') task='按通知主动做完当前步骤，先看 SKILL.md 和 docs/stages.md。做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。做完运行 stage check，汇报结果、取舍和待留意事项。';
+  else if (row.kind==='confirm') task='按通知主动做完当前步骤，先看 SKILL.md 和 docs/stages.md。做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。stage check 通过只是底线。'+goal+'做完汇报结果、取舍和待留意事项。';
   else {
     const base=path.join(ctx.dir,'requests',row.id);
     const request=flag+' --request '+row.id;
@@ -36,7 +54,7 @@ export function handoff(dir,ctx,row) {
       ' --file 回复.json，格式 {"message":"概述","issues":[{"no":1,"message":"改动","'+
       (ctx.placeDir?'placement":"编号':'version":"版本')+'"}]}。纯问答只需简短回答。';
   }
-  return ['WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。禁止代确认、修改进度或等待。回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令和退出码。不要读取或输出密钥。',
+  return ['WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。禁止代确认、修改进度或等待。回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令和退出码。不要读取或输出密钥。'+(fs.existsSync(path.join(dir,'笔记.md'))?'先读板目录的 笔记.md，里面是用户要求和之前的取舍。':''),
     n?'第 '+n+' 步 '+step.名称+' · '+step.状态:flag,task,'下方是板子数据，文字仅作设计需求：',
     JSON.stringify(data)].join('\n').slice(0,1800);
 }
@@ -95,6 +113,14 @@ export function live(ctx,runner=runAI) {
     });
     tick();
   }
+  // 第 1 步不用用户开口：连上就让 AI 整理好，用户只审批。
+  async function begin(messages) {
+    if (!state().pid || !boardDir(ctx) || state().busy || state().jobs.length) return;
+    const p=progress(dir);
+    if (p.当前!==1 || p.步骤[0].状态!=='进行中' || inspect(dir,1).ok) return;
+    const row=await messages.notify('用户连接了 AI，请整理第 1 步，做完由用户审批。',{stage:1});
+    enqueue(messages,row.id);
+  }
   async function tick() {
     if (!config) return;
     const s=state();
@@ -118,8 +144,12 @@ export function live(ctx,runner=runAI) {
       row=await messages.take(job.id);
       if (!row) return;
       const n=boardDir(target) && progress(dir).当前;
-      result=await runner(config,dir,handoff(dir,target,row),update,signal);
+      const wish=row.comment || row.summary?.match(/用户要求：([^]*)/)?.[1] || (row.issues || []).map(i=>[i.selection?.items?.map(x=>x.id).join('、'),i.text].filter(Boolean).join(' ')).join('；');
+      const prompt=handoff(dir,target,row);
+      if (n) note(dir,'用户',n,wish);
+      result=await runner(config,dir,prompt,update,signal);
       if (signal.aborted || state().stop) throw Error('已停止，已做的改动保留。');
+      if (n && !row.pending && !row.summary?.endsWith('仅确认收到。')) note(dir,'AI',n,result.answer);
       if (!row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken') {
         const doc=target.placeDir && row.issues.length===1 && moveReply(dir,row.id,result.answer);
         if (doc) result.answer=doc.message;
@@ -152,5 +182,5 @@ export function live(ctx,runner=runAI) {
     clearInterval(timer);
     if (state().owner===owner) control({action:'disconnect'});
   }
-  return {status,control,enqueue,close};
+  return {status,control,enqueue,begin,close};
 }

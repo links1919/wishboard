@@ -242,7 +242,8 @@ async function runReview(argv, io) {
         const {design,geometry}=assemble(data,read(path.join(a.place,'placement.json')));
         design.meta.wishboard.trunks=boardTrunks(a.place);
         const {placeRoutes}=await import('../../route/review.js');
-        const res=await placeRoutes({dir,design,geometry,variants,concurrency,plan:boardPlan(a.place,a.plan?read(a.plan):null),
+        const {resolveDefaultMultiVariants}=await import('../../route/params.js');
+        const res=await placeRoutes({dir,design,geometry,variants:variants ?? resolveDefaultMultiVariants(),concurrency,plan:boardPlan(a.place,a.plan?read(a.plan):null),
           routes:a.from?read(a.from):undefined,tool:a.tool||!a.from,png:!a['no-png'],nets:new Set(data.nets.map(n=>n.网络))});
         io.stdout(a.json?JSON.stringify(res):res.text);
         return 0;
