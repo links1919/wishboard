@@ -42,7 +42,8 @@ function showFinal(gate,report) {
   }));
 }
 function paintModules(layer) {
-  if (!modulePlan) return;
+  // 小件都摆好后以实际位置为准，不再画预留框。
+  if (!modulePlan || !page.missing?.length) return;
   for (const {x1,y1,x2,y2,ref} of [...modulePlan.boxes,...modulePlan.overlaps]) {
     const [x,y] = xy(x1,y2);
     layer.append(vector('rect',{x,y,width:x2-x1,height:y2-y1,stroke:ref?'#086c85':'#db1628',
