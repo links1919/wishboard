@@ -7,11 +7,13 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { program, runAI } from '../src/ui/ai-process.js';
-import { handoff, live, note, pauseAt, saidLog } from '../src/ui/live.js';
+import { handoff, live, nextStep, note, pauseAt, saidLog } from '../src/ui/live.js';
 import { queue } from '../src/ui/events.js';
 import { alive } from '../src/util/atomic.js';
 import { lintIssues } from '../src/stages/final-report.js';
 import { initialize } from '../src/stages/create.js';
+import { choose, updateNets } from '../src/stages/nets.js';
+import { progress } from '../src/stages/progress.js';
 import { load } from '../src/exam/pack.js';
 
 const config={provider:'claude',executable:process.execPath,model:'example',effort:'high'};
@@ -44,6 +46,7 @@ test('断网重连要告诉用户；汇报里的长编号只打码，疑似密�
   const said=[], id='dc3d2cc3-f880-470c-af43-e9dcd5b448c6';
   const say=text=>"for (const e of [{type:'error',message:'Reconnecting... 1/5'},{type:'item.completed',item:{type:'command_execution'}},{type:'item.completed',item:{type:'agent_message',text:'"+text+"'}},{type:'turn.completed'}]) console.log(JSON.stringify(e))";
   assert.equal((await fake(say('摆好了，图在 '+id+'/摆放.png'),'codex',s=>said.push(s))).answer,'摆好了，图在 …/摆放.png');
+  assert.equal((await fake(say('板子好了。[终审报告](<C:/a b/'+id+'/终审报告.md>) · [图](x/y.png)，见 [官网](https://example.com)'),'codex')).answer,'板子好了。终审报告 · 图，见 [官网](https://example.com)');
   assert.match(said[0],/重连/);
   assert.equal(said[1],'正在想下一步');
   assert.match((await fake(say('sk-private'),'codex')).answer,/没有显示/);
@@ -185,4 +188,52 @@ test('连上 AI 就自动做第 1 步，只发一次，做完等用户审批',as
   assert.match(seen[0],/本步目标：把器件归属/);
   assert.match(fs.readFileSync(path.join(board,'笔记.md'),'utf8'),/第 1 步 · AI：整理好了/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(board,'进度.json'),'utf8')).当前,1);
+});
+test('一口气画完：AI 自己过关往下走，话和取舍记在走到的那一步；没选就不能自己过关',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-onego-')), old=process.env.WISHBOARD_HOME;
+  process.env.WISHBOARD_HOME=path.join(dir,'home');
+  const board=path.join(dir,'board'), fixture='test/fixtures/adc-module', errors=[];
+  fs.mkdirSync(board);
+  initialize(board,load(fixture));
+  let prompt, step=async()=>{};
+  const ai=live({placeDir:board,dir:path.join(board,'ui')},async(c,d,text,report)=>{
+    prompt=text;
+    try { await step(report); } catch (e) { errors.push(e); }
+    return {answer:'先停在这里',tokens:1};
+  });
+  t.after(()=>{
+    ai.close();
+    if (old==null) delete process.env.WISHBOARD_HOME; else process.env.WISHBOARD_HOME=old;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const q=queue(path.join(board,'ui')), stage=()=>progress(board).当前;
+  const go=async mode=>{
+    ai.control({...config,action:'connect',mode});
+    ai.enqueue(q,(await q.notify('继续',{stage:stage()})).id);
+    for (let i=0;i<200 && (ai.status().busy || ai.status().queued);i++) await sleep(50);
+    assert.deepEqual(errors,[]);
+    ai.control({action:'disconnect'});
+  };
+  await assert.rejects(nextStep(board),/一口气画完/);
+  step=()=>assert.rejects(nextStep(board),/一口气画完/);
+  await go('key');
+  assert.doesNotMatch(prompt,/stage next/);
+  assert.equal(stage(),1);
+  step=async report=>{
+    await assert.rejects(nextStep(board),/不能过关/);
+    updateNets(board,{...Object.fromEntries(['$2N42','$2N43','$2N45','$2N46','$2N49','$2N52'].map(n=>[n,{角色:'局部电源'}])),MCLK:{角色:'时钟'}});
+    choose(board,{R13:'U1',R14:'U1',R21:'U1',R22:'U1',C90:'U1'});
+    assert.match(await nextStep(board,'小电阻都归 U1'),/第 1 步已过关，进入第 2 步 模块落位/);
+    fs.copyFileSync(path.join(fixture,'起点.json'),path.join(board,'placement.json'));
+    assert.match(await nextStep(board,'芯片放中间'),/进入第 3 步[^]*建议/);
+    report('正在说话',{said:'开始摆小件'});
+    await assert.rejects(nextStep(board),/成员/);
+  };
+  await go('end');
+  assert.match(prompt,/连续做到第 5 步[^]*stage next[^]*1\. 把器件归属[^]*5\. 终审通过即可/);
+  assert.equal(typeof JSON.parse(prompt.split('\n').at(-1)),'object','板子数据没有被截断');
+  assert.equal(stage(),3);
+  assert.deepEqual(saidLog(board).slice(-2).map(r=>[r.step,r.text]),[[3,'开始摆小件'],[3,'先停在这里']]);
+  assert.match(fs.readFileSync(path.join(board,'笔记.md'),'utf8'),/第 1 步 · AI：小电阻都归 U1\n- 第 2 步 · AI：芯片放中间\n- 第 3 步 · AI：先停在这里/);
+  await assert.rejects(nextStep(board),/一口气画完/);
 });

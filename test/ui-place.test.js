@@ -19,6 +19,7 @@ import { checkPlaceDir, findSnapshot, propose, readPlacement, evaluate, proposal
 import { reviewTry, loadReviewState } from '../src/route/review.js';
 import { tryMoves } from '../src/ui/pcb.js';
 import { parseJson } from '../src/util/json.js';
+import { whyText } from '../src/placement/trial.js';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -588,13 +589,31 @@ test('主动提交从空板生效，看板可退回，手动改后要等采用',
   assert.deepEqual(read(file),rows);
 });
 
-test('第 3 步只挪小件直接生效，动了主件要等采用',async t=>{
-  for (const [main,want] of [['不在这块板上',/已生效/],[null,/没有改/]]) {
+test('第 3 步只挪小件直接生效，动了主件要等采用；一口气画完时都直接生效',async t=>{
+  for (const [main,want,free] of [['不在这块板上',/已生效/],[null,/没有改/],[null,/已生效/,true]]) {
     const {dir,rows,file}=await room(t);
     const moved=rows.map((r,i)=>i ? r : {...r,x:r.x+5});
     fs.writeFileSync(path.join(dir,'进度.json'),json({当前:3,步骤:[{},{过关时间:'2026-12-23'},{}]}));
     fs.writeFileSync(path.join(dir,'分组.json'),json({主件:[main ?? rows[0].ref],分组:[],没分组:[]}));
-    assert.match(propose(dir,{file:tmpJson({placeDir:dir},moved),reason:'挪一点'}),want);
-    assert.deepEqual(read(file),main ? moved : rows);
+    assert.match(propose(dir,{file:tmpJson({placeDir:dir},moved),reason:'挪一点',free}),want);
+    assert.deepEqual(read(file),main || free ? moved : rows);
   }
+});
+test('试布：几个候选一次比完并排名，不合法和读不到的写明原因；没布通要说原因',async t=>{
+  const {dir,rows}=await room(t);
+  fs.writeFileSync(path.join(dir,'分组.json'),json({主件:rows.map(r=>r.ref),分组:rows.map(r=>({主件:r.ref,小组:[]})),独立小组:[],没分组:[]}));
+  const far=proposalFile(dir,moveBy(rows,'R2',60,0)), bad=proposalFile(dir,rows.map(r=>({...r,x:rows[0].x,y:rows[0].y})));
+  const out=[];
+  const io={stdout:s=>out.push(s),stderr:s=>out.push(s)};
+  assert.equal(await main(['place','try','--place',dir,'--file',[far,bad,path.join(dir,'placement.json'),path.join(dir,'没有.json')].join(',')],io),0);
+  const lines=out.join('\n').split('\n');
+  assert.match(lines[0],/^1\. placement\.json：布通 2\/2，非地过孔 0/);
+  assert.ok(lines[1].startsWith('2. '+path.basename(far)));
+  assert.match(lines[2],/不合法 .*重叠/);
+  assert.match(lines[3],/不合法 没有\.json：需要摆放/);
+  out.length=0;
+  assert.equal(await main(['place','try','--place',dir],io),0);
+  assert.match(out.join('\n'),/整板试布 2\/2/);
+  assert.deepEqual(whyText({open:['A','B'],why:[{net:'A',between:['U1.1','R2.1'],text:'被 GND 过孔挡住'}]}),
+    ['未通 A（U1.1 ↔ R2.1）：被 GND 过孔挡住','未通 B：诊断时又能布通，属于临界情况']);
 });

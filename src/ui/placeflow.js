@@ -1,5 +1,6 @@
 // 摆放阶段的送回、对比、决定和“摆放确认”。流程与布线阶段（responses.js）一致，只是版本换成摆放历史里的快照。
 import { boardDir, pass } from '../stages/progress.js';
+import { movedParts } from '../stages/current.js';
 import { groupOverlay } from '../placement/confirmed.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -172,11 +173,7 @@ export function reviewMatches(dir, rows) {
   if (!fs.existsSync(file)) return false;
   let design;
   try { design = read(file); } catch { return false; }
-  const place = design.pcb?.place || {}, bottom = design.meta?.wishboard?.bottomParts || {};
-  return rows.every(r => {
-    const p = place[r.ref];
-    return Array.isArray(p) && Math.abs(p[0] - r.x) < 0.01 && Math.abs(p[1] - r.y) < 0.01 && (p[2] || 0) === (r.rot || 0) && !!bottom[r.ref] === (r.side === 'bottom');
-  });
+  return !movedParts(design, rows).length;
 }
 // AI 方案还没决定、或消息还没回复，都不能确认。只说话不带方案的回复不拦。
 function blockers(list) {
@@ -209,7 +206,7 @@ export function confirmPlacement(ctx, messages, automatic=false) {
   const no = saveSnapshot(dir, current.rows, current.raw);
   const summary = staged ? pass(dir,automatic?'自动检查':'作者',3) : `用户确认摆放（摆放历史/${no}），请运行 route review start`;
   return queue(ctx.dir).notify(summary, boardOf(dir, current)).then(request => {
-    appendLog(dir, { 命令: '看板确认摆放', 说明: '用户在看板上确认摆放', 来源: 'ui', 摆放历史: no, SHA256: sha(current.raw) });
+    appendLog(dir, { 命令: automatic ? '自动确认摆放' : '看板确认摆放', 说明: automatic ? '检查通过，自动进入下一步' : '用户在看板上确认摆放', 来源: 'ui', 摆放历史: no, SHA256: sha(current.raw) });
     return request;
   });
 }

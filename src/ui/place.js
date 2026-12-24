@@ -285,7 +285,7 @@ export function moveReply(dir,id,answer) {
   return {message:'已生成摆放方案，请看对比。',issues:[{no:1,message,placement}]};
 }
 
-export function propose(dir, { request, issue, file, reason }) {
+export function propose(dir, { request, issue, file, reason, free }) {
   checkPlaceDir(dir);
   const active = request===undefined;
   if (active) request='ai';
@@ -330,9 +330,11 @@ export function propose(dir, { request, issue, file, reason }) {
       // 第 3 步本来就是挪小件，主件没动就直接生效，仍可退回。
       const mains=read(path.join(dir,'分组.json'))?.主件 ?? [];
       const small=progress?.当前===3 && !changes.some(c=>mains.includes(c.ref));
-      const confirmed=!small && (progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
+      // free：用户选了一口气画完，已过关的摆放也可以改；用户自己动过的仍要等采用。
+      const open=free && progress?.当前<=3;
+      const confirmed=!open && !small && (progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
         queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1));
-      rec.auto=progress?.当前!==1 && !manual && !confirmed && !hasReview(dir);
+      rec.auto=progress?.当前!==1 && !manual && !confirmed && (open || !hasReview(dir));
       rec.previous=current.rows;
       rec.description=[reason,changes.map(describeMove).join('，'),statLine(before.stats,after.stats)].filter(Boolean).join(' · ');
       if (rec.auto) writeStep(dir,{type:'ai',raw:Buffer.from(json(rows)),expected:current.raw});

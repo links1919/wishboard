@@ -26,6 +26,15 @@ export function currentBoard(dir,allowBase = true) {
   return {design,geometry,draft,version,stale};
 }
 
+// 布线用的摆放和 placement.json 不同的器件。第 4 步挪过，或退回改了摆放还没重新布线，都会不同。
+export function movedParts(design,rows) {
+  const place = design?.pcb?.place || {}, bottom = design?.meta?.wishboard?.bottomParts || {};
+  return rows.filter(r => {
+    const p = place[r.ref];
+    return !Array.isArray(p) || Math.abs(p[0]-r.x) >= .01 || Math.abs(p[1]-r.y) >= .01 || (p[2] || 0) !== (r.rot || 0) || !!bottom[r.ref] !== (r.side==='bottom');
+  }).map(r => r.ref);
+}
+
 // 检查使用最新角色；不回写导入底稿或历史版本。
 export function applyRoles(dir,design) {
   const entries = read(path.join(dir,'电路要点.json'))?.网络;

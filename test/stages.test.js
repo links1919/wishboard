@@ -175,6 +175,17 @@ function routed(t) {
   initReviewFromRouted({reviewDir:path.join(dir,'review'),designObj:design,geometryObj:geometry});
   return {dir,design,tracks};
 }
+test('布线后又改过摆放：提醒重新布线，不拦', t => {
+  const {dir} = routed(t), rows = [{ref:'R1',x:200,y:250,rot:0,side:'top'},{ref:'R2',x:700,y:250,rot:0,side:'top'}];
+  const tip = () => inspect(dir).items.find(i => i.label==='摆放和布线不同');
+  put(dir,'placement',rows);
+  assert.equal(tip(),undefined);
+  rows[1].x = 650;
+  put(dir,'placement',rows);
+  assert.match(tip().detail,/1 个器件（R2）.*review start/);
+  assert.ok(inspect(dir).ok);
+});
+
 test('客户端网表差异要求从原理图导入变更，其他 DRC 仍回布线', t => {
   const issues = ['Netlist Error','Import Changes','Safe Spacing'].map(rule => ({rule,step:4,text:rule}));
   const report = writeReport(temp(t),{version:'v0'},{issues,stop:'客户端',steps:[{status:'未通过'}]});

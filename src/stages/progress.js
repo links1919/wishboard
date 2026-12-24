@@ -7,7 +7,7 @@ import { check, positionedFrame } from '../exam/placement.js';
 import { moduleCheck } from '../placement/modules.js';
 import { layoutChecks } from '../placement/checks.js';
 import { confirmedGroups } from '../placement/confirmed.js';
-import { currentBoard } from './current.js';
+import { currentBoard, movedParts } from './current.js';
 export { applyRoles } from './current.js';
 import { finishInput, finishLint, currentReport } from './finish.js';
 import { runDrcLite, connectivity } from '../drc-lite/check.js';
@@ -77,6 +77,8 @@ function routed(dir,n,add,advise) {
   const open = ready ? connectivity(design,geometry).unconnected : missing;
   const locks = lockedNets(boardPlan(dir));
   const trunks = boardTrunks(dir).map(net => ({net,connected:!!ready && !open.includes(net),locked:locks.has(net)}));
+  const rows = read(path.join(dir,'placement.json')), moved = ready && Array.isArray(rows) ? movedParts(design,rows) : [];
+  if (moved.length) advise([{rule:'摆放和布线不同',text:moved.length+' 个器件（'+moved.slice(0,6).join('、')+(moved.length>6?' 等':'')+'）。在这一步挪的不用管；退回改过摆放的，要重新运行 '+start+' 再 pick 新版本'}]);
   add('干线全部布通',ready ? trunks.filter(t => !t.connected).map(t => t.net) : missing,start);
   add('全部网络布通',open,start);
   const errors = ready && runDrcLite(design,geometry).errors;

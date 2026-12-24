@@ -50,8 +50,8 @@ function permission(codex,access) {
 }
 
 const secret = /sk-|bearer |api[_ -]?key|password|secret|token\s*[:=]|密钥|口令|密码/i;
-// 板目录名本身就是一长串编号。长串只打码，不因此丢掉整段汇报。
-const mask = s=>s.replace(/[A-Za-z0-9_-]{32,}/g,'…');
+// 板目录名本身就是一长串编号。长串只打码，不因此丢掉整段汇报。指向本机文件的链接在页面上点不开，只留文字。
+const mask = s=>s.replace(/\[([^\]\n]*)\]\((?!https?:)(?:<[^>\n]*>|[^()\s]*)\)/g,'$1').replace(/[A-Za-z0-9_-]{32,}/g,'…');
 const commands = [[/ui reply/,'正在把方案送回看板'],[/place propose/,'正在提交候选摆放'],[/place (?:check|show)/,'正在检查摆放'],[/place/,'正在试摆器件'],[/route review show/,'正在看布线图'],[/route/,'正在布线'],
   [/stage finish/,'正在做终审'],[/stage/,'正在核对本步条件'],[/lint/,'正在检查设计规则'],[/nets/,'正在核对网络用途']];
 export const plain = s=>s.split(/\n\s*[|`]/)[0].replace(/[*#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,90);

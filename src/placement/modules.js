@@ -1,4 +1,7 @@
 import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import * as G from '../geom/index.js';
 import { read, save } from '../util/atomic.js';
 import { load } from '../exam/pack.js';
@@ -7,7 +10,8 @@ import { buildContext } from '../lint/context.js';
 import { EDGE_THRESHOLD } from '../lint/mechanical.js';
 import { confirmedGroups,candidateInput } from './confirmed.js';
 import { localTrial,arrange,chooseBoard } from './arrange.js';
-import { trialText } from './trial.js';
+import { boardTrial, trialText, whyText } from './trial.js';
+import { wires } from '../exam/metrics.js';
 import { check } from '../exam/placement.js';
 
 const located = r => Number.isFinite(r.x) && Number.isFinite(r.y);
@@ -144,12 +148,39 @@ function preview(data,groups,rows) {
   return arrange(data,rows,groups,{timeout:0});
 }
 
-export function tryFile(dir,file=path.join(dir,'placement.json')) {
+export function tryOne(dir,file=path.join(dir,'placement.json')) {
   const data = load(dir), groups = read(path.join(dir,'分组.json'));
-  const candidate = preview(data,groups,candidateInput(dir,data,file));
-  const errors = check(data,candidate.rows);
+  const {rows} = preview(data,groups,candidateInput(dir,data,file)), errors = check(data,rows);
+  if (errors.length) return {errors};
+  const {飞线交叉:cross} = wires(buildContext(positionedFrame(data,rows).ex));
+  return {errors,cross,board:boardTrial(data,groups,rows,read(path.join(dir,'电路要点.json'))?.网络,{thorough:true})};
+}
+export function tryFile(dir,file) {
+  const {errors,cross,board} = tryOne(dir,file);
   if (errors.length) throw Error(errors.join('；'));
-  return trialText(chooseBoard(data,groups,[candidate],read(path.join(dir,'电路要点.json'))?.网络).details.board);
+  return trialText(board)+'\n飞线交叉 '+cross;
+}
+
+// 多个候选各开一个进程，最多占一半处理器，免得拖慢用户的电脑。
+export async function tryFiles(dir,files) {
+  const worker = fileURLToPath(new URL('./try-worker.js',import.meta.url)), todo = files.entries(), rows = [];
+  const run = file => new Promise(done => {
+    const child = spawn(process.execPath,[worker,dir,file],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+    let out = '', err = '';
+    child.stdout.setEncoding('utf8').on('data',s => { out += s; });
+    child.stderr.setEncoding('utf8').on('data',s => { err += s; });
+    child.on('error',e => done({errors:[e.message]}));
+    child.on('close',() => { try { done(JSON.parse(out)); } catch { done({errors:[err.trim().split('\n').at(-1) || '试布中断']}); } });
+  });
+  await Promise.all(Array.from({length:Math.max(1,Math.min(4,files.length,os.cpus().length>>1))},async() => {
+    for (const [i,file] of todo) rows[i] = {file:path.basename(file),...await run(file)};
+  }));
+  const ok = rows.filter(r => !r.errors.length).sort((a,b) => b.board.connected-a.board.connected ||
+    a.board.vias-b.board.vias || a.board.length-b.board.length);
+  return [...ok.map((r,i) => [`${i+1}. ${r.file}：布通 ${r.board.connected}/${r.board.total}，非地过孔 ${r.board.vias}，飞线交叉 ${r.cross}，非地线长 ${r.board.length} mil`,
+    ...whyText(r.board).map(s => '   '+s)].join('\n')),
+  ...rows.filter(r => r.errors.length).map(r => `不合法 ${r.file}：${r.errors.slice(0,3).join('；')}`),
+  '试布只粗布一遍，数字用来排序。过孔差两三个算持平，再看交叉和线长；入选的用 route review start 细布。'].join('\n');
 }
 
 export function modulesFile(dir,out=path.join(dir,'候选.json'),file=path.join(dir,'placement.json')) {
