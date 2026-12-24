@@ -249,6 +249,14 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #settings .row { justify-content:flex-end; gap:8px; }
 #activity { display:grid; gap:2px; background:var(--mint); padding:8px 18px; font-size:13px; overflow-wrap:anywhere; }
 #activity.failed { background:#fff1ed; }
+#said { padding:6px 18px; border-bottom:1px solid var(--rule); font-size:13px; }
+#said summary { cursor:pointer; font-weight:600; }
+#said ol { list-style:none; margin:4px 0 0; padding:0; max-height:190px; overflow-y:auto; }
+#said li { padding:5px 0; border-top:1px solid var(--rule); cursor:pointer; }
+#said li small { color:#5d7179; }
+#said li p { margin:2px 0 0; white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+#said li.full p { display:block; }
+#said li.done { background:#f1f7f6; }
 #gate details { padding:4px 0; }
 #gate summary { cursor:pointer; }
 #gate .confirmation { background:#f1f7f6; padding:10px 12px; border-radius:9px; margin:8px 0; }

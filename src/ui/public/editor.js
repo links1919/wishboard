@@ -364,7 +364,8 @@ function paintRatsnest() {
 const emptyBoard = () => page.missing.length > 0 && page.missing.length === page.info.total;
 function placeBoard(local) {
   const { info, status, stats } = page, before = lastStats;
-  lastStats = stats;
+  // 从空板算起的差值没有意义，第一次摆好时不比。
+  lastStats = emptyBoard() ? null : stats;
   document.body.dataset.stage = 'place';
   $('layoutTotals').textContent = info.layout.totals;
   $('layoutFailures').replaceChildren(...info.layout.failures.map(text => {

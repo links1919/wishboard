@@ -56,11 +56,15 @@ const commands = [[/ui reply/,'正在把方案送回看板'],[/place propose/,'�
   [/stage finish/,'正在做终审'],[/stage/,'正在核对本步条件'],[/lint/,'正在检查设计规则'],[/nets/,'正在核对网络用途']];
 export const plain = s=>s.split(/\n\s*[|`]/)[0].replace(/[*#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,90);
 // 优先显示 AI 自己说的话，其次按命令说明正在做什么。
+const partsOf = e=>{ const parts=e.item ? [e.item] : e.message?.content; return Array.isArray(parts) ? parts : []; };
+function spoken(e) {
+  const said=partsOf(e).findLast(p=>/^(agent_message|text)$/.test(p?.type) && typeof p.text==='string')?.text.trim();
+  return said && !secret.test(said) && !/^[{[`]/.test(said) ? mask(said) : '';
+}
+const usesTool = e=>partsOf(e).some(p=>/^(tool_use|command_execution)$/.test(p?.type));
 function describe(e) {
-  const parts=e.item ? [e.item] : e.message?.content;
-  if (!Array.isArray(parts)) return '正在分析板子和要求';
-  const said=parts.findLast(p=>/^(agent_message|text)$/.test(p?.type) && typeof p.text==='string')?.text.trim();
-  if (said && !secret.test(said) && !/^[{[`]/.test(said)) return plain(mask(said));
+  const parts=partsOf(e), said=spoken(e);
+  if (said) return plain(said);
   const tool=parts.findLast(p=>/^(tool_use|command_execution|file_change)$/.test(p?.type));
   if (/file_change|Edit|Write/.test(tool?.name || tool?.type)) return '正在修改板子文件';
   const command=tool?.command || tool?.input?.command;
@@ -104,8 +108,8 @@ export function runAI({file,provider,model,effort,access='full'},dir,input,progr
         error=(error+line).slice(-4096);
       }
       if (e.type==='error' && /reconnecting/i.test(line)) progress('网络断了，AI 正在重连，进度不会丢');
-      else if (e.type==='item.started' || e.type==='assistant' || e.item?.type==='agent_message') progress(describe(e));
-      else if (e.type==='item.completed' && e.item?.type==='command_execution') progress('正在想下一步');
+      else if (e.type==='item.started' || e.type==='assistant' || e.item?.type==='agent_message') progress(describe(e),{said:spoken(e),tool:usesTool(e)});
+      else if (e.type==='user' || e.type==='item.completed' && e.item?.type==='command_execution') progress('正在想下一步');
       if (e.item?.type==='agent_message') answer=e.item.text;
       if (e.type==='turn.completed' || e.type==='result') {
         completed=true;

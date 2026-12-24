@@ -17,7 +17,7 @@ import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
 import { createPlaceSession } from './placeui.js';
 
-import { live } from './live.js';
+import { live, saidLog } from './live.js';
 import { placeName } from './place.js';
 import { boardDir } from '../stages/progress.js';
 import { stages } from './stages.js';
@@ -87,6 +87,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       res.writeHead(status, { 'Content-Type': type + (type === 'image/png' ? '' : '; charset=utf-8') });
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
+    const used = '<!doctype html><meta charset="utf-8"><title>WishBoard</title><h2>这个链接已经用过了</h2><p>为了安全，每个链接只能打开一次。请双击「打开看板.cmd」，再从最近的板子里点开它。</p>';
     const deny = () => send(403, { error: '访问无效，请重新打开看板' });
     try {
       const post = req.method === 'POST';
@@ -103,6 +104,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         res.writeHead(303, { Location: `/${session}/` });
         return res.end();
       }
+      if (!post && req.url === `/open/${ticket}`) return send(403, used, 'text/html');
       if (post && req.headers.authorization === `Bearer ${admin}`) {
         if (req.url === '/open') { armed = true; last = now(); }
         else if (req.url === '/stop') server.close();
@@ -131,6 +133,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         } else return deny();
         return send(200, { url: await startService(target) });
       }
+      if (!post && route === 'said') return send(200, saidLog(ai.status().dir));
       if (!post && route === 'state') return send(200, {live:ai.status(), ...(place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);

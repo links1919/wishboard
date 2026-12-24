@@ -7,7 +7,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { program, runAI } from '../src/ui/ai-process.js';
-import { handoff, live, note, pauseAt } from '../src/ui/live.js';
+import { handoff, live, note, pauseAt, saidLog } from '../src/ui/live.js';
 import { queue } from '../src/ui/events.js';
 import { alive } from '../src/util/atomic.js';
 import { lintIssues } from '../src/stages/final-report.js';
@@ -47,6 +47,30 @@ test('断网重连要告诉用户；汇报里的长编号只打码，疑似密�
   assert.match(said[0],/重连/);
   assert.equal(said[1],'正在想下一步');
   assert.match((await fake(say('sk-private'),'codex')).answer,/没有显示/);
+});
+test('AI 说的话和在跑命令分开报；跑完命令就不再算在跑',async()=>{
+  const seen=[];
+  await fake("for (const e of [{type:'assistant',message:{content:[{type:'text',text:'先试三种布局'}]}},{type:'assistant',message:{content:[{type:'tool_use',name:'Bash',input:{command:'node x.mjs'}}]}},{type:'user',message:{content:[{type:'tool_result'}]}},{type:'result',result:'好了'}]) console.log(JSON.stringify(e))",
+    'claude',(s,i={})=>seen.push([s,i.said || '',!!i.tool]));
+  assert.deepEqual(seen,[['先试三种布局','先试三种布局',false],['正在运行本机工具','',true],['正在想下一步','',false]]);
+});
+test('AI 说过的话逐条存下来：去掉表格和标记，重复的只留一条，汇报有标记',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-said-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  assert.deepEqual(saidLog(dir),[]);
+  const report='**摆好了**\n\n| 小件 | 怎么动 |\n|---|---|\n| C6 | 上移 |';
+  const ai=live({dir,reviewDir:dir,workDir:dir},async(c,d,p,update)=>{
+    update('先试三种布局',{said:'先试三种布局'}); update('先试三种布局',{said:'先试三种布局'});
+    update('正在布线',{tool:true}); assert.equal(ai.status().tool,true);
+    update('摆好了',{said:report});
+    return {answer:report,tokens:1};
+  });
+  t.after(()=>ai.close());
+  const q=queue(dir), row=await q.notify('开始',{});
+  ai.control({action:'connect',...config}); ai.enqueue(q,row.id);
+  for (let i=0;i<100 && (ai.status().busy || ai.status().elapsed==null);i++) await sleep(50);
+  assert.deepEqual(saidLog(dir).map(r=>[r.text,!!r.done]),[['先试三种布局',false],['摆好了\n小件 · 怎么动\nC6 · 上移',true]]);
+  assert.ok(ai.status().said>0);
 });
 test('说完却不退出的程序会被收尾，仍算成功',async()=>{
   const start=Date.now();

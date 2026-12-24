@@ -18,6 +18,31 @@ export function note(dir,who,n,text) {
   if (!fs.existsSync(file)) fs.writeFileSync(file,'# 板子笔记\n\n用户的要求一直有效，后面的覆盖前面的。\n\n');
   fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':'')+who+'：'+line.slice(0,600)+'\n');
 }
+// AI 说过的话逐条存在板目录，用户等的时候可以翻看。
+const saidFile = dir=>path.join(dir,'ui','said.jsonl');
+// 表格和标记去掉，页面按纯文字显示。
+const readable = s=>s.replace(/^[ \t]*\|?[ \t:|-]*-{3}[ \t:|-]*$/gm,'').replace(/^[ \t]*\|(.*)\|[ \t]*$/gm,(_,row)=>row.split('|').map(c=>c.trim()).join(' · '))
+  .replace(/^#+\s*/gm,'').replace(/\*\*|`/g,'').replace(/\n\s*\n+/g,'\n').trim();
+export function saidLog(dir) {
+  let text='';
+  try { text=fs.readFileSync(saidFile(dir),'utf8'); } catch { return []; }
+  const rows=[];
+  for (const line of text.split('\n')) {
+    let row;
+    try { row=JSON.parse(line); } catch { continue; }
+    // 汇报就是最后说的那段话，只留一条。
+    if (rows.at(-1)?.text===row.text) rows.pop();
+    rows.push(row);
+  }
+  return rows.slice(-300);
+}
+function saveSaid(dir,step,text,extra) {
+  const line=readable(text).slice(0,1500);
+  if (!line) return;
+  fs.mkdirSync(path.join(dir,'ui'),{recursive:true});
+  fs.appendFileSync(saidFile(dir),JSON.stringify({at:Date.now(),step,text:line,...extra})+'\n');
+}
+
 // 过关检查只管能不能做出来。画得好不好靠这里的目标，由 AI 自己判断。
 const goals={
   1:'把器件归属、电源和关键网络都定下来，拿不准的选最合理的并说明，留给用户审批。',
@@ -75,8 +100,10 @@ export function live(ctx,runner=runAI) {
     save(file,s);
   });
   function status() {
-    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens,at}=state();
-    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir,
+    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens,at,tool}=state();
+    let said=0;
+    try { said=fs.statSync(saidFile(dir)).size; } catch { /* 还没说过话 */ }
+    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir,said,tool:!!tool,
       quiet:busy && at ? Math.floor((Date.now()-at)/60000) : 0};
   }
   function control(body) {
@@ -132,7 +159,7 @@ export function live(ctx,runner=runAI) {
     edit(v=>{
       if (v.owner!==owner || !v.jobs.length) return;
       job=v.jobs.shift();
-      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now()});
+      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now(),tool:false});
     });
     if (!job) return;
     controller=new AbortController();
@@ -140,16 +167,21 @@ export function live(ctx,runner=runAI) {
     const target=job.place ? placeCtx(dir) : place ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui')} : ctx;
     const messages=queue(target.dir);
     let row, result, error;
-    const update=detail=>edit(v=>{ v.detail=detail; v.at=Date.now(); });
+    let n, last;
+    const update=(detail,{said,tool}={})=>{
+      edit(v=>{ v.detail=detail; v.at=Date.now(); v.tool=tool; });
+      if (said && said!==last) saveSaid(dir,n,last=said);
+    };
     try {
       row=await messages.take(job.id);
       if (!row) return;
-      const n=boardDir(target) && progress(dir).当前;
+      n=boardDir(target) && progress(dir).当前;
       const wish=row.comment || row.summary?.match(/用户要求：([^]*)/)?.[1] || (row.issues || []).map(i=>[i.selection?.items?.map(x=>x.id).join('、'),i.text].filter(Boolean).join(' ')).join('；');
       const prompt=handoff(dir,target,row);
       if (n) note(dir,'用户',n,wish);
       result=await runner(config,dir,prompt,update,signal);
       if (signal.aborted || state().stop) throw Error('已停止，已做的改动保留。');
+      if (result.answer) saveSaid(dir,n,result.answer,{done:true});
       if (n && !row.pending && !row.summary?.endsWith('仅确认收到。')) note(dir,'AI',n,result.answer);
       if (!row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken') {
         const doc=target.placeDir && row.issues.length===1 && moveReply(dir,row.id,result.answer);
