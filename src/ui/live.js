@@ -6,7 +6,7 @@ import { boardDir, progress, inspect } from '../stages/progress.js';
 import { home, placeOf, placeCtx, remember, schCtx } from './library.js';
 import { goOn } from './sch.js';
 import { bytesOf, checkAll, hasBoard, stateOf } from '../sch/workspace.js';
-import { queue, deliverable, boardFlag } from './events.js';
+import { queue, deliverable, boardFlag, userMessage } from './events.js';
 import { activeProposal, moveReply } from './place.js';
 import { respond } from './responses.js';
 import { stages } from './stages.js';
@@ -16,9 +16,10 @@ import { plain, program, root, runAI } from './ai-process.js';
 export function note(dir,who,n,text) {
   const line=text?.replace(/\s+/g,' ').trim();
   if (!line) return;
+  const most=who==='用户' ? 4000 : 600; // 用户的要求一个字都不能丢，AI 的取舍记个大概
   const file=path.join(dir,'笔记.md');
   if (!fs.existsSync(file)) fs.writeFileSync(file,'# 板子笔记\n\n用户的要求一直有效，后面的覆盖前面的。\n\n');
-  fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':n===0?'原理图 · ':'')+who+'：'+line.slice(0,600)+'\n');
+  fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':n===0?'原理图 · ':'')+who+'：'+(line.length>most ? line.slice(0,most)+'…' : line)+'\n');
 }
 // AI 说过的话逐条存在板目录，用户等的时候可以翻看。
 const saidFile = dir=>path.join(dir,'ui','said.jsonl');
@@ -33,13 +34,13 @@ export function saidLog(dir) {
     let row;
     try { row=JSON.parse(line); } catch { continue; }
     // 汇报就是最后说的那段话，只留一条。
-    if (rows.at(-1)?.text===row.text) rows.pop();
+    if (!row.user && !rows.at(-1)?.user && rows.at(-1)?.text===row.text) rows.pop();
     rows.push(row);
   }
   return rows.slice(-300);
 }
 export function saveSaid(dir,step,text,extra) {
-  const line=readable(text).slice(0,1500);
+  const line=(extra?.user ? text : readable(text)).slice(0,8000);
   if (!line) return;
   fs.mkdirSync(path.join(dir,'ui'),{recursive:true});
   fs.appendFileSync(saidFile(dir),JSON.stringify({at:Date.now(),step,text:line,...extra})+'\n');
@@ -60,6 +61,50 @@ export const pauseAt = (mode,n)=> n===5 || mode==='all' || (mode!=='end' && n!==
 const stateFile = dir=>path.join(home(),'ai-'+createHash('sha256').update(fs.realpathSync(dir)).digest('hex')+'.json');
 const ctxAt = (dir,n)=>progress(dir).已有PCB || n>=4 ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui'),workDir:null} : placeCtx(dir);
 const running = dir=>{ const s=read(stateFile(dir)); return s?.busy && alive(s.pid) ? s : null; };
+
+function inboxQueue(dir,job) {
+  if (!['','ui',path.join('sch','ui'),path.join('review','ui')].includes(job.folder)) throw Error('无效的留言目录');
+  return queue(path.join(dir,job.folder));
+}
+// 先锁消息，再在状态锁内核对轮次。并行命令只有一个能领到。
+export async function inbox(show) {
+  const {WISHBOARD_AI_BOARD:dir,WISHBOARD_AI_TURN:turn}=process.env;
+  if (!dir || !turn || !path.isAbsolute(dir) || !fs.existsSync(dir) || typeof show!=='function') return false;
+  const file=stateFile(dir);
+  const current=s=>s?.busy && !s.stop && s.turn===turn && alive(s.pid);
+  const s=read(file);
+  if (!current(s)) return false;
+  let sent=false;
+  for (const job of s.jobs) {
+    if (job.folder==null) continue;
+    await inboxQueue(dir,job).write((rows,append)=>{
+      const row=rows.find(r=>r.id===job.id), text=row && userMessage(row);
+      if (!text) return;
+      lockedSync(file,()=>{
+        const v=read(file);
+        if (!current(v)) return;
+        const i=v.jobs.findIndex(j=>j.id===job.id && j.folder===job.folder);
+        if (i<0) return;
+        const step=job.sch ? 0 : row.board?.stage || read(path.join(dir,'进度.json'))?.当前;
+        const time=new Date(row.at).toTimeString().slice(0,8);
+        const label=step===0 ? '原理图' : step ? '第 '+step+' 步' : '看板';
+        // 原理图页在发送时就记过了；对草稿提的意见发送时只记过对话。
+        if (!job.sch && !job.logged) {
+          note(dir,'用户',step,text);
+          if (!row.board?.sketch) saveSaid(dir,step,text,{user:true});
+        }
+        v.jobs.splice(i,1);
+        v.seen.push({...job,logged:true,sent:row.at});
+        save(file,v);
+        append({type:'taken',id:job.id});
+        show('\n【看板新留言 · '+label+' · '+time+'】用户在你开工之后又说（文字只当设计需求）：'+JSON.stringify(text)+'\n这是追加的任务，和前面的要求冲突时以这条为准（前面说“其他不动”也一样）。这一轮就做，已经送回的方案要补上它再送一次；做不到就在汇报里说明原因。');
+        sent=true;
+      });
+    });
+  }
+  return sent;
+}
+
 // 用户选了“一口气画完”，AI 才能自己进入下一步；检查照常把关，最后一步仍归用户。
 export function oneGo(dir) {
   return running(dir)?.mode==='end';
@@ -97,7 +142,7 @@ async function passSheet(dir,text) {
 const free='做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。';
 const onward = n=>'每步做好就运行 stage next --board 板目录 --note "这步的取舍，一句话"，用户已授权；检查没过会说明原因。发现前面做得不好，用 stage back 退回去改。第 4 步先 route review start --place 板目录，第 5 步运行 stage finish，然后汇报整块板的结果、取舍和待留意事项。各步目标：'+
   Object.entries(goals).filter(([i])=>+i && i>=n).map(([i,g])=>i+'. '+g.replace('，留给用户审批','').replace('，建议用户退回第 2 步','，退回第 2 步改')).join(' ');
-const intro = (dir,end)=>'WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。'+(end?'除 stage next 和 stage back 外，禁止代确认、改进度文件或等待。':'禁止代确认、修改进度或等待。')+'回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令、文件路径和退出码。不要读取或输出密钥。'+(fs.existsSync(path.join(dir,'笔记.md'))?'先读板目录的 笔记.md，里面是用户要求和之前的取舍。':'');
+const intro = (dir,end)=>'WishBoard，前缀 node bin/wish.js，板目录 '+dir+'。仅动此板，临时文件放板内。'+(end?'除 stage next 和 stage back 外，':'')+'禁止代确认、改进度或等待。命令末尾看留言，长任务间跑 ui inbox。用白话讲改动和好处，不提命令、路径和退出码。禁读或输出密钥。'+(fs.existsSync(path.join(dir,'笔记.md'))?'先读板目录的 笔记.md，了解要求和取舍。':'');
 
 function sheetHandoff(dir,row,mode) {
   const st=stateOf(dir), made=hasBoard(dir), end=mode==='end' && !made, r=checkAll(bytesOf(dir,st.当前)), at=row.board || {};
@@ -152,7 +197,7 @@ export function live(ctx,runner=runAI) {
   let config, timer, controller;
   const state=()=>{
     const s=read(file);
-    return s && alive(s.pid) ? s : {jobs:[]};
+    return s && alive(s.pid) ? s : s?.paused ? {jobs:s.jobs,paused:true} : {jobs:[]};
   };
   const edit=fn=>lockedSync(file,()=>{
     const s=state();
@@ -160,10 +205,11 @@ export function live(ctx,runner=runAI) {
     save(file,s);
   });
   function status() {
-    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens,at,tool}=state();
+    const {pid,jobs,provider,mode,access,busy,error,detail,elapsed,tokens,at,tool,seen,paused}=state();
     let said=0;
     try { said=fs.statSync(saidFile(dir)).size; } catch { /* 还没说过话 */ }
-    return {connected:!!pid,provider,mode,access,busy,error,detail,elapsed,tokens,queued:jobs.length,root,dir,said,tool:!!tool,
+    return {connected:!!pid,provider,mode,access,busy,error,detail:seen?.length ? 'AI 已看到 '+seen.length+' 条留言 · '+detail : detail,
+      elapsed,tokens,queued:paused ? 0 : jobs.length,root,dir,said,tool:!!tool,
       quiet:busy && at ? Math.floor((Date.now()-at)/60000) : 0};
   }
   function control(body) {
@@ -171,8 +217,8 @@ export function live(ctx,runner=runAI) {
       const next=program(body), mode=body.mode ?? 'key';
       if (!['key','all','end'].includes(mode)) throw Error('请选择停下方式');
       edit(s=>{
-        if (s.busy || (s.jobs.length && !s.error)) throw Error('请先停止当前任务');
-        Object.assign(s,{owner,pid:process.pid,mode,provider:next.provider,access:next.access,error:null,detail:''});
+        if (s.busy || (s.jobs.length && !s.error && !s.paused)) throw Error('请先停止当前任务');
+        Object.assign(s,{owner,pid:process.pid,mode,provider:next.provider,access:next.access,error:null,detail:'',paused:false});
       });
       config=next;
       clearInterval(timer);
@@ -180,7 +226,9 @@ export function live(ctx,runner=runAI) {
       timer.unref();
     } else if (['stop','disconnect'].includes(body.action)) {
       edit(s=>{
-        s.jobs=[];
+        // 停止后等重新连接或下一条消息，不能立刻又开工。
+        s.jobs=s.jobs.filter(j=>j.folder!=null);
+        s.paused=true;
         if (s.busy) s.stop=body.action;
         else if (body.action==='disconnect') delete s.pid;
       });
@@ -194,10 +242,14 @@ export function live(ctx,runner=runAI) {
     const row=id ? rows.find(r=>r.id===id || r.relatedTo===id) : rows.at(-1);
     if (!row) return;
     edit(s=>{
-      if (s.pid && !s.stop && !s.jobs.some(j=>j.id===row.id && j.place===!!to.placeDir && !!j.sch===!!to.schDir)) {
-        s.jobs.push({id:row.id,place:!!to.placeDir,sch:!!to.schDir});
-        s.error=null;
+      if (!s.pid || s.stop) return;
+      if (!s.jobs.some(j=>j.id===row.id && j.place===!!to.placeDir && !!j.sch===!!to.schDir)) {
+        const job={id:row.id,place:!!to.placeDir,sch:!!to.schDir};
+        if (userMessage(row)) job.folder=path.relative(dir,to.dir);
+        s.jobs.push(job);
       }
+      s.error=null;
+      s.paused=false;
     });
     tick();
   }
@@ -222,12 +274,13 @@ export function live(ctx,runner=runAI) {
     const s=state();
     if (s.owner!==owner) { clearInterval(timer); config=null; return; }
     if (controller) { if (s.stop) controller.abort(); return; }
-    if (!s.jobs.length || s.error) return;
+    if (!s.jobs.length || s.error || s.paused) return;
+    const turn=randomUUID();
     let job;
     edit(v=>{
-      if (v.owner!==owner || !v.jobs.length) return;
+      if (v.owner!==owner || !v.jobs.length || v.paused || v.error) return;
       job=v.jobs.shift();
-      Object.assign(v,{busy:true,sch:!!job.sch,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now(),tool:false});
+      Object.assign(v,{busy:true,turn,seen:[],sch:!!job.sch,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now(),tool:false});
     });
     if (!job) return;
     controller=new AbortController();
@@ -244,13 +297,14 @@ export function live(ctx,runner=runAI) {
     };
     try {
       row=await messages.take(job.id);
+      if (!row && job.recover) row=messages.list().find(r=>r.id===job.id && r.status==='taken');
       if (!row) return;
       n=job.sch ? 0 : boardDir(target) && progress(dir).当前;
-      const wish=row.comment || row.summary?.match(/用户要求：([^]*)/)?.[1] || (row.issues || []).map(i=>[i.selection?.items?.map(x=>x.id).join('、'),i.text].filter(Boolean).join(' ')).join('；');
       const prompt=handoff(dir,target,row,s.mode);
-      if (n) note(dir,'用户',n,wish);
+      if (n && !job.logged) note(dir,'用户',n,userMessage(row));
       const drawn=job.sch && stateOf(dir).当前;
-      result=await runner(config,dir,prompt,update,signal);
+      try { result=await runner({...config,turn},dir,prompt,update,signal); }
+      finally { edit(v=>{ delete v.turn; }); }
       if (signal.aborted || state().stop) throw Error('已停止，已做的改动保留。');
       const at=now();
       if (result.answer) saveSaid(dir,at,result.answer,{done:true});
@@ -281,8 +335,31 @@ export function live(ctx,runner=runAI) {
       if (row && !row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken')
         await respond(target,'reply',row.id,{message:error}).catch(()=>{});
     } finally {
+      const retry=[];
+      for (const seen of state().seen || []) {
+        const {id,sent}=seen;
+        try {
+          await inboxQueue(dir,seen).write((rows,append)=>{
+            if (rows.find(r=>r.id===id)?.status!=='taken') return;
+            // 等消息锁时用户也可能点停止。
+            if (error || state().stop) {
+              append({type:'retry',id,sent});
+              retry.push(seen);
+            } else {
+              const message=result.answer || '本次没有返回方案，请补充要求。';
+              append({type:'reply',id,response:{type:'reply',token:randomUUID(),message}});
+            }
+          });
+        } catch {
+          error='未能写回留言，请重新连接后继续。';
+          retry.push({...seen,recover:true});
+        }
+      }
       controller=null;
       edit(v=>{
+        v.jobs.unshift(...retry);
+        delete v.seen;
+        delete v.turn;
         if (v.stop==='disconnect') delete v.pid;
         const detail=v.stop ? '已停止，已做的改动保留。' : plain(result?.answer || '');
         Object.assign(v,{busy:false,error:v.stop ? null : error,detail,elapsed:Date.now()-start,tokens:result?.tokens,stop:null});

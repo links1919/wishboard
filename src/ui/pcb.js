@@ -19,7 +19,7 @@ const round = x => +x.toFixed(3);
 const pin = p => p.ref + '.' + p.num;
 
 // 用连通域而非焊盘数画飞线，每次并入最近的一个岛。
-function airwires(conn, pads) {
+export function airwires(conn, pads) {
   const byId = new Map(pads.map(p => [pin(p), p.center]));
   const lines = [];
   for (const net of conn.nets) {

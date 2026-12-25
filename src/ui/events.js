@@ -18,6 +18,7 @@ function replay(raw) {
     else if (messages.has(e.id)) {
       const row = messages.get(e.id);
       if (e.type === 'received') row.pending = false;
+      else if (e.type === 'retry') Object.assign(row, { status: 'request', at: e.sent });
       else {
         Object.assign(row, { status: e.type, at: e.at });
         if (e.response) row.response = e.response;
@@ -33,6 +34,24 @@ function replay(raw) {
 }
 
 export const deliverable = row => row.status === 'request' || row.pending;
+
+// 原理图留言和「重做这一步」也走通知，过关和决定不算留言。
+export function userMessage(row) {
+  if (row.pending || row.status !== 'request') return '';
+  if (row.board?.sketch) return row.summary; // 对草稿提的意见，连第几版、选中什么一起送
+  if (row.kind === 'confirm') {
+    const text = row.summary.match(/^(?:针对 [^]*?，|重做第 [1-5] 步，)?用户要求：([^]*)$/)?.[1];
+    if (!text) return '';
+    const { refs = [], nets = [] } = row.board || {};
+    return [...refs, ...nets.map(n => '网络 ' + n), text].join(' ');
+  }
+  const issues = row.issues.map(({ text, selection = {} }) => {
+    const { parts = [], items = [], nets = [] } = selection;
+    const ids = [...new Set([...parts, ...items.map(i => i.id), ...nets.map(n => '网络 ' + n)])];
+    return (ids.length ? '（' + ids.join('、') + '）' : '') + text;
+  });
+  return (row.comment ? '补充：' + row.comment + '\n原问题：' : '') + issues.join('\n');
+}
 
 export function queue(dir, waitRoot = dir) {
   const log = path.join(dir, 'events.jsonl');

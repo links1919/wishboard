@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="live.js"></script><script defer src="app.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="live.js"></script><script defer src="sketches.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
@@ -57,6 +57,14 @@
       <button id="confirm" class="primary" disabled>摆放确认，开始布线</button>
       <button id="enter" class="primary" hidden>布线好了，进入看板</button>
     </nav>
+    <nav id="sketchBar" aria-label="AI 的草稿" hidden>
+      <b>AI 的草稿</b><span id="sketchLabel"></span>
+      <button id="sketchPrev" title="上一版（←）" aria-label="上一版">‹</button>
+      <input type="range" id="sketchSlide" min="0" step="1" aria-label="草稿时间轴">
+      <button id="sketchNext" title="下一版（→）" aria-label="下一版">›</button>
+      <button id="sketchPlay">播放</button>
+      <button id="sketchLive" hidden>跟到最新</button><button id="sketchToggle">看草稿</button>
+    </nav>
     <div id="hint"></div>
     <div id="stage" tabindex="-1" aria-label="布线图，单击选择，拖动框选"></div>
     <footer><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span><output id="size"></output></footer>
@@ -85,6 +93,11 @@
       </div>
       <div class="sendbar"><button id="send" disabled>告诉 AI</button></div>
     </div>
+    <section id="sketchAsk" hidden>
+      <b id="sketchTitle"></b><div id="sketchPicked"></div>
+      <div class="composer"><textarea id="sketchText" rows="3" placeholder="想让 AI 怎么改？" aria-label="对草稿的意见" maxlength="500"></textarea></div>
+      <button id="sketchSend" disabled>告诉 AI</button>
+    </section>
   </aside>
 </main>
 <div id="notice" role="alert" hidden></div>

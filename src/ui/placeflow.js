@@ -189,7 +189,7 @@ function blockers(list) {
 export function placeStatus(ctx, messages, ev, raw) {
   const dir = ctx.placeDir, list = messages.list();
   const review = hasReview(dir), match = review && reviewMatches(dir, ev.rows);
-  const confirm = list.filter(r => r.kind === 'confirm').at(-1);
+  const confirm = list.filter(r => r.kind === 'confirm' && !r.board?.sketch).at(-1); // 对草稿提的意见不是确认
   const waiting = !!confirm && confirm.board.key === ev.key;
   const phase = match ? 'ready' : waiting ? 'waiting' : review ? 'stale' : 'edit';
   const block = blockers(list);

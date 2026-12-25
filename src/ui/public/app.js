@@ -39,7 +39,8 @@ function showView() {
   $('scale').value = `${Math.round(zoom * 100)}%`;
   if (comparing) return;
   const pixels = svg.getScreenCTM().a;
-  if (draft) mark(svg, draft.issues, draft.active, pixels);
+  if (sketch) markSketch(pixels);
+  else if (draft) mark(svg, draft.issues, draft.active, pixels);
   markFinal();
   svg.querySelector('.numbers').setAttribute('display', pixels >= 1.1 ? 'inline' : 'none');
 }
@@ -140,6 +141,7 @@ function enqueue(fn) {
   return pending;
 }
 function select(action) {
+  if (sketch) return pickSketch(action);
   if (comparing || sending || !draft) return;
   if (['activate', 'add'].includes(action.type)) setTool('q');
   const args = { ...action, layer, ground: $('ground').checked };
@@ -216,11 +218,13 @@ function filter(edit = true) {
   for (const b of $('layers').children) b.setAttribute('aria-pressed', Number(b.dataset.layer) === layer);
   for (const el of stage.querySelectorAll('[data-layer], [data-ground]')) {
     const side = Number(el.dataset.layer);
-    const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
+    // 摆放页的开关管地飞线，草稿里的地过孔照画。
+    const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true' && !(sketch && page.place);
     el.setAttribute('display', hidden ? 'none' : 'inline');
   }
   for (const el of stage.querySelectorAll('.plane')) el.setAttribute('fill-opacity', Number(el.dataset.layer) === layer ? .1 : 0);
-  if (page.place && overlay?.parentNode === svg) paintRatsnest();
+  if (sketch) paintSketchLines();
+  else if (page.place && overlay?.parentNode === svg) paintRatsnest();
   if (edit && tool === 'q') select({ type: 'filter' });
 }
 function gestures() {
@@ -275,11 +279,12 @@ function gestures() {
   stage.ondblclick = async () => {
     if (tool !== 'q') return;
     await pending;
-    if (!draft.issues[draft.active].selection.hit) fit();
+    if (sketch ? !sketch.hit : !draft.issues[draft.active].selection.hit) fit();
   };
   stage.oncontextmenu = e => e.preventDefault();
   window.onkeydown = e => {
     if (document.querySelector('dialog[open]')) return;
+    if (sketch) return sketchKey(e);
     if (!comparing) return editorKey(e);
     if (e.key === 'Escape') enqueue(exitComparison);
   };
@@ -403,9 +408,10 @@ function card(message) {
   article.append(img, element('p', message.text), row);
   return article;
 }
+const boardMoved = board => ['version','routesHash','boardHash','groupHash'].some(k => board[k] !== page.board[k]);
 async function refresh() {
   try {
-    const { live, messages, ai, since, board, done, place, aiArrange } = await api('state');
+    const { live, messages, ai, since, board, done, place, aiArrange, sketches } = await api('state');
     if (!$('five').hidden) {
       if (connection?.busy && !live.busy) stepStamp=undefined;
       await showStage({poll:true});
@@ -414,7 +420,8 @@ async function refresh() {
     if (place) placeBar(place);
     else if (!$('aiArrange').disabled) $('aiArrange').checked = aiArrange;
     if (comparing && !messages.some(m => m.response?.token === comparing.token && !!m.decision === comparing.decided)) enqueue(exitComparison);
-    if (!comparing && !sending && !drag && !loading && (board.version !== page.board.version || board.routesHash !== page.board.routesHash || board.boardHash !== page.board.boardHash || board.groupHash !== page.board.groupHash)) {
+    sketchTick(sketches, board).catch(e => { sketchRev = undefined; console.warn(e.message); });
+    if (!comparing && !sketch && !sending && !drag && !loading && boardMoved(board)) {
       loading = true;
       enqueue(async () => { try { await loadBoard(true); } finally { loading = false; } });
     }
@@ -449,6 +456,8 @@ async function loadBoard(updated = false, payload = null) {
   const next = payload || await api('board', {});
   const image = new DOMParser().parseFromString(next.svg, 'image/svg+xml').documentElement;
   if (image.localName !== 'svg') throw Error('布线图无效');
+  dropSketch();
+  if (page && boardMoved(next.board)) stepStamp = undefined; // 确认卡的小图跟着换
   page = next; svg = image; draft = next.draft;
   $('title').textContent = page.name;
   $('version').textContent = page.board.version;
@@ -462,7 +471,7 @@ async function loadBoard(updated = false, payload = null) {
   if ((updated && !payload) || missing.length) notice(`板子已更新到 ${page.board.version}` + (missing.length ? `，未找到 ${missing.join('、')}` : ''));
 }
 async function init() {
-  initLive(); editorInit(); await loadBoard(); gestures();
+  initLive(); editorInit(); sketchInit(); await loadBoard(); gestures();
   await showStage({n:Number(location.hash.slice(1)) || undefined});
   await refresh(); setInterval(refresh, 1200);
 }

@@ -55,7 +55,7 @@ const mask = s=>s.replace(/\[([^\]\n]*)\]\((?!https?:)(?:<[^>\n]*>|[^()\s]*)\)/g
 const commands = [[/ui reply/,'正在把方案送回看板'],[/place propose/,'正在提交候选摆放'],[/place (?:check|show)/,'正在检查摆放'],[/place/,'正在试摆器件'],[/route review show/,'正在看布线图'],[/route/,'正在布线'],
   [/stage finish/,'正在做终审'],[/stage/,'正在核对本步条件'],[/lint/,'正在检查设计规则'],[/nets/,'正在核对网络用途'],
   [/sch propose/,'正在交一版原理图'],[/sch/,'正在看原理图'],[/part/,'正在选器件']];
-export const plain = s=>s.split(/\n\s*[|`]/)[0].replace(/[*#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,90);
+export const plain = s=>s.split(/\n\s*[|`]/)[0].replace(/[*#`]+/g,'').replace(/\s+/g,' ').trim().replace(/^(.{89}).{2,}$/,'$1…');
 // 优先显示 AI 自己说的话，其次按命令说明正在做什么。
 const partsOf = e=>{ const parts=e.item ? [e.item] : e.message?.content; return Array.isArray(parts) ? parts : []; };
 function spoken(e) {
@@ -73,7 +73,7 @@ function describe(e) {
   return tool ? '正在读取板子资料' : '正在分析板子和要求';
 }
 
-export function runAI({file,provider,model,effort,access='full'},dir,input,progress,signal,launch=spawn) {
+export function runAI({file,provider,model,effort,access='full',turn},dir,input,progress,signal,launch=spawn) {
   const codex = provider==='codex';
   const args = codex ? ['exec','--json','--ephemeral','--add-dir',dir]
     : ['-p','--verbose','--output-format','stream-json','--no-session-persistence','--add-dir',dir];
@@ -82,7 +82,7 @@ export function runAI({file,provider,model,effort,access='full'},dir,input,progr
   if (effort) args.push(...(codex ? ['-c','model_reasoning_effort="'+effort+'"'] : ['--effort',effort]));
   if (codex) args.push('-');
   return new Promise((resolve,reject)=>{
-    const env = {...process.env};
+    const env = {...process.env,WISHBOARD_AI_BOARD:path.resolve(dir),WISHBOARD_AI_TURN:turn || ''};
     for (const key of Object.keys(env)) if (/^(CODEX_(SESSION|THREAD|TOOL_CALL)_ID|CLAUDECODE)$/.test(key)) delete env[key];
     signal.throwIfAborted();
     const child = launch(file,args,{cwd:root,env,windowsHide:true,detached:!win});
@@ -125,7 +125,7 @@ export function runAI({file,provider,model,effort,access='full'},dir,input,progr
       signal.removeEventListener('abort',stop);
       if (signal.aborted) return reject(Error('已停止，已做的改动保留。'));
       if (failed || !completed) return reject(Error(failure(error)));
-      resolve({tokens,answer:typeof answer!=='string' ? '' : secret.test(answer) ? '做完了。汇报里疑似有密钥，没有显示。' : mask(answer).slice(0,1500)});
+      resolve({tokens,answer:typeof answer!=='string' ? '' : secret.test(answer) ? '做完了。汇报里疑似有密钥，没有显示。' : mask(answer).slice(0,8000)});
     };
     child.on('close',done);
     child.on('exit',()=>setTimeout(done,2000).unref());

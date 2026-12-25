@@ -17,13 +17,14 @@ import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
 import { createPlaceSession } from './placeui.js';
 
-import { live, saidLog } from './live.js';
+import { live, saidLog, saveSaid } from './live.js';
 import { placeName } from './place.js';
-import { boardDir } from '../stages/progress.js';
+import { boardDir, progress } from '../stages/progress.js';
 import { stages } from './stages.js';
 import { createSchSession } from './sch.js';
+import { createSketches, sketchRoot } from './sketches.js';
 import { hasSheet, stateOf } from '../sch/workspace.js';
-const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['sketches.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -72,6 +73,14 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
   // 原理图改动带到板子后，摆放和布线整套换新，旧页面不能再写。
   const revisions = () => boardRoot ? fs.readdirSync(boardRoot).filter(n => /^改图前-\d+$/.test(n)).length : 0;
   const born = revisions();
+  // AI 的草稿：有人在看或 AI 在做时，每两秒认一次板目录里的新版本。
+  const sketchDir = sketchRoot(ctx), sketches = sketchDir && createSketches(sketchDir);
+  let polled = 0;
+  const looking = sketches && setInterval(() => {
+    try { if (revisions() === born && (Date.now() - polled < 10000 || ai.status().busy)) sketches.scan(); }
+    catch { /* 目录正在变，下次再看 */ }
+  }, 2000);
+  looking?.unref();
   const publish = async (route,body,result) => {
     if (route==='send') ai.enqueue(messages,result.id);
     if (route==='decide' && result.decision) ai.enqueue(messages,body.id);
@@ -155,7 +164,14 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         return send(200, { url: await startService(target) });
       }
       if (!post && route === 'said') return send(200, saidLog(ai.status().dir));
-      if (!post && route === 'state') return send(200, {live:ai.status(), ...(sch ? { sch: sch.state() } : place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
+      if (!post && sketches && route === 'sketches') return send(200, sketches.list());
+      if (!post && sketches && /^sketch\/[1-9]\d{0,6}$/.test(route)) {
+        const body = await sketches.view(Number(route.slice(7)));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip' });
+        return res.end(body);
+      }
+      if (route === 'state') polled = Date.now();
+      if (!post && route === 'state') return send(200, {live:ai.status(), ...(sketches && { sketches: sketches.state() }), ...(sch ? { sch: sch.state() } : place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -173,7 +189,11 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (route === 'live') {
         ai.control(body);
-        if (body.action==='connect') await ai.begin(messages);
+        if (body.action==='connect') {
+          await ai.begin(messages);
+          // AI 不在时对草稿提的意见先存着，连上就送。
+          for (const r of messages.list()) if (r.status==='request' && r.board?.sketch) ai.enqueue(messages,r.id);
+        }
         return send(200,ai.status());
       }
       if (route === 'stages') {
@@ -186,6 +206,16 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         return send(200, shown);
       }
       if (route === 'activity') return send(200, {});
+      if (route === 'sketch' && sketches) {
+        fields(body, ['no','refs','text']);
+        const { some, words, row, summary } = sketches.message(body);
+        const step = boardRoot ? progress(boardRoot).当前 : undefined;
+        const sent = await messages.notify(summary, { stage: step, ...row });
+        saveSaid(ai.status().dir, step, `（草稿第 ${body.no} 版${some && ' · ' + some}）${words}`, { user: true });
+        const { busy } = ai.status();
+        ai.enqueue(messages, sent.id);
+        return send(200, { id: sent.id, busy: !!busy });
+      }
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
       if (sch) {
         fields(body, ['v','against','page','text','refs','nets','id','force','n']);
@@ -301,6 +331,6 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
     if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > time)) last = time;
     if (time - last >= 7200000 && !ai?.status().busy) server.close();
   }, 30000);
-  server.once('close', () => { clearInterval(timer); ai?.close(); model?.worker?.terminate(); });
+  server.once('close', () => { clearInterval(timer); clearInterval(looking); sketches?.close(); ai?.close(); model?.worker?.terminate(); });
   return { server, info: { pid: process.pid, port: server.address().port, admin } };
 }

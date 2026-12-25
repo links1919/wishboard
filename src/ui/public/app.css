@@ -21,7 +21,13 @@ h2 { font-size: 15px; }
 #ai.closed { position: absolute; inset: 0 0 auto; min-height: 62px; padding: 8px 24px; background: #fff4e2; color: #813b09; white-space: normal; z-index: 5; }
 body:not(.away) #ai:not(.closed):before { background: #0a957a; box-shadow: 0 0 0 4px var(--mint); }
 main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(350px,29vw,440px); height: calc(100dvh - 62px); min-height: 420px; }
-.board { display: grid; min-height: 0; overflow: hidden; grid-template-rows: auto auto 34px minmax(0,1fr) 40px; min-width: 0; }
+.board { display: grid; min-height: 0; overflow: hidden; min-width: 0; }
+/* 画布上方的几条栏时有时无，用竖排，画布占剩下的高度。 */
+body:not(.sch) .board { display: flex; flex-direction: column; }
+.board>nav, .board>#hint, .board>footer { flex: none; }
+.board>#hint { height: 34px; }
+.board>footer { height: 40px; }
+.board>#stage { flex: 1; }
 nav { padding: 0 18px; gap: 16px; font-size: 13px; border-bottom: 1px solid var(--rule); }
 #layers { background: #f1f4f5; border-radius: 8px; padding: 3px; gap: 2px; }
 #layers button { padding: 4px 13px; color: #50606a; }
@@ -176,7 +182,6 @@ dialog textarea { width: 100%; min-height: 90px; }
 /* 摆放阶段：没有布线、过孔、保存；多一条“摆放确认”。 */
 body[data-stage=place] #modes [data-tool=w], body[data-stage=place] #modes [data-tool=v], body[data-stage=place] #save,
 body[data-stage=place] #download, body[data-stage=place] #finish, body[data-stage=place] #connect { display: none !important; }
-body[data-stage=place] .board { grid-template-rows: auto auto auto 34px minmax(0,1fr) 40px; }
 #wires { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #wires .worse, #placebar .worse { color: #c2271c; font-weight: 600; }
 #wires .better, #placebar .better { color: var(--green); font-weight: 600; }
@@ -254,10 +259,11 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #activity.failed { background:#fff1ed; }
 #said { padding:6px 18px; border-bottom:1px solid var(--rule); font-size:13px; }
 #said summary { cursor:pointer; font-weight:600; }
-#said ol { list-style:none; margin:4px 0 0; padding:0; max-height:190px; overflow-y:auto; }
-#said li { padding:5px 0; border-top:1px solid var(--rule); cursor:pointer; }
+#said ol { list-style:none; margin:4px 0 0; padding:0; max-height:min(46vh,420px); overflow-y:auto; }
+#said li { padding:5px 0; border-top:1px solid var(--rule); }
 #said li small { color:#5d7179; }
-#said li p { margin:2px 0 0; white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+#said li p { margin:2px 0 0; white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:12; overflow:hidden; }
+#said .more { padding:2px 0; border:0; background:none; color:var(--green); font-size:12px; cursor:pointer; }
 #said li.full p { display:block; }
 #said li.done { background:#f1f7f6; }
 #gate details { padding:4px 0; }
@@ -346,3 +352,27 @@ aside { overflow-y:auto; }
 .boardPick button { display:flex; margin:6px 0 0 auto; }
 .boardPick .choice { width:100%; margin:6px 0; justify-content:flex-start; border:1px solid var(--rule); white-space:normal; overflow-wrap:anywhere; text-align:left; }
 .boardPick .choice:hover { border-color:var(--green); background:var(--mint); }
+
+/* AI 的草稿：时间轴和说一句。看草稿时，只对正式板有效的操作都收起。 */
+.board #sketchBar { min-height:42px; padding-block:4px; gap:6px; background:#f6faf8; }
+.sketching #sketchBar { background:#fff6e5; }
+#sketchLabel { margin:0 6px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#sketchLabel em { font-style:normal; font-weight:600; }
+#sketchBar button { padding:3px 9px; color:var(--green); }
+#sketchBar button:disabled { color:#a9b6bb; }
+#sketchPrev, #sketchNext { font-size:18px; line-height:1; }
+#sketchSlide { flex:1; width:auto; min-width:90px; max-width:420px; cursor:pointer; }
+#sketchToggle { margin-left:auto; border:1px solid #80b3a7; }
+.sketching #stage { outline:3px dashed #d38b26; outline-offset:-3px; }
+.sketching #hint { background:#fff6e5; color:#70420c; padding-top:4px; }
+.sketching #hint::before { content:'草稿，还没定'; display:inline-block; margin-right:10px; padding:2px 13px; border-radius:14px; background:#b4551a; color:white; font-weight:600; }
+.sketching #tools, .sketching #placebar, .sketching #groupsLabel, .sketching #download, .sketching #finish, .sketching #passStep, .sketching #seeProposal,
+.sketching #version, .sketching #health, .sketching #wires, .sketching #connect,
+.sketching .tabs, .sketching #editor, .sketching #history, .sketching #empty, .sketching #layoutChecks, .reading #sketchAsk { display:none !important; }
+#sketchAsk { position:sticky; bottom:0; margin-top:auto; padding:10px 16px 14px; background:white; border-top:1px solid var(--rule); box-shadow:0 -4px 12px #2438390a; }
+#sketchAsk .composer { margin:6px 0 9px; }
+#sketchPicked { display:flex; flex-wrap:wrap; gap:5px; max-height:78px; overflow-y:auto; margin-top:6px; }
+#sketchPicked button { padding:2px 8px; font-size:12px; background:var(--mint); color:var(--green); }
+#sketchSend { width:100%; padding:9px; border-radius:8px; background:var(--green); color:white; font-weight:600; }
+#sketchSend:hover { background:#056251; }
+#sketchSend:disabled { background:#87b4aa; }

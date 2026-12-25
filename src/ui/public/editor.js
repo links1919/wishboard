@@ -354,8 +354,8 @@ function paintGroups() {
   });
 }
 function paintRatsnest() {
+  if (!page?.place || sketch) return;
   ratsnest?.remove();
-  if (!page?.place) return;
   const { lines, ground, parts, bad } = page.info;
   ratsnest = vector('g', { class: 'ratsnest', 'pointer-events': 'none' });
   if (page.info.groups && $('groups').checked) paintGroups();

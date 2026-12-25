@@ -55,5 +55,12 @@ export async function main(argv, io = { stdout: (s) => process.stdout.write(`${s
       return 2;
     }
     throw e;
+  } finally {
+    if (process.env.WISHBOARD_AI_BOARD && !(cmd === 'ui' && rest[0] === 'inbox')) {
+      try {
+        const { inbox } = await import('../ui/live.js');
+        await inbox(io.stderr);
+      } catch { /* 看板暂不可用，保留原命令的结果 */ }
+    }
   }
 }

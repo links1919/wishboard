@@ -2,6 +2,7 @@
 let selectedStep, currentStep, stepStamp, fetchingStep = false, onlyPending = false;
 let modulePlan, finalReport;
 function markFinal() {
+  if (sketch) return;
   svg.querySelector('.finalMarks')?.remove();
   if (!finalReport || page.place || comparing) return;
   const group = vector('g',{class:'finalMarks','pointer-events':'none'});
@@ -164,7 +165,7 @@ async function showStage({poll,n,action,changes,open} = {}) {
     if (n>1 && !waiting && !comparing) {
       const image=element('img');
       image.alt=check.name+'整板图';
-      const preview=svg.cloneNode(true);
+      const preview=(sketch?.board || svg).cloneNode(true); // 确认卡里总是正式板
       preview.setAttribute('viewBox',[0,0,page.width+2*page.margin,page.height+2*page.margin].join(' '));
       image.src=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(preview)],{type:'image/svg+xml'}));
       image.onload=image.onerror=()=>URL.revokeObjectURL(image.src);

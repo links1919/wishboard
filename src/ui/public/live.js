@@ -1,6 +1,6 @@
 'use strict';
 let connection, saidSize=0;
-// 最新的在最上面，长的先收起，点一下看全文。
+// 最新的在最上面。平常的话全文显示，超过 12 行的汇报先收起，用按钮展开。
 async function paintSaid(size) {
   if (!size || size===saidSize || !$('said').open) { $('said').hidden=!size; return; }
   saidSize=size;
@@ -14,9 +14,19 @@ async function paintSaid(size) {
     li.classList.toggle('mine',!!r.user);
     li.classList.toggle('full',opened.has(String(r.at)));
     li.append(element('small',new Date(r.at).toTimeString().slice(0,5)+(r.user?' · 你说':'')+(r.step?' · 第 '+r.step+' 步':r.step===0?' · 原理图':'')+(r.done?' · 做完汇报':'')),text);
-    li.onclick=()=>{ if (!String(getSelection())) li.classList.toggle('full'); };
     return li;
   }));
+  for (const li of $('saidList').children) {
+    const text=li.querySelector('p'), was=li.classList.contains('full');
+    li.classList.remove('full');
+    const long=text.scrollHeight>text.clientHeight+2;
+    li.classList.toggle('full',was && long);
+    if (!long) continue;
+    const more=element('button',was?'收起':'展开全文');
+    more.type='button'; more.className='more';
+    more.onclick=()=>{ more.textContent=li.classList.toggle('full') ? '收起' : '展开全文'; };
+    li.append(more);
+  }
 }
 // 告诉用户现在该做什么。
 function paintTip() {

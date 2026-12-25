@@ -333,7 +333,7 @@ export function propose(dir, { request, issue, file, reason, free }) {
       // free：用户选了一口气画完，已过关的摆放也可以改；用户自己动过的仍要等采用。
       const open=free && progress?.当前<=3;
       const confirmed=!open && !small && (progress?.当前>2 || progress?.步骤?.[1]?.过关时间 ||
-        queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1));
+        queue(path.join(dir,'ui')).list().some(r=>r.kind==='confirm' && r.board?.stage!==1 && !r.board?.sketch));
       rec.auto=progress?.当前!==1 && !manual && !confirmed && (open || !hasReview(dir));
       rec.previous=current.rows;
       rec.description=[reason,changes.map(describeMove).join('，'),statLine(before.stats,after.stats)].filter(Boolean).join(' · ');
