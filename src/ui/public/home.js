@@ -11,13 +11,14 @@ async function request(route, options) {
   if (!res.ok) throw Error(result.error);
   return result;
 }
-async function openBoard(id, upload, restart = false) {
+async function openBoard(id, upload, restart = false, fresh = null) {
   if (document.body.hasAttribute('inert')) return;
   document.body.inert = true;
-  notice(upload ? '正在导入工程…' : '正在打开板子…');
+  notice(upload ? '正在导入工程…' : fresh ? '正在新建原理图…' : '正在打开板子…');
   try {
     const { url } = upload ? await request('upload', { method: 'POST', body: upload,
       headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(upload.name) } })
+      : fresh ? await request('new', { method: 'POST', body: JSON.stringify(fresh), headers: { 'Content-Type': 'application/json' } })
       : await request('open', { method: 'POST', body: JSON.stringify({ id, restart }), headers: { 'Content-Type': 'application/json' } });
     location.assign(url);
   } catch (err) { notice(err.message); document.body.inert = false; }
@@ -47,6 +48,10 @@ function upload(f) {
   if (f.size > 50 * 1024 ** 2) return notice('工程文件不能超过 50 MB');
   openBoard(null, f);
 }
+$('fresh').onsubmit = e => {
+  e.preventDefault();
+  openBoard(null, null, false, { name: $('freshName').value, wish: $('freshWish').value });
+};
 drop.onclick = () => file.click();
 file.onchange = () => { upload(file.files[0]); file.value = ''; };
 window.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };

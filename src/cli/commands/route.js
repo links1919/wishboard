@@ -238,6 +238,12 @@ async function runReview(argv, io) {
       const { load, read } = await import('../../exam/pack.js');
       try {
         const dir = path.join(a.place,'review');
+        const { ROUTES, refreshRoutes } = await import('../../stages/revise.js');
+        // 改图后沿用的走线：新件压住的、旧件挪走的网络先去掉，再补线。
+        if (a.from && path.resolve(a.from)===path.resolve(a.place,ROUTES)) {
+          const dropped=refreshRoutes(a.place);
+          if (dropped.length) (a.json?io.stderr:io.stdout)('摆放和改图时不同，这些网络的旧线不再合适，已去掉并重布：'+dropped.join('、'));
+        }
         const data=load(a.place);
         const {design,geometry}=assemble(data,read(path.join(a.place,'placement.json')));
         design.meta.wishboard.trunks=boardTrunks(a.place);

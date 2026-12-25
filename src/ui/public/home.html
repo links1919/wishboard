@@ -6,10 +6,15 @@
 <header><img class="logo" src="icon.svg" alt=""><strong>WishBoard</strong><span class="divider"></span>本机看板</header>
 <main>
   <section><h1>我的板子</h1><div class="grid" id="recent"></div></section>
-  <section><h2>打开嘉立创工程</h2>
+  <section class="start"><form id="fresh"><h2>画一张新原理图</h2>
+    <input id="freshName" maxlength="60" required placeholder="名称，例如 温湿度小板" aria-label="名称">
+    <textarea id="freshWish" maxlength="1000" required placeholder="想做什么？一句话就行，例如：USB 供电，用 ESP32-C3 读温湿度，屏幕显示" aria-label="需求"></textarea>
+    <button class="primary">新建，让 AI 来画</button>
+  </form>
+  <div><h2>打开嘉立创工程</h2>
     <button id="drop"><svg viewBox="0 0 20 20"><path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5"/></svg><b>选择 .epro2 文件</b> 或拖到这里 <span>仅在本机导入副本 · 最大 50 MB</span></button>
     <input hidden id="file" type="file" accept=".epro2">
-  </section>
+  </div></section>
   <section><h2>示例 <small>打开后使用独立副本</small></h2><div class="grid" id="samples"></div></section>
 </main>
 <div id="notice" role="alert" hidden></div>

@@ -1,4 +1,5 @@
 import { parseJson } from '../util/json.js';
+import { openSheet } from '../sch/workspace.js';
 import { home, recentBoards, remember, importBoard, uploadLimit, placeCtx } from './library.js';
 import { checkPlaceDir, readPlacement } from './place.js';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ async function control(info, action) {
   try {
     const response = await fetch(`${origin}/${action}`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
       headers: { Origin: origin, Authorization: `Bearer ${info.admin}` } });
+    if (response.status === 410) return false; // 原理图改过，旧看板作废
     if (!response.ok) return null;
     const { url } = await response.json();
     return /^\/open\/[a-f0-9]{48}$/.test(url.slice(origin.length)) && url.startsWith(origin) ? url : null;
@@ -33,7 +35,8 @@ function launch(ctx) {
   });
 }
 
-async function prepare({ workDir, reviewDir, placeDir }) {
+async function prepare({ workDir, reviewDir, placeDir, schDir }) {
+  if (schDir) return;
   if (placeDir) {
     checkPlaceDir(placeDir);
     readPlacement(placeDir);
@@ -101,7 +104,8 @@ export async function runUi(action, options, io) {
     else if (!fs.existsSync(dir)) loadReviewState(reviewDir);
     ensureDir(dir);
     const result = await queue(dir, home()).wait(seconds, ctx.home ? recentBoards : undefined);
-    io.stdout(formatMessage(result, ctx));
+    const sheet = result.board?.ctx.schDir;
+    io.stdout(sheet ? [result.request, ...result.more].map(r => r.summary).join('\n') + `\n${result.board.name} · 原理图 · --board "${sheet}"\n用法见 docs/schematic.md：sch status 看现状，sch propose 交一版` : formatMessage(result, ctx));
     return 0;
   }
   const url = await startService(ctx);
@@ -119,13 +123,14 @@ export async function runUi(action, options, io) {
 export async function startService(ctx) {
   const { dir } = ctx;
   const file = path.join(dir, 'server.json');
+  if (ctx.schDir) openSheet(ctx.schDir);
   ensureDir(dir);
   const url = await locked(file, async () => {
     const previous = read(file);
     if (previous && alive(previous.pid)) {
       const existing = await control(previous, 'open');
       if (existing) return existing;
-      throw Error('原服务暂时没有响应，请稍后重试');
+      if (existing === null) throw Error('原服务暂时没有响应，请稍后重试');
     }
     if (!ctx.home) await prepare(ctx);
     const info = await launch(ctx);

@@ -52,6 +52,19 @@ function paintModules(layer) {
       'stroke-width':5,'paint-order':'stroke','font-size':26,'font-weight':700},ref));
   }
 }
+// 原理图改动已带到板子，这个标签页里的摆放和布线都是旧的。
+function showStale() {
+  if ($('stale')) return new Promise(()=>{});
+  const box=element('dialog');
+  box.id='stale';
+  box.append(element('h2','原理图已改，请重新打开'),element('p','这块板已经换成改过原理图的新内容，这个页面还是旧的，不能再操作。原来的文件都留着。'),
+    button('回到我的板子',async()=>{ location.assign((await api('home',{})).url); }));
+  box.lastChild.className='primary';
+  box.oncancel=e=>e.preventDefault();
+  document.body.append(box);
+  box.showModal();
+  return new Promise(()=>{});
+}
 function stageAction(data) { return enqueue(() => showStage(data)); }
 async function showStage({poll,n,action,changes,open} = {}) {
   if (poll && fetchingStep) return;
@@ -60,6 +73,7 @@ async function showStage({poll,n,action,changes,open} = {}) {
   let data;
   try { data = await api('stages',{n,stamp:poll ? stepStamp : undefined,action,changes,open}); }
   finally { fetchingStep = false; }
+  if (data.stale) return showStale();
   if (data.legacy || data.unchanged) return;
   if (data.check && data.check.n===data.p.当前 && connection?.connected && !comparing && !open &&
       (data.waiting && data.review || !page.place && !data.p.已有PCB && [2,3].includes(data.check.n)))
@@ -78,6 +92,11 @@ async function showStage({poll,n,action,changes,open} = {}) {
   const bar = $('five'), gate = $('gate'), circuit = $('circuit');
   bar.hidden = gate.hidden = false;
   bar.replaceChildren(element('b',`画板五步 ${p.当前}/5`));
+  if (data.schematic) {
+    const tab=button('原理图',()=>enqueue(async()=>location.assign((await api('schematic',{})).url)));
+    tab.append(element('small',data.schematic));
+    bar.append(tab);
+  }
   p.步骤.forEach((s,i) => {
     const tab = button(`${i+1}  ${s.名称}`,() => stageAction({n:i+1,open:true}));
     tab.append(element('small',s.状态));

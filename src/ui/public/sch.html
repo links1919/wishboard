@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="icon.svg"><title>WishBoard · 原理图</title><link rel="stylesheet" href="app.css"><script defer src="live.js"></script><script defer src="sch.js"></script>
+</head>
+<body class="sch">
+<header>
+  <button id="back">← 返回</button><img class="logo" src="icon.svg" alt="">
+  <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开原理图…</h1><span id="version"></span>
+  <div id="ai" role="status">正在连接</div>
+  <button id="stopAI" hidden>停止</button><button id="linkAI">连接 AI</button>
+</header>
+<dialog id="settings">
+  <form id="connection">
+    <h2>连接本机 AI</h2>
+    <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+    <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
+    <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
+    <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+    <label>暂停确认<select id="pause"><option value="key">关键步骤停</option><option value="all">每步都停</option><option value="end">一口气画完原理图和 PCB，交付前停（强模型推荐）</option></select></label>
+    <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+    <p>完全访问：AI 可以在这台电脑上运行命令和读写文件，不再逐条询问，请只用于你信任的工程。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。</p>
+    <p>连接后 AI 会按需求画原理图，之后你发消息或点确认它就接着做，都会消耗你的 AI 额度。每次新开对话，要求和取舍记在板子的 笔记.md 里。工作目录：</p>
+    <small id="paths"></small>
+    <p id="liveError" role="alert"></p>
+    <div class="row"><button type="button" id="unlink">断开连接</button><button type="button" id="cancelAI">取消</button><button class="primary">确认连接</button></div>
+  </form>
+</dialog>
+<dialog id="impact">
+  <h2>把改动带到板子</h2>
+  <div id="impactText"></div>
+  <p id="impactError" role="alert"></p>
+  <div class="row"><button type="button" id="impactNo">先不带</button><button type="button" id="impactYes" class="primary">确认带过去</button></div>
+</dialog>
+<nav id="five" aria-label="原理图和画板五步"></nav>
+<main>
+  <section class="board">
+    <nav aria-label="比较与视图">
+      <div id="layers" role="group" aria-label="比较"><button data-against="" aria-pressed="true">只看这一版</button><button data-against="from" aria-pressed="false">和上一版比</button><button data-against="confirmed" aria-pressed="false">和已确认版比</button></div>
+      <span id="legend" hidden><i class="new"></i>新增 <i class="mod"></i>改动 <i class="del"></i>删除</span>
+      <select id="pages" aria-label="页" hidden></select>
+      <button id="export">导出 .epro2</button>
+      <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
+      <button id="fit" title="回到整图"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整图</button>
+    </nav>
+    <div id="hint"></div>
+    <div id="stage" tabindex="-1" aria-label="原理图，单击选择，拖动框选"></div>
+    <footer><span>左键点选或框选器件、导线</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 清空选择</span><output id="size"></output></footer>
+  </section>
+  <aside>
+    <div id="activity" hidden role="status"></div>
+    <section id="gate"></section>
+    <section id="diff" hidden><h2>改了什么 <small id="diffWith"></small></h2><div id="diffText"></div></section>
+    <details id="said" hidden open><summary>和 AI 的对话 <span id="saidTotal"></span></summary><ol id="saidList"></ol></details>
+    <section id="checks"></section>
+    <details id="versions" open><summary>版本 <span id="total"></span></summary><ol id="versionList"></ol></details>
+    <form id="ask">
+      <div id="picked" hidden></div>
+      <div id="waiting" hidden></div>
+      <div class="composer">
+        <textarea id="text" rows="3" maxlength="1000" placeholder="想让 AI 怎么画、怎么改？可以先在图上点选" aria-label="给 AI 的要求"></textarea>
+        <small id="counter">0 / 1000</small>
+      </div>
+      <button id="send" disabled>告诉 AI</button>
+    </form>
+  </aside>
+</main>
+<div id="notice" role="alert" hidden></div>
+</body></html>

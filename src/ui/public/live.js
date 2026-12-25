@@ -11,8 +11,9 @@ async function paintSaid(size) {
     const li=element('li'), text=element('p',r.text);
     li.dataset.at=r.at;
     li.classList.toggle('done',!!r.done);
+    li.classList.toggle('mine',!!r.user);
     li.classList.toggle('full',opened.has(String(r.at)));
-    li.append(element('small',new Date(r.at).toTimeString().slice(0,5)+(r.step?' · 第 '+r.step+' 步':'')+(r.done?' · 做完汇报':'')),text);
+    li.append(element('small',new Date(r.at).toTimeString().slice(0,5)+(r.user?' · 你说':'')+(r.step?' · 第 '+r.step+' 步':r.step===0?' · 原理图':'')+(r.done?' · 做完汇报':'')),text);
     li.onclick=()=>{ if (!String(getSelection())) li.classList.toggle('full'); };
     return li;
   }));

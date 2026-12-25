@@ -11,6 +11,10 @@ import { renderRouteSvg } from '../route/preview.js';
 import { ensureDir, queue, read, save, deliverable } from './events.js';
 import { isPlaceDir, hasReview, reviewOf, placeName, readPlacement, evaluate, pageOf, historyOf } from './place.js';
 import { load } from '../exam/pack.js';
+import { bytesOf, createSheet, hasBoard, schOf, stateOf } from '../sch/workspace.js';
+import { renderSheet } from '../sch/render.js';
+import { note } from './live.js';
+import { progress } from '../stages/progress.js';
 
 export const uploadLimit = 50 * 1024 ** 2;
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -42,6 +46,25 @@ export function placeCtx(placeDir) {
   const dir = path.resolve(placeDir);
   return { dir: path.join(dir, 'ui'), reviewDir: reviewOf(dir), workDir: null, placeDir: dir };
 }
+// 原理图是同一块板的第 0 步，消息放在 sch/ui。
+export const schCtx = dir => ({ dir: path.join(schOf(path.resolve(dir)), 'ui'), schDir: path.resolve(dir) });
+/** 板子某一步对应的看板。 */
+export function boardCtx(dir, n = progress(dir).当前) {
+  const review = progress(dir).已有PCB || n >= 4 && hasReview(dir);
+  return review ? { dir: path.join(reviewOf(dir), 'ui'), reviewDir: reviewOf(dir), workDir: null } : placeCtx(dir);
+}
+export function newSheet(name, wish) {
+  for (const [text, label, max] of [[name, '名称', 60], [wish, '需求', 1000]])
+    if (typeof text !== 'string' || !text.trim() || text.length > max) throw Error(`请填写${label}，不超过 ${max} 字`);
+  const dir = path.join(home(), randomUUID());
+  fs.mkdirSync(dir, { mode: 0o700 });
+  try {
+    createSheet(dir, { name: name.trim(), wish: wish.trim() });
+    note(dir, '用户', 0, wish); // 画 PCB 的每一步也要看得到
+  }
+  catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+  return schCtx(dir);
+}
 // 摆放目录里的 review/ 是同一块板的布线阶段，记在摆放目录名下，不另起一张卡片。
 export function placeOf(ctx) {
   if (ctx.placeDir) return ctx.placeDir;
@@ -50,6 +73,11 @@ export function placeOf(ctx) {
 }
 // 每块板独立原子写入，不让并发打开两块板的服务互相覆盖最近记录。
 export function remember(ctx) {
+  if (ctx.schDir) {
+    if (hasBoard(ctx.schDir)) return; // 板子自己的卡片已经在了
+    const id = createHash('sha256').update(fs.realpathSync(ctx.schDir)).digest('hex');
+    return save(path.join(catalog(), id + '.json'), { name: stateOf(ctx.schDir).名称, at: Date.now(), ctx });
+  }
   const place = placeOf(ctx);
   if (place) {
     const target = placeCtx(place);
@@ -78,6 +106,12 @@ export function recentBoards() {
       const rows = queue(ctx.dir).list().filter(r => r.status === 'taken' || deliverable(r));
       const entry = { id, name, at, ctx, pending: rows.filter(r => !r.pending).length, first: rows.filter(deliverable).sort((a,b) => a.at-b.at)[0] };
       recent.push(entry);
+      if (ctx.schDir) entry.stage = '原理图';
+      const board = placeOf(ctx) || path.basename(ctx.reviewDir || '') === 'review' && path.dirname(ctx.reviewDir);
+      if (board && fs.existsSync(path.join(schOf(board), 'ui/events.jsonl'))) {
+        const sch = schCtx(board), more = queue(sch.dir).list().filter(deliverable);
+        recent.push({ id, name, at, ctx: sch, alias: true, stage: '原理图', pending: more.length, first: more.sort((a,b) => a.at-b.at)[0] });
+      }
       if (ctx.placeDir) {
         entry.stage = hasReview(ctx.placeDir) ? '布线中' : '摆放中';
         // 布线开始后，用户在布线看板里发的消息在 review/ui 里；同一块板两处都要能被 wait 领取。
@@ -108,7 +142,8 @@ export function thumbnail(id) {
   let data;
   if (samples.has(id)) data = sample(id);
   else {
-    const { reviewDir, placeDir } = record(id).ctx;
+    const { reviewDir, placeDir, schDir } = record(id).ctx;
+    if (schDir) return renderSheet(bytesOf(schDir, stateOf(schDir).当前)).svg;
     if (placeDir && !hasReview(placeDir)) return placeThumbnail(placeDir);
     const { version } = current(reviewDir);
     data = { design: read(path.join(reviewDir, version, 'design.json')), geometry: loadVersionGeometry(reviewDir, version) };
@@ -147,6 +182,7 @@ export function openBoard(id, restart = false) {
   if (typeof restart !== 'boolean' || (restart && !samples.has(id))) throw Error('只有示例可以重新开始');
   if (!samples.has(id)) {
     const { ctx } = record(id);
+    if (ctx.schDir) return hasBoard(ctx.schDir) ? boardCtx(ctx.schDir) : ctx;
     // 摆放目录已经开始布线时，同一张卡片打开布线看板。
     if (ctx.placeDir && hasReview(ctx.placeDir)) return { dir: path.join(reviewOf(ctx.placeDir), 'ui'), reviewDir: reviewOf(ctx.placeDir), workDir: null };
     return ctx;

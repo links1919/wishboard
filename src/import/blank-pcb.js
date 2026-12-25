@@ -4,17 +4,17 @@ import { findSkill } from '../verify/official.js';
 import { outline } from '../client/pcb-project.js';
 import { writeZip } from '../client/zip.js';
 import { readZipEntries } from './zip.js';
-import { liveRecords } from './epru.js';
+import { liveRecords, splitHead } from './epru.js';
+import { openProject } from './project.js';
 import { readFootprint } from './footprint.js';
 import { streamParts } from './rewrite-pcb.js';
 
 // 原理图上改过的参数（阻值、容值）和通道编号要一起写进 PCB。
 // 漏写时客户端按器件库的默认值显示，从 PCB 导出的物料清单会错。
 const structural = new Set(['Designator','Device','Footprint','Symbol','Unique ID','Reuse Block','Group ID','Channel ID','Name']);
-function instanceAttrs({attrs,devAttrs,page,id}) {
+function instanceAttrs({attrs,devAttrs,page,id,serial}) {
   const own = Object.entries(attrs).filter(([k,v])=>!structural.has(k) && v!=null && v!==(devAttrs[k] ?? ''));
-  const channel = /^e\d+$/.test(id) ? '$'+(page+1)+id : attrs['Channel ID'] || '';
-  return {...Object.fromEntries(own),'Channel ID':channel};
+  return {...Object.fromEntries(own),'Channel ID':'$'+(page+1)+(/^e\d+$/.test(id) ? 'e' : 'I')+serial};
 }
 
 // wish new 的空板没有 COMPONENT / PAD_NET。先用原库和原理图身份补齐，
@@ -77,4 +77,24 @@ export function populateBlank(bytes,r,design,dir) {
   E.renumberMainDoc(lines,r.pcb ? -1 : E.lastDocHeadIndex(lines));
   const text = before+lines.join('\n')+'\n'+after;
   return writeZip(entries.map(e=>[e.rawName,e.name===r.project.epruName ? Buffer.from(text) : e.data(),e.utf8]));
+}
+
+// 原理图改过后转成空 PCB：只留图层、规则等设置和板框，器件、铜、丝印由导出时重写。
+const settings = new Set(['CANVAS','LAYER','META','ACTIVE_LAYER','RULE_TEMPLATE','PRIMITIVE','SILK_OPTS','PREFERENCE','LAYER_PHYS','RULE','RULE_SELECTOR','PANELIZE']);
+export function blankPcb(bytes) {
+  const project = openProject(bytes);
+  const pcbs = project.docs.filter(d=>d.docType==='PCB');
+  const used = pcbs.filter(d=>Object.keys(d.stats.byType).some(t=>!settings.has(t) && !['NET','POURED','POLY'].includes(t)));
+  if (!used.length) return bytes;
+  if (pcbs.length>1) throw Error('工程里有 '+pcbs.length+' 个 PCB，请先导出只含一块板的工程');
+  const doc = pcbs[0], entries = readZipEntries(bytes,{directories:true});
+  const {before,lines,after} = streamParts(entries.find(e=>e.name===project.epruName).data(),{project,pcb:{doc}});
+  const outlines = new Set(liveRecords(doc,'POLY').filter(r=>r.body.polyType==='BOARD_OUTLINE').map(r=>r.id));
+  const kept = lines.filter(line=>{
+    if (!line.trim()) return true;
+    const head = JSON.parse(splitHead(line)[0]);
+    return settings.has(head.type) || (head.type==='POLY' && outlines.has(head.id));
+  });
+  const text = before+kept.join('')+after;
+  return writeZip(entries.map(e=>[e.rawName,e.name===project.epruName ? Buffer.from(text) : e.data(),e.utf8]));
 }

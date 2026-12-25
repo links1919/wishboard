@@ -7,6 +7,10 @@ description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户�
 
 模型负责提出方案，WishBoard 负责检查、记录用户决定、读写嘉立创工程。下文 `wish` 是在仓库根目录执行的 `node bin/wish.js`。
 
+## 画原理图、改原理图
+
+看[原理图用法](docs/schematic.md)。用户在看板的“原理图”页提要求，`wish sch status --board B` 看现状，写改图.json，`wish sch propose --board B --file 改图.json --note 说明` 交一版，看图、看检查、再改。选件先 `wish part common`。用户确认后才开始画 PCB。
+
 ## 有原理图，还没有 PCB
 
 **目标**　读懂原理图、用途和机械要求，做出装得下、能通电、便于生产的板。把关键取舍、板图和验证结果交给用户判断。

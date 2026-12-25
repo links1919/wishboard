@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { openChanges, change, exportBoard } from './changes.js';
 import { draw } from './pcb.js';
 import { draftFor } from './draft.js';
-import { current, home, library, thumbnail, openBoard, importBoard, uploadLimit } from './library.js';
+import { current, home, library, thumbnail, openBoard, importBoard, newSheet, schCtx, uploadLimit } from './library.js';
 import { startService } from './cli.js';
 import { makePicker, displaySelection } from './selection.js';
 import { assist } from '../assist.js';
@@ -21,7 +21,9 @@ import { live, saidLog } from './live.js';
 import { placeName } from './place.js';
 import { boardDir } from '../stages/progress.js';
 import { stages } from './stages.js';
-const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+import { createSchSession } from './sch.js';
+import { hasSheet, stateOf } from '../sch/workspace.js';
+const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -65,6 +67,10 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
   const place = ctx.placeDir ? createPlaceSession(ctx, messages, startService) : null;
   const ai = ctx.home ? null : live(ctx);
   const boardRoot = boardDir(ctx);
+  const sch = ctx.schDir ? createSchSession(ctx, messages, ai, startService, to => queue(to.dir, waitRoot)) : null;
+  // 原理图改动带到板子后，摆放和布线整套换新，旧页面不能再写。
+  const revisions = () => boardRoot ? fs.readdirSync(boardRoot).filter(n => /^改图前-\d+$/.test(n)).length : 0;
+  const born = revisions();
   const publish = async (route,body,result) => {
     if (route==='send') ai.enqueue(messages,result.id);
     if (route==='decide' && result.decision) ai.enqueue(messages,body.id);
@@ -105,16 +111,19 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         return res.end();
       }
       if (!post && req.url === `/open/${ticket}`) return send(403, used, 'text/html');
+      const stale = revisions() !== born;
       if (post && req.headers.authorization === `Bearer ${admin}`) {
+        if (req.url === '/open' && stale) return send(410, { error: '原理图已改' });
         if (req.url === '/open') { armed = true; last = now(); }
         else if (req.url === '/stop') server.close();
         else if (req.url !== '/ping') return deny();
         return send(200, { url: `${origin}/open/${ticket}` });
       }
       if (route === null) return deny();
+      if (stale && route !== 'home' && !assets.has(route)) return route === 'state' ? send(200, { live: ai.status() }) : route === 'stages' ? send(200, { stale: true }) : send(410, { error: '原理图已改，板子换成了新的。请点「返回」，从我的板子里重新打开。' });
       last = now(); // 已通过会话验证，state 轮询也算活动。
       if (!post && assets.has(route)) {
-        const file = new URL(`./public/${route || (ctx.home ? 'home.html' : 'index.html')}`, import.meta.url);
+        const file = new URL(`./public/${route || (ctx.home ? 'home.html' : sch ? 'sch.html' : 'index.html')}`, import.meta.url);
         return send(200, fs.readFileSync(file), assets.get(route));
       }
       if (ctx.home) {
@@ -126,6 +135,10 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
           if (req.headers['content-type'] !== 'application/octet-stream') return deny();
           const name = decodeURIComponent(req.headers['x-filename'] || '');
           target = importBoard(name, await readBody(req, limit));
+        } else if (route === 'new') {
+          const body = await jsonBody(req, limit);
+          fields(body, ['name', 'wish']);
+          target = newSheet(body.name, body.wish);
         } else if (route === 'open') {
           const body = await jsonBody(req, limit);
           fields(body, ['id', 'restart']);
@@ -134,7 +147,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         return send(200, { url: await startService(target) });
       }
       if (!post && route === 'said') return send(200, saidLog(ai.status().dir));
-      if (!post && route === 'state') return send(200, {live:ai.status(), ...(place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
+      if (!post && route === 'state') return send(200, {live:ai.status(), ...(sch ? { sch: sch.state() } : place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -146,6 +159,10 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (!post) return deny();
       const body = await jsonBody(req, limit);
+      if (route === 'schematic' && boardRoot) {
+        fields(body, []);
+        return send(200, { url: await startService(schCtx(boardRoot)) });
+      }
       if (route === 'live') {
         ai.control(body);
         if (body.action==='connect') await ai.begin(messages);
@@ -153,10 +170,27 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
       }
       if (route === 'stages') {
         if (body.action==='pass' && (ai.status().busy || ai.status().queued)) throw Error('请等 AI 做完再确认');
-        return send(200, await publish(route,body,await stages(ctx,messages,body,startService)));
+        const shown = await publish(route,body,await stages(ctx,messages,body,startService));
+        if (boardRoot && shown.p && hasSheet(boardRoot)) {
+          const st = stateOf(boardRoot);
+          shown.schematic = st && st.当前 !== st.已确认 ? st.当前+' 还没带到板子' : '已确认';
+        }
+        return send(200, shown);
       }
       if (route === 'activity') return send(200, {});
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
+      if (sch) {
+        fields(body, ['v','against','page','text','refs','nets','id','force','n']);
+        if (writing) throw Error('正在处理上一个操作，请稍等');
+        writing = route !== 'sheet';
+        try {
+          const result = await sch.post(route, body);
+          if (!result) return deny();
+          if (route !== 'export') return send(200, result);
+          res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(result.name));
+          return send(200, result.bytes, 'application/octet-stream');
+        } finally { writing = false; }
+      }
       if (route === 'ai-arrange') {
         fields(body, ['enabled']);
         if (typeof body.enabled !== 'boolean') throw Error('开关值须为布尔值');

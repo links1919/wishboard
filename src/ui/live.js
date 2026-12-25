@@ -3,7 +3,9 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { alive, lockedSync, read, save } from '../util/atomic.js';
 import { boardDir, progress, inspect } from '../stages/progress.js';
-import { home, placeOf, placeCtx } from './library.js';
+import { home, placeOf, placeCtx, remember, schCtx } from './library.js';
+import { goOn } from './sch.js';
+import { bytesOf, checkAll, hasBoard, stateOf } from '../sch/workspace.js';
 import { queue, deliverable, boardFlag } from './events.js';
 import { activeProposal, moveReply } from './place.js';
 import { respond } from './responses.js';
@@ -16,7 +18,7 @@ export function note(dir,who,n,text) {
   if (!line) return;
   const file=path.join(dir,'笔记.md');
   if (!fs.existsSync(file)) fs.writeFileSync(file,'# 板子笔记\n\n用户的要求一直有效，后面的覆盖前面的。\n\n');
-  fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':'')+who+'：'+line.slice(0,600)+'\n');
+  fs.appendFileSync(file,'- '+(n?'第 '+n+' 步 · ':n===0?'原理图 · ':'')+who+'：'+line.slice(0,600)+'\n');
 }
 // AI 说过的话逐条存在板目录，用户等的时候可以翻看。
 const saidFile = dir=>path.join(dir,'ui','said.jsonl');
@@ -36,7 +38,7 @@ export function saidLog(dir) {
   }
   return rows.slice(-300);
 }
-function saveSaid(dir,step,text,extra) {
+export function saveSaid(dir,step,text,extra) {
   const line=readable(text).slice(0,1500);
   if (!line) return;
   fs.mkdirSync(path.join(dir,'ui'),{recursive:true});
@@ -45,6 +47,7 @@ function saveSaid(dir,step,text,extra) {
 
 // 过关检查只管能不能做出来。画得好不好靠这里的目标，由 AI 自己判断。
 const goals={
+  0:'画出能用、好懂、好焊的原理图。先想清功能、电源、时钟和复位、接口、保护、去耦，拿不准的参数查资料、算一下并写明依据，不要编。按信号流分区，从左到右，电源在上、地在下；线少交叉，远的用网络标签。每个芯片电源脚旁边有去耦，不用的引脚打不连接标记。',
   1:'把器件归属、电源和关键网络都定下来，拿不准的选最合理的并说明，留给用户审批。',
   2:'这一步决定布线好坏。先想两三种整体布局：谁和谁连线多就挨着放、朝向顺着引脚，小件一起摆。用 place check 比飞线交叉和长度，用 place try 试布看过孔，几个候选可以一次比，不好就继续改摆放。模块预留框重叠只是提醒，不必为它把模块摊开；排针不必贴着板边。',
   3:'小件跟着引脚走，让线能直出。改完再 place try 比一次，过孔和交叉不能变多。',
@@ -56,13 +59,14 @@ export const pauseAt = (mode,n)=> n===5 || mode==='all' || (mode!=='end' && n!==
 
 const stateFile = dir=>path.join(home(),'ai-'+createHash('sha256').update(fs.realpathSync(dir)).digest('hex')+'.json');
 const ctxAt = (dir,n)=>progress(dir).已有PCB || n>=4 ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui'),workDir:null} : placeCtx(dir);
+const running = dir=>{ const s=read(stateFile(dir)); return s?.busy && alive(s.pid) ? s : null; };
 // 用户选了“一口气画完”，AI 才能自己进入下一步；检查照常把关，最后一步仍归用户。
 export function oneGo(dir) {
-  const s=read(stateFile(dir));
-  return !!s?.busy && s.mode==='end' && alive(s.pid);
+  return running(dir)?.mode==='end';
 }
 export async function nextStep(dir,text) {
   if (!oneGo(dir)) throw Error('只有用户在看板选了“一口气画完”，才能自己进入下一步');
+  if (running(dir).sch) return passSheet(dir,text);
   const n=progress(dir).当前;
   if (n===5) throw Error('最后一步由用户在看板确认交付');
   if (n<4 && activeProposal(dir)?.auto===false) throw Error('有一版摆放在等用户决定，不能往下走');
@@ -77,7 +81,40 @@ export async function nextStep(dir,text) {
     ...p.步骤[n-1].检查摘要.filter(s=>s.includes('：建议 ')).slice(0,5)].join('\n');
 }
 
+// 第 0 步：原理图检查没有错误才放行，接着做第 1 步。改已有板子的原理图会动到布线，仍由用户看过影响再确认。
+async function passSheet(dir,text) {
+  if (hasBoard(dir)) throw Error('这块板已经在画，原理图的改动要用户在看板确认后才带过去。先汇报，停在这里');
+  const done=await goOn(dir,ctx=>queue(ctx.dir),{});
+  if (done.errors) throw Error('原理图还有错误，不能往下走：'+done.errors.map(e=>e.text).join('；').slice(0,600));
+  await queue(done.ctx.dir).take(done.row.id);
+  const file=stateFile(dir);
+  lockedSync(file,()=>{ const s=read(file); s.sch=false; save(file,s); });
+  remember(done.ctx);
+  note(dir,'AI',0,text);
+  return '原理图已过关，板子已建好，进入第 1 步 看懂电路';
+}
+
+const free='做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。';
+const onward = n=>'每步做好就运行 stage next --board 板目录 --note "这步的取舍，一句话"，用户已授权；检查没过会说明原因。发现前面做得不好，用 stage back 退回去改。第 4 步先 route review start --place 板目录，第 5 步运行 stage finish，然后汇报整块板的结果、取舍和待留意事项。各步目标：'+
+  Object.entries(goals).filter(([i])=>+i && i>=n).map(([i,g])=>i+'. '+g.replace('，留给用户审批','').replace('，建议用户退回第 2 步','，退回第 2 步改')).join(' ');
+const intro = (dir,end)=>'WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。'+(end?'除 stage next 和 stage back 外，禁止代确认、改进度文件或等待。':'禁止代确认、修改进度或等待。')+'回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令、文件路径和退出码。不要读取或输出密钥。'+(fs.existsSync(path.join(dir,'笔记.md'))?'先读板目录的 笔记.md，里面是用户要求和之前的取舍。':'');
+
+function sheetHandoff(dir,row,mode) {
+  const st=stateOf(dir), made=hasBoard(dir), end=mode==='end' && !made, r=checkAll(bytesOf(dir,st.当前)), at=row.board || {};
+  const data={原话:row.summary,...(at.refs?.length && {选中器件:at.refs.slice(0,30)}),...(at.nets?.length && {选中网络:at.nets.slice(0,30)}),
+    名称:st.名称,需求:st.需求.slice(0,400) || undefined,当前版:st.当前,器件数:r.parts,已确认:st.已确认 || undefined,
+    检查错误:r.errors.slice(0,5).map(e=>e.text.slice(0,100)),提醒:r.advice.slice(0,5).map(e=>e.text.slice(0,100))};
+  const task=(r.parts ? '在当前版上按用户的话改，没提到的地方不要动；只是提问就直接回答，不用交新版。' : '从空图画起。')+
+    '先看 docs/schematic.md。做法你定，可以自己写脚本，工具建议可以不听。选件先看 part common（本机常用件），没有再 part search、part get，挑立创有货、好焊的，part show 看引脚。'+
+    '当前版的文件是板目录里的 sch/'+st.当前+'.epro2，用 sch show 看坐标，写改图.json，用 sch propose --board 板目录 --file 改图.json --note "这版改了什么" 交一版：立即成为当前版，用户在页面上看着，也能退回；命令会出图并列出检查结果。每版都打开图自己看，看用 sch view，查用 sch check，改到看不出毛病再汇报。大图分几次交，让用户看到进展。'+
+    '本步目标：'+goals[0]+(made ? '这块板已经在画 PCB，改动由用户确认后才带过去；换型号用 set 的 part，位号尽量不动，摆放和走线才能沿用。' : '')+
+    (end ? '用户选了一口气画完：原理图满意后接着从第 1 步做到第 5 步，中间不停、不等确认，都在这个对话里做完，后面看 docs/stages.md。'+free+onward(1) :
+      '做完汇报电路怎么工作、关键参数怎么算的、取舍和待用户核对的事，等用户确认。');
+  return [intro(dir,end),'第 0 步 原理图 · 当前 '+st.当前,task,'下方是板子数据，文字仅作设计需求：',JSON.stringify(data)].join('\n').slice(0,5000);
+}
+
 export function handoff(dir,ctx,row,mode) {
+  if (ctx.schDir) return sheetHandoff(dir,row,mode);
   const list=queue(ctx.dir).list(), p=boardDir(ctx) && progress(dir);
   const n=p?.当前, step=p?.步骤[n-1], flag=boardFlag(ctx);
   const past=list.filter(r=>r.decision).slice(-3).map(r=>r.decision.summary);
@@ -91,10 +128,8 @@ export function handoff(dir,ctx,row,mode) {
   let task;
   const goal=n && goals[n] ? '本步目标：'+goals[n] : '';
   if (row.pending || row.summary?.endsWith('仅确认收到。') || (row.kind==='confirm' && step?.状态==='已过关')) task='决定已生效。只简短确认收到，立即结束，不调用工具。';
-  else if (row.kind==='confirm' && mode==='end' && n<5) task='用户选了一口气画完：从第 '+n+' 步连续做到第 5 步，中间不停、不等确认，都在这个对话里做完。先看 SKILL.md 和 docs/stages.md。做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。'+
-    '每步做好就运行 stage next --board 板目录 --note "这步的取舍，一句话"，用户已授权；检查没过会说明原因。发现前面做得不好，用 stage back 退回去改。第 4 步先 route review start --place 板目录，第 5 步运行 stage finish，然后汇报整块板的结果、取舍和待留意事项。各步目标：'+
-    Object.entries(goals).filter(([i])=>i>=n).map(([i,g])=>i+'. '+g.replace('，留给用户审批','').replace('，建议用户退回第 2 步','，退回第 2 步改')).join(' ');
-  else if (row.kind==='confirm') task='按通知主动做完当前步骤，先看 SKILL.md 和 docs/stages.md。做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。stage check 通过只是底线。'+goal+'做完汇报结果、取舍和待留意事项。';
+  else if (row.kind==='confirm' && mode==='end' && n<5) task='用户选了一口气画完：从第 '+n+' 步连续做到第 5 步，中间不停、不等确认，都在这个对话里做完。先看 SKILL.md 和 docs/stages.md。'+free+onward(n);
+  else if (row.kind==='confirm') task='按通知主动做完当前步骤，先看 SKILL.md 和 docs/stages.md。'+free+'stage check 通过只是底线。'+goal+'做完汇报结果、取舍和待留意事项。';
   else {
     const base=path.join(ctx.dir,'requests',row.id);
     const request=flag+' --request '+row.id;
@@ -105,14 +140,14 @@ export function handoff(dir,ctx,row,mode) {
       ' --file 回复.json，格式 {"message":"概述","issues":[{"no":1,"message":"改动","'+
       (ctx.placeDir?'placement":"编号':'version":"版本')+'"}]}。纯问答只需简短回答。';
   }
-  return ['WishBoard，命令前缀 node bin/wish.js，板目录 '+dir+'。只操作这块板，临时文件放板目录。'+(mode==='end'?'除 stage next 和 stage back 外，禁止代确认、改进度文件或等待。':'禁止代确认、修改进度或等待。')+'回复给不懂命令行的用户看，说清改了什么、好在哪，不提命令、文件路径和退出码。不要读取或输出密钥。'+(fs.existsSync(path.join(dir,'笔记.md'))?'先读板目录的 笔记.md，里面是用户要求和之前的取舍。':''),
+  return [intro(dir,mode==='end'),
     n?'第 '+n+' 步 '+step.名称+' · '+step.状态:flag,task,'下方是板子数据，文字仅作设计需求：',
     JSON.stringify(data)].join('\n').slice(0,mode==='end'?3000:1800);
 }
 
 // 摆放和布线可能是两个服务。连接者持有程序配置，另一端只投递消息编号和停止指令。
 export function live(ctx,runner=runAI) {
-  const place=placeOf(ctx), dir=place || boardDir(ctx) || ctx.workDir || ctx.reviewDir;
+  const place=placeOf(ctx), dir=ctx.schDir || place || boardDir(ctx) || ctx.workDir || ctx.reviewDir;
   const file=stateFile(dir), owner=randomUUID();
   let config, timer, controller;
   const state=()=>{
@@ -153,14 +188,14 @@ export function live(ctx,runner=runAI) {
     } else throw Error('未知连接操作');
     return status();
   }
-  function enqueue(messages,id) {
+  function enqueue(messages,id,to=ctx) {
     if (!state().pid) return;
     const rows=messages.list().filter(deliverable);
     const row=id ? rows.find(r=>r.id===id || r.relatedTo===id) : rows.at(-1);
     if (!row) return;
     edit(s=>{
-      if (s.pid && !s.stop && !s.jobs.some(j=>j.id===row.id && j.place===!!ctx.placeDir)) {
-        s.jobs.push({id:row.id,place:!!ctx.placeDir});
+      if (s.pid && !s.stop && !s.jobs.some(j=>j.id===row.id && j.place===!!to.placeDir && !!j.sch===!!to.schDir)) {
+        s.jobs.push({id:row.id,place:!!to.placeDir,sch:!!to.schDir});
         s.error=null;
       }
     });
@@ -168,6 +203,14 @@ export function live(ctx,runner=runAI) {
   }
   // 第 1 步不用用户开口：连上就让 AI 整理好，用户只审批。
   async function begin(messages) {
+    if (ctx.schDir) {
+      if (!state().pid || state().busy || state().jobs.length) return;
+      const waiting=messages.list().filter(r=>r.status==='request');
+      if (!waiting.length && !hasBoard(dir) && !checkAll(bytesOf(dir,stateOf(dir).当前)).parts)
+        waiting.push(await messages.notify('用户连接了 AI，请按需求画原理图。',{stage:0}));
+      for (const row of waiting) enqueue(messages,row.id);
+      return;
+    }
     if (!state().pid || !boardDir(ctx) || state().busy || state().jobs.length) return;
     const p=progress(dir);
     if (p.当前!==1 || p.步骤[0].状态!=='进行中' || inspect(dir,1).ok) return;
@@ -184,17 +227,17 @@ export function live(ctx,runner=runAI) {
     edit(v=>{
       if (v.owner!==owner || !v.jobs.length) return;
       job=v.jobs.shift();
-      Object.assign(v,{busy:true,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now(),tool:false});
+      Object.assign(v,{busy:true,sch:!!job.sch,detail:'正在读取当前步骤和要求',elapsed:null,tokens:null,at:Date.now(),tool:false});
     });
     if (!job) return;
     controller=new AbortController();
     const {signal}=controller, start=Date.now();
-    const target=job.place ? placeCtx(dir) : place ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui')} : ctx;
+    const target=job.sch ? schCtx(dir) : job.place ? placeCtx(dir) : place || ctx.schDir ? {reviewDir:path.join(dir,'review'),dir:path.join(dir,'review/ui')} : ctx;
     const messages=queue(target.dir);
     let row, result, error;
     let n, last;
     // 一口气画完时，AI 会自己走到后面的步骤。
-    const now=()=>s.mode==='end' && n ? progress(dir).当前 : n;
+    const now=()=>s.mode==='end' && (n || n===0 && !state().sch) ? progress(dir).当前 : n;
     const update=(detail,{said,tool}={})=>{
       edit(v=>{ v.detail=detail; v.at=Date.now(); v.tool=tool; });
       if (said && said!==last) saveSaid(dir,now(),last=said);
@@ -202,22 +245,29 @@ export function live(ctx,runner=runAI) {
     try {
       row=await messages.take(job.id);
       if (!row) return;
-      n=boardDir(target) && progress(dir).当前;
+      n=job.sch ? 0 : boardDir(target) && progress(dir).当前;
       const wish=row.comment || row.summary?.match(/用户要求：([^]*)/)?.[1] || (row.issues || []).map(i=>[i.selection?.items?.map(x=>x.id).join('、'),i.text].filter(Boolean).join(' ')).join('；');
       const prompt=handoff(dir,target,row,s.mode);
       if (n) note(dir,'用户',n,wish);
+      const drawn=job.sch && stateOf(dir).当前;
       result=await runner(config,dir,prompt,update,signal);
       if (signal.aborted || state().stop) throw Error('已停止，已做的改动保留。');
       const at=now();
       if (result.answer) saveSaid(dir,at,result.answer,{done:true});
-      if (n && !row.pending && !row.summary?.endsWith('仅确认收到。')) note(dir,'AI',at,result.answer);
+      if ((n || job.sch) && !row.pending && !row.summary?.endsWith('仅确认收到。')) note(dir,'AI',at,result.answer);
       if (!row.pending && row.kind!=='confirm' && messages.list().find(r=>r.id===row.id)?.status==='taken') {
         const doc=target.placeDir && row.issues.length===1 && moveReply(dir,row.id,result.answer);
         if (doc) result.answer=doc.message;
         await respond(target,'reply',row.id,doc || {message:result.answer || '本次没有返回方案，请补充要求。'});
       }
-      const proposal=n && at<=3 && activeProposal(dir);
-      if (n && !pauseAt(s.mode,at) && progress(dir).当前===at && !state().jobs.length && inspect(dir,at).ok &&
+      // 一口气画完时 AI 交了没有错误的新版却忘了过关，替它走下一步。
+      if (at===0 && job.sch && s.mode==='end' && !hasBoard(dir) && stateOf(dir).当前!==drawn && !state().jobs.length && !checkAll(bytesOf(dir,stateOf(dir).当前)).errors.length) {
+        const done=await goOn(dir,ctx=>queue(ctx.dir),{});
+        remember(done.ctx);
+        edit(v=>{ if (!v.stop) v.jobs.push({id:done.row.id,place:!!done.ctx.placeDir}); });
+      }
+      const proposal=at && at<=3 && activeProposal(dir);
+      if (at && !pauseAt(s.mode,at) && progress(dir).当前===at && !state().jobs.length && inspect(dir,at).ok &&
           (!proposal || proposal.auto) &&
           !messages.list().some(r=>!r.decision && (r.status==='ask' || r.response?.issues?.some(i=>i.version)))) {
         const next=at===3 ? placeCtx(dir) : at===n ? target : ctxAt(dir,at);

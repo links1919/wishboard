@@ -26,7 +26,7 @@ async function execute(name,argv,io) {
   const op = argv[0], extra = {check:'stage',back:'to',set:'file',size:'file',next:'note'}[op];
   const a = parseArgs(argv.slice(1),{values:extra ? ['board',extra] : ['board']});
   if (!a.board) throw Error('需要 --board <板目录>');
-  const dir = path.resolve(a.board), p = progress(dir);
+  const dir = path.resolve(a.board), p = op === 'next' ? null : progress(dir);
   if (name === 'nets') {
     if (!['suggest','set','show'].includes(op)) throw Error('需要 suggest、show 或 set');
     if (op === 'set' && !a.file) throw Error('需要 --file 角色.json');

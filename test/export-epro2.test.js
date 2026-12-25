@@ -42,14 +42,19 @@ test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t
 });
 
 test('空板写回：没起名的线用嘉立创的自动名，阻值容值和通道编号跟着原理图', {skip:!!findSkill().notFound}, t=>{
-  // 换成客户端的 e 编号，去掉 SIG 标签，器件库里电阻默认 1k（R1 在图上改成了 10k）。
+  // 换成客户端的 e 编号和占位记录，去掉 SIG 标签，器件库里电阻默认 1k（R1 在图上改成了 10k）。
+  const skip = (type,max) => line => `${JSON.stringify({type:'ELE_PLACEHOLDER',ticket:1,id:'skip'+type})}||${JSON.stringify({dataType:type,max})}|\n${line}`;
   const ids = {s_j1:'e21',s_r1:'e22',s_c1:'e23',s_r2:'e24'};
   const base = editStream(buildFixture({blank:true}), text=>text
     .replace(/"(s_(?:j1|r1|c1|r2))"/g,(_,id)=>`"${ids[id]}"`).replace(/"w([1-6])"/g,'"e10$1"')
     .replace(/"value":"SIG(NAL)?"/g,'"value":""')
+    .replace(/^\{"type":"WIRE".*$/m,skip('WIRE',100)).replace(/^\{"type":"COMPONENT".*"id":"e21".*$/m,skip('COMPONENT',20))
     .replace('"Supplier Part":"C000002"','"Supplier Part":"C000002","Value":"1k"'));
   const src = importProject(base);
   assert.deepEqual([...src.sch.autoNames],[['N_R1_2','$1N103']]);
+  // 编号不是 e 格式、前面也没有占位（我们画的图、云端导出的图）：一样按顺序数。
+  const hex = importProject(editStream(buildFixture({blank:true}),text=>text.replace(/"value":"SIG(NAL)?"/g,'"value":""')));
+  assert.deepEqual([...hex.sch.autoNames],[['N_R1_2','$1N3']]);
   const data = material(src.project,'C',{});
   const out = path.join(temp(t),'copy.epro2');
   const result = exportEpro2({base,out,...frame(data,baseline(data)),initializeBlank:true,preserveSilk:true});

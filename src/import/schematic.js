@@ -80,6 +80,21 @@ const GENERIC_RAIL = /^(VCC|VDD)$/i;
 const clean = (v) => (v === undefined || v === null ? '' : String(v));
 
 /**
+ * 嘉立创给器件和导线的序号：同一页里同类对象按文件顺序数，ELE_PLACEHOLDER 说明该跳过几个。
+ * 在客户端里画的图序号恰好等于编号（e228 是 228）；删过、改过或别处生成的图就不一定，所以要数。
+ */
+function clientSerials(page) {
+  const count = {}, serial = new Map();
+  for (const key of page.order) {
+    const r = page.records.get(key);
+    if (!r?.body) continue;
+    if (r.type === 'ELE_PLACEHOLDER') count[r.body.dataType] = (count[r.body.dataType] || 0) + (Number(r.body.max) || 0);
+    else serial.set(r.id, count[r.type] = (count[r.type] || 0) + 1);
+  }
+  return serial;
+}
+
+/**
  * 读原理图。
  * @returns {{parts: object[], nets: object[], warnings: string[], stats: object}}
  *   parts：{ ref, id（COMPONENT 记录 id）, position（page、x、y）, name（器件名）, deviceUuid, footprintUuid, value, lcsc, uid, symbolUuid, partId, attrs, pins: [{number, name, at}] }
@@ -119,7 +134,8 @@ export function readSchematic(project, opts = {}) {
     }
     stats.wires += wireIds.size; stats.segments += segs.length;
     for (const s of segs) uf.find(s.wire);
-    for (const w of wireIds) { uf.find(`p${pi}:${w}`); wires.push({ node: `p${pi}:${w}`, page: pi, id: w }); }
+    const serial = clientSerials(page);
+    for (const w of wireIds) { uf.find(`p${pi}:${w}`); wires.push({ node: `p${pi}:${w}`, page: pi, id: w, serial: serial.get(w) }); }
     for (const [pid, at] of attrsBy) {
       // 空 NET 是未命名导线；否则汇总时多个不同网络都会叫空串，建模时引脚会丢成 NC。
       if (clean(at.NET) && wireIds.has(pid)) {
@@ -148,7 +164,7 @@ export function readSchematic(project, opts = {}) {
       if (designator) {
         const ref = designator;
         const part = {
-          ref, id: c.id, page: pi, name: dev ? clean(dev.meta.title) : '', deviceUuid: at.Device || null,
+          ref, id: c.id, serial: serial.get(c.id), page: pi, name: dev ? clean(dev.meta.title) : '', deviceUuid: at.Device || null,
           position: { page: pi, x: Number(c.body.x), y: Number(c.body.y) },
           footprintUuid: clean(at.Footprint || devAttrs.Footprint) || null,
           value: clean(at.Value ?? devAttrs.Value) || null,
@@ -282,11 +298,11 @@ export function readSchematic(project, opts = {}) {
   const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
   const nets = [];
   const unnamed = [];
-  // 没起名的线，嘉立创叫它“$页号N导线编号”（导线 e228 → $1N228）。交付的 PCB 用别的名字，客户端会判网表不一致。
+  // 没起名的线，嘉立创叫它“$页号N序号”，几根连在一起时取最小的。交付的 PCB 用别的名字，客户端会判网表不一致。
   const clientNames = new Map();
-  for (const w of wires.sort((a, b) => a.page - b.page || natural(a.id, b.id))) {
+  for (const w of wires.sort((a, b) => a.page - b.page || a.serial - b.serial)) {
     const root = uf.find(w.node);
-    if (/^e\d+$/.test(w.id) && !clientNames.has(root)) clientNames.set(root, '$' + (w.page + 1) + 'N' + w.id.slice(1));
+    if (!clientNames.has(root)) clientNames.set(root, '$' + (w.page + 1) + 'N' + w.serial);
   }
   const autoNames = new Map(); // 我们起的名字 → 嘉立创起的名字
   for (const [root, g] of groups) {

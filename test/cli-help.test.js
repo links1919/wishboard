@@ -1,5 +1,6 @@
 // 每个子命令（以及 calc 的每一种计算）都支持 --help 和 -h：退出码 0，≤ 30 行，有用法和例子；
 // 帮助里的例子真的能运行（退出码不是 2）。例子里的 work/… 换成临时目录，test/… 换成仓库里的绝对路径。
+import './setup.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
