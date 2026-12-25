@@ -71,7 +71,7 @@ export function placedBBox(x, at) {
  *   第 6 步的展开不能清理：那时块间还没布线，所有锚点引线都是“悬空”的）。流水线第 7 步、板模板展开、基准都在最终展开时传 true
  * @param {object|null} [o.routingMeta] 布线器的 meta（routeDesign 返回的 meta），写进 design.meta.wishboard.routing；清理死头删掉整条走线时据此修正 auto.tracks.from
  */
-export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date(), stitch = true, trim = false, routingMeta = null }) {
+export function expand({ composed, floorplan, routes = null, intent = null, library, spec = null, now = new Date(), stitch = true, trim = false, routingMeta = null, connect = true }) {
   const issues = [];
   const notes = [];
   const design = clone(composed.design);
@@ -297,6 +297,8 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   if (added) notes.push(`在空白的 200 mil 网格中心补了 ${added} 个 GND 缝合过孔（WL-RTE-012）`);
 
   // ---------------------------------------------------------------- 连通性
+  // 只摆放、还没布线的板用不着整板连通，灯阵这类大板省下一大半时间。
+  if (!connect) return { ok: !issues.some((i) => i.level === 'error'), issues, notes, design, geometry, placed, holes };
   const conn = connectivity(design, geometry);
   const instOfPad = new Map();
   for (const x of composed.ordered) for (const p of x.inst.parts) instOfPad.set(x.mapRef(p.id), x.id);

@@ -80,7 +80,7 @@ function syncActions() {
   }
 }
 function setComparison(on) {
-  $('tools').hidden = on; $('steps').hidden = !on;
+  $('tools').hidden = $('toolOptions').hidden = on; $('steps').hidden = !on;
   for (const id of ['questions','health','connect','export','finish','confirm','enter']) $(id).disabled = on;
   stage.classList.toggle('comparing', on);
   document.querySelectorAll('.stats').forEach(el => el.remove());

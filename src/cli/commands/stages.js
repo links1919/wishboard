@@ -23,8 +23,8 @@ async function execute(name,argv,io) {
     io.stdout(`已建板：${dir}\n${status(progress(dir))}`);
     return 0;
   }
-  const op = argv[0], extra = {check:'stage',back:'to',set:'file',size:'file',next:'note'}[op];
-  const a = parseArgs(argv.slice(1),{values:extra ? ['board',extra] : ['board']});
+  const op = argv[0], all = op==='check' && argv.includes('--all'), extra = {check:'stage',back:'to',set:'file',size:'file',next:'note'}[op];
+  const a = parseArgs(argv.slice(1).filter(s=>s!=='--all' || !all),{values:extra ? ['board',extra] : ['board']});
   if (!a.board) throw Error('需要 --board <板目录>');
   const dir = path.resolve(a.board), p = op === 'next' ? null : progress(dir);
   if (name === 'nets') {
@@ -45,7 +45,10 @@ async function execute(name,argv,io) {
     return result.ok ? 0 : 1;
   } else if (op === 'check') {
     const c = inspect(dir,a.stage === undefined ? undefined : Number(a.stage));
-    io.stdout([`第 ${c.n} 步 ${c.name}`,...c.items.map(i => i.advice ? (i.label==='WL-RTE-001'?'🔴 ':'')+'建议 · '+i.label+' '+i.detail : `${i.ok ? '通过' : '未通过'} · ${i.label}` + (i.ok ? '' : `：${i.detail}；${i.command}`))].join('\n'));
+    const tips = c.items.filter(i=>i.advice), brief = i=>i.label+' '+i.detail.replace(/^(must|should|advisory)，/,'').split(/[，。]/)[0].slice(0,40);
+    // 建议的全文很长，反复检查时只列标题。
+    io.stdout([`第 ${c.n} 步 ${c.name}`,...(all ? c.items : c.items.filter(i=>!i.advice || ['WL-RTE-001','换过引脚'].includes(i.label))).map(i => i.advice ? (i.label==='WL-RTE-001'?'🔴 ':'')+'建议 · '+i.label+' '+i.detail : `${i.ok ? '通过' : '未通过'} · ${i.label}` + (i.ok ? '' : `：${i.detail}；${i.command}`)),
+      ...(all || !tips.length ? [] : ['另有 '+tips.length+' 条建议，不影响过关，加 --all 看位置和改法：'+tips.map(brief).join('；')])].join('\n'));
     return c.ok ? 0 : 1;
   } else if (op === 'next') {
     const {nextStep} = await import('../../ui/live.js');
@@ -59,7 +62,7 @@ async function execute(name,argv,io) {
 export const commands = [
   ['new','从原理图副本在“我的板子”里建板',['<副本.epro2> [--board 板名]'],'board.epro2'],
   ['nets','建议、查看或确认电路要点',['suggest --board <目录>','show --board <目录>','set --board <目录> --file 角色.json'],'show --board work/board'],
-  ['stage','画板五步：查看、检查、终审、确认或退回',['size --board <目录> [--file 尺寸.json]','status --board <目录>','check --board <目录> [--stage N]','next --board <目录> [--note 取舍]（用户在看板选了一口气画完才能用）','finish --board <目录>','back --board <目录> --to N'],'status --board work/board']
+  ['stage','画板五步：查看、检查、终审、确认或退回',['size --board <目录> [--file 尺寸.json]','status --board <目录>','check --board <目录> [--stage N] [--all]','next --board <目录> [--note 取舍]（看板连接的 AI 用，停给用户看的步骤不能用）','finish --board <目录>','back --board <目录> --to N'],'status --board work/board']
 ].map(([name,summary,forms,example]) => ({ name,summary,usage:forms.map(s => `node bin/wish.js ${name} ${s}`),
   options:[name === 'new' ? '--board 板名：多板工程必填' : '--board 目录：含进度.json 的板目录，详见 docs/stages.md'],
   examples:[`node bin/wish.js ${name} ${example}`],exit:'0 成功；1 检查未通过；2 输入或操作错误',

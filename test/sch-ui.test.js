@@ -196,12 +196,12 @@ test('连上 AI 就按需求画，只发一次；关键步骤停时画完停下�
   const q = queue(ctx.dir);
   await ai.begin(q);
   assert.equal(seen.length,0);
-  ai.control({ ...config, action:'connect' });
+  ai.control({ ...config, action:'connect', mode:'key' });
   await ai.begin(q); await ai.begin(q); await settle(ai);
   assert.equal(seen.length,1);
   assert.match(seen[0],/从空图画起[^]*part common[^]*sch propose[^]*等用户确认/);
   assert.doesNotMatch(seen[0],/stage next/);
-  assert.match(errors[0],/一口气画完/);
+  assert.match(errors[0],/原理图要等用户/);
   assert.ok(!fs.existsSync(path.join(dir,'进度.json')));
   assert.match(fs.readFileSync(path.join(dir,'笔记.md'),'utf8'),/原理图 · AI：画好了/);
   assert.equal(saidLog(dir)[0].step,0);

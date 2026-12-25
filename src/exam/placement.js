@@ -123,7 +123,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
     ordered.push({ id, mapRef: x => x, inst: { parts: [part], pcb: { bbox: [bbox.x1,bbox.y1,bbox.x2,bbox.y2], place: { [id]: [0,0,0] } } } });
   }
   library ??= loadLibrary({ dirs: [DEFAULT_BLOCKS_DIR] });
-  const ex = expand({ composed: { design, geometry, ordered }, floorplan, library, stitch: false, now: new Date(0) });
+  const ex = expand({ composed: { design, geometry, ordered }, floorplan, library, stitch: false, connect: false, now: new Date(0) });
   if (!ex.ok) throw Error(JSON.stringify(ex.issues));
   mount(ex, custom ? {} : board?.孔参数 ?? mounting ?? {}, custom);
   // 单器件不是路由功能块，不能把外框当成额外的跨块代价。

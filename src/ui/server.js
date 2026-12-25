@@ -17,14 +17,15 @@ import { loadReviewState, reviewDone, manualHead } from '../route/review.js';
 import { comparison, decide, submitRequest } from './responses.js';
 import { createPlaceSession } from './placeui.js';
 
-import { live, saidLog, saveSaid } from './live.js';
+import { live, note, saidLog, saveSaid } from './live.js';
 import { placeName } from './place.js';
 import { boardDir, progress } from '../stages/progress.js';
 import { stages } from './stages.js';
 import { createSchSession } from './sch.js';
 import { createSketches, sketchRoot } from './sketches.js';
+import { createJury } from './jury.js';
 import { hasSheet, stateOf } from '../sch/workspace.js';
-const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['sketches.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['sketches.js', 'text/javascript'], ['jury.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;
@@ -62,13 +63,15 @@ function fields(body, names) {
   if (Object.keys(body).some(k => !names.includes(k))) throw Error('不支持的参数');
 }
 
-export async function listen(ctx, { now = Date.now, every = setInterval } = {}) {
+export async function listen(ctx, { now = Date.now, every = setInterval, runner } = {}) {
   const { dir, reviewDir } = ctx;
   const waitRoot = home();
   const messages = queue(dir, waitRoot);
   const place = ctx.placeDir ? createPlaceSession(ctx, messages, startService) : null;
-  const ai = ctx.home ? null : live(ctx);
+  const ai = ctx.home ? null : live(ctx, runner, info => jury?.settled(info));
   const boardRoot = boardDir(ctx);
+  // 旧目录和示例没有五步进度，也就没有“当前这一步”，不请陪审团。
+  const jury = !ctx.home && (ctx.schDir || boardRoot) ? createJury(ctx.schDir || boardRoot, { sheet: !!ctx.schDir, ai, runner }) : null;
   const sch = ctx.schDir ? createSchSession(ctx, messages, ai, startService, to => queue(to.dir, waitRoot)) : null;
   // 原理图改动带到板子后，摆放和布线整套换新，旧页面不能再写。
   const revisions = () => boardRoot ? fs.readdirSync(boardRoot).filter(n => /^改图前-\d+$/.test(n)).length : 0;
@@ -171,7 +174,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         return res.end(body);
       }
       if (route === 'state') polled = Date.now();
-      if (!post && route === 'state') return send(200, {live:ai.status(), ...(sketches && { sketches: sketches.state() }), ...(sch ? { sch: sch.state() } : place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
+      if (!post && route === 'state') return send(200, {live:ai.status(), ...(jury && { jury: jury.state() }), ...(sketches && { sketches: sketches.state() }), ...(sch ? { sch: sch.state() } : place ? place.state() : { ...messages.state(), aiArrange: assist(dir), done: loadReviewState(reviewDir).done, board: current(reviewDir) }) });
       if (!post && route.startsWith('image/')) {
         const id = route.slice(6);
         const row = messages.list().find(r => r.id === id);
@@ -191,8 +194,8 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         ai.control(body);
         if (body.action==='connect') {
           await ai.begin(messages);
-          // AI 不在时对草稿提的意见先存着，连上就送。
-          for (const r of messages.list()) if (r.status==='request' && r.board?.sketch) ai.enqueue(messages,r.id);
+          // AI 不在时对草稿提的、从陪审团采纳的意见先存着，连上就送。
+          for (const r of messages.list()) if (r.status==='request' && (r.board?.sketch || r.board?.jury)) ai.enqueue(messages,r.id);
         }
         return send(200,ai.status());
       }
@@ -215,6 +218,20 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         const { busy } = ai.status();
         ai.enqueue(messages, sent.id);
         return send(200, { id: sent.id, busy: !!busy });
+      }
+      if (route === 'jury' && jury) {
+        fields(body, ['action','id','items','edits','undo','auto','provider','executable','model','effort','access']);
+        if (body.action === 'look') jury.look();
+        else if (body.action === 'stop') jury.stop();
+        else if (body.action === 'drop') jury.drop(body);
+        else if (body.action === 'config') jury.configure(body);
+        else if (body.action === 'adopt') {
+          const { row, step, said } = await jury.adopt(body, messages, path.relative(ctx.schDir || boardRoot, dir));
+          saveSaid(ai.status().dir, step, said, { user: true });
+          if (sch) note(ctx.schDir, '用户', 0, row.summary); // 板子页在 AI 领到时记，原理图页在发出时记
+          ai.enqueue(messages, row.id);
+        } else throw Error('未知操作');
+        return send(200, jury.state());
       }
       if (route === 'home') return send(200, { url: await startService({ home: true, dir: home() }) });
       if (sch) {
@@ -329,8 +346,8 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
     checked = time;
     const wait = read(path.join(waitRoot, 'wait.json'));
     if (wait?.waiters?.some(w => (!w.dir || w.dir === dir) && w.until > time)) last = time;
-    if (time - last >= 7200000 && !ai?.status().busy) server.close();
+    if (time - last >= 7200000 && !ai?.status().busy && !jury?.busy()) server.close();
   }, 30000);
-  server.once('close', () => { clearInterval(timer); clearInterval(looking); sketches?.close(); ai?.close(); model?.worker?.terminate(); });
+  server.once('close', () => { clearInterval(timer); clearInterval(looking); sketches?.close(); jury?.close(); ai?.close(); model?.worker?.terminate(); });
   return { server, info: { pid: process.pid, port: server.address().port, admin } };
 }

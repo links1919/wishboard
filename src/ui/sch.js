@@ -17,7 +17,7 @@ export async function goOn(dir,messagesOf,options) {
   const done=confirm(dir,options);
   if (done.errors) return done;
   const ctx=boardCtx(dir,done.step);
-  const row=await messagesOf(ctx).notify(done.revised ? '用户改了原理图，已带到这块板上。'+done.summary : '用户确认了原理图，请整理第 1 步，做完由用户审批。',{stage:done.step});
+  const row=await messagesOf(ctx).notify(done.revised ? '用户改了原理图，已带到这块板上。'+done.summary : '用户确认了原理图，请从第 1 步开始。',{stage:done.step});
   return {...done,ctx,row};
 }
 

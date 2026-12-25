@@ -78,6 +78,18 @@ await eda.dmt_EditorControl.openDocument(__pcb.uuid);
 await new Promise((r) => setTimeout(r, 1500));
 `;
 
+const UNREAD = '客户端读不到交付文件';
+/** 把文件按 base64 分段存进客户端的全局变量。返回在客户端里拼成 File（变量 f）的代码。send(第几段, 代码) 应返回同一个序号。 */
+export function sendParts(bytes, name, send, size = 800000) {
+  const slot = `wishboard_${process.pid}_${Date.now()}`, parts = bytes.toString('base64').match(new RegExp(`.{1,${size}}`, 'g')) || [''];
+  parts.forEach((part, i) => send(i, `${i ? '' : `globalThis.${slot} = [];\n`}if (globalThis.${slot}?.length !== ${i}) throw Error('前一段没有留下');
+globalThis.${slot}.push('${part}');
+return ${i};`));
+  return `const parts = globalThis.${slot}; delete globalThis.${slot};
+const f = new File([Uint8Array.from(atob(parts.join('')), c => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: 'application/octet-stream' });
+if (f.size !== ${bytes.length}) throw Error('送进客户端的文件长度不对');`;
+}
+
 /**
  * @typedef {object} Client
  * @property {true} ok
@@ -144,12 +156,22 @@ function makeClient(skill, log) {
       const bin = cli.findCli(), session = cli.openProject(bin,null);
       try {
         const code = path.join(dir,'import.js');
-        fs.writeFileSync(code,`const f = await eda.sys_FileSystem.readFileFromFileSystem(${JSON.stringify(copy)});
-if (!f?.size) throw Error('客户端读不到交付文件');
+        const invoke = (tag,program) => {
+          fs.writeFileSync(code,program);
+          return envelope(log.run(tag,bin,['invoke','--session',String(session),
+            '--ext-uuid','eda','--code-file',path.resolve(code),'--timeout','120000'],{cwd:dir,timeout:150000}));
+        };
+        const load = source => source+`
 return await eda.sys_FileManager.importProjectByProjectFile(f,'JLCEDA Pro',
-  {importOption:'ImportDocument'}, {operation:'Offline Client Local Path',folderPath:${JSON.stringify(temp)},fileFormat:'eprj2'});`);
-        const result = envelope(log.run('import-copy',bin,['invoke','--session',String(session),
-          '--ext-uuid','eda','--code-file',path.resolve(code),'--timeout','120000'],{cwd:dir,timeout:150000}));
+  {importOption:'ImportDocument'}, {operation:'Offline Client Local Path',folderPath:${JSON.stringify(temp)},fileFormat:'eprj2'});`;
+        const said = r => String(r.error?.message || r.error || '');
+        let result = invoke('import-copy',load(`const f = await eda.sys_FileSystem.readFileFromFileSystem(${JSON.stringify(copy)});
+if (!f?.size) throw Error('${UNREAD}');`));
+        // 几 MB 的工程客户端有时读不出来，改成分段送进去再拼。
+        if (!result.ok && said(result).includes(UNREAD)) result = invoke('import-parts',load(sendParts(fs.readFileSync(copy),path.basename(copy),(i,program)=>{
+          const r = invoke('send-'+(i+1),program);
+          if (!r.ok || r.value!==i) throw Error('客户端导入副本失败：第 '+(i+1)+' 段没有送到。'+said(r));
+        })));
         if (!result.ok || !result.value?.uuid) throw Error('客户端导入副本失败：'+(result.error?.message || result.error || '客户端没有返回工程，请确认它不在全在线模式'));
         const files = fs.readdirSync(temp).filter(f=>/\.eprj2$/i.test(f));
         if (files.length !== 1) throw Error('客户端未生成唯一的本地检查工程');

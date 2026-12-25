@@ -8,7 +8,7 @@ button:hover { background: #eff4f4; }
 button:disabled { cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--green); }
 header, nav, .row, footer, .zoom, label, #layers, #ai { display: flex; align-items: center; }
-header { padding: 0 24px; height: 62px; gap: 11px; border-bottom: 1px solid var(--rule); }
+header { padding: 0 24px; height: 50px; gap: 11px; border-bottom: 1px solid var(--rule); }
 .logo { width: 32px; flex: none; }
 strong { font-size: 20px; letter-spacing: -.6px; }
 .divider { width: 1px; height: 22px; background: var(--rule); margin: 0 9px; }
@@ -18,16 +18,24 @@ h2 { font-size: 15px; }
 #version, #total { background: #edf1f3; color: #50606a; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 600; }
 #ai { margin-left: auto; font-size: 13px; gap: 9px; white-space: nowrap; }
 #ai:before { content: ''; width: 8px; height: 8px; background: #d38b26; box-shadow: 0 0 0 4px #fff4e2; border-radius: 50%; }
-#ai.closed { position: absolute; inset: 0 0 auto; min-height: 62px; padding: 8px 24px; background: #fff4e2; color: #813b09; white-space: normal; z-index: 5; }
+#ai.closed { position: absolute; inset: 0 0 auto; min-height: 50px; padding: 8px 24px; background: #fff4e2; color: #813b09; white-space: normal; z-index: 5; }
 body:not(.away) #ai:not(.closed):before { background: #0a957a; box-shadow: 0 0 0 4px var(--mint); }
-main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(350px,29vw,440px); height: calc(100dvh - 62px); min-height: 420px; }
-.board { display: grid; min-height: 0; overflow: hidden; min-width: 0; }
-/* 画布上方的几条栏时有时无，用竖排，画布占剩下的高度。 */
+main { display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr) clamp(340px,26vw,440px); height: calc(100dvh - 50px); min-height: 420px; }
+.board { display: grid; grid-template-columns: minmax(0,1fr); min-height: 0; overflow: hidden; min-width: 0; }
+/* 画布上方只留两行，提示和缩放并进底栏，不盖住板子。 */
 body:not(.sch) .board { display: flex; flex-direction: column; }
-.board>nav, .board>#hint, .board>footer { flex: none; }
-.board>#hint { height: 34px; }
-.board>footer { height: 40px; }
-.board>#stage { flex: 1; }
+.board>nav, .board>.bar, .board>footer { flex: none; }
+.board>footer { height: 38px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; padding: 0 18px; gap: 0 16px; border-bottom: 1px solid var(--rule); }
+.bar:not(:has(>nav:not([hidden]):not(#toolOptions))):not(:has(#toolOptions>label:not([hidden]))) { display: none; }
+#toolOptions:not(:has(>label:not([hidden]))) { display: none; }
+#canvas { flex: 1; min-height: 0; position: relative; display: grid; grid-template-rows: minmax(0,1fr); }
+footer #hint { flex: 0 1 auto; min-width: 0; border-radius: 7px; padding: 3px 10px; }
+footer #hint:empty { display: none; }
+/* 放不下的操作说明整条收起，不留半截字。 */
+footer .help { display: flex; flex-wrap: wrap; gap: 0 16px; flex: 1 1 0; min-width: 0; height: 20px; line-height: 20px; overflow: hidden; }
+#viewer { flex: none; display: flex; align-items: center; color: var(--ink); font-size: 13px; }
+#viewer #fit { border: 0; }
 nav { padding: 0 18px; gap: 16px; font-size: 13px; border-bottom: 1px solid var(--rule); }
 #layers { background: #f1f4f5; border-radius: 8px; padding: 3px; gap: 2px; }
 #layers button { padding: 4px 13px; color: #50606a; }
@@ -50,7 +58,7 @@ button svg,.row>svg { width: 18px; height: 18px; fill: none; stroke: currentColo
 #stage>svg { display: block; width: 100%; height: 100%; }
 footer { padding: 0 18px; gap: 18px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; white-space: nowrap; }
 kbd { padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; font: 12px 'Segoe UI',sans-serif; }
-#size { margin-left: auto; }
+#size { margin-left: auto; flex: none; }
 aside { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .row { gap: 8px; }
 .row>svg { color: var(--green); }
@@ -84,7 +92,7 @@ small { color: var(--muted); font-size: 12px; }
 #send:hover { background: #056251; }
 #send:disabled { background: #87b4aa; }
 #notice { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); background: var(--ink); color: white; padding: 9px 16px; border-radius: 7px; }
-@media (max-width: 1130px) { #size, footer span:last-of-type { display: none; } nav { gap: 7px; padding: 0 8px; } #layers button { padding: 4px 7px; } }
+@media (max-width: 1130px) { #size, footer .help span:nth-child(n+3) { display: none; } nav { gap: 7px; padding: 0 8px; } #layers button { padding: 4px 7px; } }
 @media (max-width: 870px) { main { display: flex; flex-direction: column; height: auto; } .board { height: 65vh; } aside { min-height: 450px; }  nav, footer { overflow-x: auto; } #history { max-height: 350px; flex: auto; } header { padding: 0 10px; } header strong, .divider { display: none; } }
 #back { color: var(--green); padding-left: 0; }
 #hint { background: #e8f4f1; padding: 6px 20px; font-size: 13px; color: #246656; }
@@ -136,16 +144,25 @@ small { color: var(--muted); font-size: 12px; }
 #drop:hover,#drop.over { border-color: var(--green); background: #daeee8; }
 
 /* 编辑工具和视图分开排列，窄窗口允许换行。 */
-.board nav { min-height: 50px; flex-wrap: wrap; padding-block: 6px; gap: 8px; }
+.board nav { min-height: 44px; flex-wrap: wrap; padding-block: 4px; gap: 8px; }
+.bar nav { padding-inline: 0; border: 0; min-width: 0; }
+.bar.status { background: #f6faf8; }
+.bar.status nav, .board #sketchBar { min-height: 38px; padding-block: 3px; background: none; }
+.bar.status:has(#placebar[data-phase=waiting]:not([hidden])), .bar.status:has(#placebar[data-phase=stale]:not([hidden])) { background: #fff6e5; }
+.bar.status:has(#placebar[data-phase=ready]:not([hidden])) { background: var(--mint); }
+#placebar { flex: 1 1 auto; }
+#sketchBar { margin-left: auto; }
+.sketching #sketchBar { flex: 1; }
+.bar.status:has(#sketchSlide:not([hidden])) #placebar { display: none; }
+.sketching .bar.status { background: #fff6e5; }
 #modes, #download { display: flex; align-items: center; gap: 4px; }
 #modes [aria-pressed=true], #save:not(:disabled), #connect { background: var(--green); color: white; }
 kbd { font: 11px monospace; border: 1px solid; padding: 1px 3px; border-radius: 4px; opacity: .8; }
 #tools button:disabled { opacity: .45; }
-#undo { margin-left: auto; }
-#tools select, #width { font: inherit; height: 28px; color: inherit; background: white; border: 1px solid var(--rule); border-radius: 4px; max-width: 140px; }
+#views { margin-left: auto; }
+#toolOptions select, #width { font: inherit; height: 28px; color: inherit; background: white; border: 1px solid var(--rule); border-radius: 4px; max-width: 140px; }
 #width { width: 80px; }
 #health, #export { color: var(--green); background: var(--mint); font-size: 13px; }
-#download small { font-size: 11px; color: var(--muted); max-width: 156px; line-height: 1.4; }
 #health.bad, #hint.bad { background: #ffebe6; color: #ad281b; }
 #hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #version { white-space: nowrap; }
@@ -155,7 +172,8 @@ kbd { font: 11px monospace; border: 1px solid; padding: 1px 3px; border-radius: 
 #stage [data-kind=track].picked, #stage [data-segment].picked { stroke: #009e80; stroke-width: 15; }
 #stage .collision { stroke: #ed2016 !important; stroke-width: 8 !important; }
 body:not([data-mode=q]) #stage .marks { display: none; }
-@media(max-width: 1000px) { #download small { max-width: 120px; } header { gap: 6px; } #ai { font-size: 11px; } }
+@media(max-width: 1400px) { #modes kbd { display: none; } }
+@media(max-width: 1000px) { header { gap: 6px; } #ai { font-size: 11px; } #wires { display: none; } }
 #stage.comparing { position: relative; cursor: grab; }
 .comparing > svg + svg { position: absolute; inset: 0; background: #f2f5f6; pointer-events: none; }
 #split { position: absolute; top: 0; bottom: 0; width: 16px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(90deg,transparent 41%,#00735f 41% 59%,transparent 59%); }
@@ -186,9 +204,7 @@ body[data-stage=place] #download, body[data-stage=place] #finish, body[data-stag
 #wires .worse, #placebar .worse { color: #c2271c; font-weight: 600; }
 #wires .better, #placebar .better { color: var(--green); font-weight: 600; }
 #health.bad { color: #c2271c; font-weight: 600; }
-#placebar { gap: 12px; padding-top: 6px; padding-bottom: 6px; background: #f6faf8; font-size: 13px; }
-#placebar[data-phase=waiting], #placebar[data-phase=stale] { background: #fff6e5; }
-#placebar[data-phase=ready] { background: var(--mint); }
+#placebar { gap: 12px; font-size: 13px; }
 #placebar #placeNote { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #placebar .primary { margin-left: auto; background: var(--green); color: white; font-weight: 600; padding: 6px 14px; }
 #placebar .primary:disabled { background: #cfd9dc; color: #70818a; }
@@ -201,14 +217,14 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #layoutFailures { padding-left: 16px; margin: 0; }
 
 /* 五步只在带进度的板子上启用。保留图面的尺寸，切回时无需重建缩放状态。 */
-#five { height: 56px; gap: 12px; overflow-x: auto; background: #f5f8f8; white-space: nowrap; }
+#five { height: 44px; gap: 12px; overflow-x: auto; background: #f5f8f8; white-space: nowrap; }
 #five b { padding: 0 14px 0 6px; font-size: 15px; }
 #five small { font-size: 11px; opacity: .8; }
 #five button[aria-pressed=true], #passStep { color: white; background: var(--green); }
 #five button:disabled { color: var(--muted); }
 .staged #confirm { display: none; }
 .staged main { position: relative; }
-@media (min-width: 871px) { .staged main { height: calc(100dvh - 118px); } }
+@media (min-width: 871px) { .staged main { height: calc(100dvh - 94px); } }
 .reading #version, .reading #size, .reading #health, .reading #wires, .reading #connect { display: none; }
 .reading .board { grid-area: 1 / 1; visibility: hidden; }
 #circuit { grid-area: 1 / 1; overflow: auto; min-width: 0; padding: 16px 22px; }
@@ -251,12 +267,17 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 #settings h2 { font-size:20px; }
 #settings label { justify-content:space-between; margin:12px 0; }
 #settings input,#settings select { width:70%; height:auto; padding:6px; border:1px solid var(--rule); border-radius:5px; }
+#settings label span:last-child { width:70%; color:var(--muted); font-size:13px; }
+#settings input[type=checkbox] { width:auto; margin:0 6px 0 0; vertical-align:-2px; }
 #settings p { font-size:13px; margin:8px 0; }
 #settings .primary { background:var(--green); color:white; font-weight:600; padding:6px 14px; }
 #settings small { display:block; white-space:pre-line; overflow-wrap:anywhere; margin:10px 0; }
-#settings .row { justify-content:flex-end; gap:8px; }
+#settings .row { justify-content:flex-end; gap:8px; position:sticky; bottom:-24px; margin-bottom:-12px; padding:10px 0 12px; background:white; } /* 窗口矮时按钮也一直看得到 */
 #activity { display:grid; gap:2px; background:var(--mint); padding:8px 18px; font-size:13px; overflow-wrap:anywhere; }
 #activity.failed { background:#fff1ed; }
+#spent { padding:4px 18px; border-bottom:1px solid var(--rule); font-size:12px; color:#5d7179; }
+#spent summary { cursor:pointer; }
+#spent ol { list-style:none; margin:4px 0; padding:0; max-height:160px; overflow-y:auto; }
 #said { padding:6px 18px; border-bottom:1px solid var(--rule); font-size:13px; }
 #said summary { cursor:pointer; font-weight:600; }
 #said ol { list-style:none; margin:4px 0 0; padding:0; max-height:min(46vh,420px); overflow-y:auto; }
@@ -272,7 +293,7 @@ body:not([data-stage="place"]) #layoutChecks { display: none; }
 .confirmation img { max-height:105px; width:100%; object-fit:contain; }
 .confirmation textarea { width:100%; }
 #history .adopt:disabled { opacity:.4; cursor:not-allowed; }
-#seeProposal { display:block; width:100%; margin:6px 0; background:#fff0d9; color:#815410; font-weight:600; }
+#seeProposal, #seeJury { display:block; width:100%; margin:6px 0; background:#fff0d9; color:#815410; font-weight:600; }
 dialog.proposal { width:min(1400px,95vw); max-width:none; }
 .proposal img { display:block; width:100%; max-height:62vh; object-fit:contain; }
 .proposal .row { justify-content:flex-start; gap:10px; margin:10px 0; }
@@ -296,10 +317,10 @@ aside { overflow-y:auto; }
 #circuit input { height:auto; margin:0 6px; }
 
 /* 原理图页：和五步看板同一套布局，图是白底。 */
-.sch .board { grid-template-rows: auto 34px minmax(0,1fr) 40px; }
+.sch .board { grid-template-rows: auto minmax(0,1fr) 38px; }
 .sch #stage { position:relative; background:white; }
 .sch main { position:relative; }
-@media (min-width: 871px) { .sch main { height:calc(100dvh - 118px); } }
+@media (min-width: 871px) { .sch main { height:calc(100dvh - 94px); } }
 .sch #layers button:disabled { color:#a9b6bb; }
 #legend { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); }
 #legend i { margin-left:6px; background:#16a34a; } #legend .mod { background:#ea580c; } #legend .del { background:#dc2626; }
@@ -354,8 +375,7 @@ aside { overflow-y:auto; }
 .boardPick .choice:hover { border-color:var(--green); background:var(--mint); }
 
 /* AI 的草稿：时间轴和说一句。看草稿时，只对正式板有效的操作都收起。 */
-.board #sketchBar { min-height:42px; padding-block:4px; gap:6px; background:#f6faf8; }
-.sketching #sketchBar { background:#fff6e5; }
+.board #sketchBar { gap:6px; }
 #sketchLabel { margin:0 6px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 #sketchLabel em { font-style:normal; font-weight:600; }
 #sketchBar button { padding:3px 9px; color:var(--green); }
@@ -364,9 +384,9 @@ aside { overflow-y:auto; }
 #sketchSlide { flex:1; width:auto; min-width:90px; max-width:420px; cursor:pointer; }
 #sketchToggle { margin-left:auto; border:1px solid #80b3a7; }
 .sketching #stage { outline:3px dashed #d38b26; outline-offset:-3px; }
-.sketching #hint { background:#fff6e5; color:#70420c; padding-top:4px; }
-.sketching #hint::before { content:'草稿，还没定'; display:inline-block; margin-right:10px; padding:2px 13px; border-radius:14px; background:#b4551a; color:white; font-weight:600; }
-.sketching #tools, .sketching #placebar, .sketching #groupsLabel, .sketching #download, .sketching #finish, .sketching #passStep, .sketching #seeProposal,
+.sketching #hint { background:#fff6e5; color:#70420c; }
+.sketching #hint::before { content:'草稿，还没定'; display:inline-block; margin-right:10px; padding:0 11px; border-radius:14px; background:#b4551a; color:white; font-weight:600; }
+.sketching #tools, .sketching #toolOptions, .sketching #placebar, .sketching #groupsLabel, .sketching #download, .sketching #finish, .sketching #passStep, .sketching #seeProposal,
 .sketching #version, .sketching #health, .sketching #wires, .sketching #connect,
 .sketching .tabs, .sketching #editor, .sketching #history, .sketching #empty, .sketching #layoutChecks, .reading #sketchAsk { display:none !important; }
 #sketchAsk { position:sticky; bottom:0; margin-top:auto; padding:10px 16px 14px; background:white; border-top:1px solid var(--rule); box-shadow:0 -4px 12px #2438390a; }
@@ -376,3 +396,42 @@ aside { overflow-y:auto; }
 #sketchSend { width:100%; padding:9px; border-radius:8px; background:var(--green); color:white; font-weight:600; }
 #sketchSend:hover { background:#056251; }
 #sketchSend:disabled { background:#87b4aa; }
+
+/* 陪审团的意见：过关检查下面一块，每条一张小卡。 */
+#jury { flex:none; padding:12px 18px; border-bottom:1px solid var(--rule); font-size:13px; }
+#jury h2 { display:flex; align-items:center; justify-content:space-between; }
+#jury h2 button { font-size:13px; padding:4px 11px; color:var(--green); border:1px solid #80b3a7; }
+#jury>p { color:var(--muted); margin:4px 0; }
+#jury .looking { display:flex; flex-wrap:wrap; align-items:center; gap:0 5px; margin-top:8px; padding:7px 12px; border-radius:8px; background:var(--mint); }
+#jury .looking button { margin-left:auto; padding:2px 8px; color:#a32832; }
+#jury .doing { flex-basis:100%; color:var(--muted); overflow-wrap:anywhere; }
+#jury .clock { font-variant-numeric:tabular-nums; }
+#jury .about { display:flex; flex-wrap:wrap; gap:2px 8px; margin:6px 0; }
+#jury .about em { font-style:normal; font-size:12px; padding:0 7px; border-radius:4px; background:#fff0d9; color:#815410; }
+#jury .opinion { margin:7px 0; padding:9px 12px; border-left:4px solid #d38b26; cursor:pointer; }
+#jury .opinion:hover, #jury .opinion.current { background:#fff9ee; }
+#jury .opinion.current { border-color:#d38b26; }
+#jury .say { display:block; width:100%; padding:0; text-align:left; white-space:normal; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
+#jury .say:hover { background:none; }
+#jury .opinion p { margin:3px 0; }
+#jury .opinion small b { font-weight:400; padding:0 6px; border-radius:4px; background:var(--mint); white-space:nowrap; }
+#jury .detail { display:none; margin-top:4px; color:var(--muted); overflow-wrap:anywhere; } #jury .current .detail { display:block; }
+#jury .opinion textarea { margin:5px 0; padding:7px 9px; border:1px solid #c8d3d7; border-radius:7px; background:white; }
+#jury .opinion textarea:focus { border-color:var(--green); }
+#jury .actions { margin:7px 0 0; align-items:center; }
+#jury .actions button { padding:3px 12px; border:1px solid var(--rule); background:white; }
+#jury .actions .primary, #jury .all { background:var(--green); border-color:var(--green); color:white; font-weight:600; }
+#jury .actions .primary:hover, #jury .all:hover { background:#056251; }
+#jury .taken { border-left-color:var(--green); } #jury .taken b { color:var(--green); }
+#jury .dropped { border-left-color:var(--rule); } #jury .dropped .say { color:var(--muted); font-weight:400; } #jury .dropped .primary { background:white; color:var(--green); border-color:var(--rule); font-weight:400; }
+#jury .all { width:100%; padding:7px; border-radius:8px; }
+#jury summary { cursor:pointer; color:var(--muted); margin-top:4px; }
+.juryMarks { pointer-events:none; }
+.juryMarks path { fill:none; stroke:#e07b00; stroke-width:3; vector-effect:non-scaling-stroke; }
+.juryMarks .shade { fill:#122937; fill-opacity:.42; fill-rule:evenodd; stroke:none; }
+#jurySet { margin:12px 0; padding:4px 14px 10px; border:1px solid var(--rule); border-radius:8px; }
+#jurySet legend { padding:0 6px; font-weight:600; }
+#jurySet label { margin:8px 0; }
+#jurySet summary { cursor:pointer; font-size:13px; color:var(--green); }
+#jurySet>button { padding:4px 10px; border:1px solid var(--rule); font-size:13px; }
+#juryError { color:#a32832; } #juryError:empty { display:none; }

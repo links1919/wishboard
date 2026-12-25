@@ -79,6 +79,14 @@ export function propose(dir,edits,{from,note='',who='AI',page}={}) {
   const found = checkAll(bytes);
   return {v:update(dir,st=>add(dir,st,bytes,{来自:base,说明:note,谁:who,did})),from:base,did,...found};
 }
+/** 摆放时换脚：板子已经跟着改好，这一版直接算已确认，用户在第 2 步连同摆放一起看。 */
+export function swapVersion(dir,bytes,{说明,did}) {
+  return update(dir,st=>{
+    const v = add(dir,st,bytes,{来自:st.当前,说明,did});
+    Object.assign(st,{已确认:v,底稿:sha(bytes)});
+    return v;
+  });
+}
 export function use(dir,v) {
   bytesOf(dir,v);
   update(dir,st=>{ st.当前=v; });

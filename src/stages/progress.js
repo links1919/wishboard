@@ -1,6 +1,7 @@
 import { lintIssues, moduleAdvice } from './final-report.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { read, save, lockedSync } from '../util/atomic.js';
 import { load } from '../exam/pack.js';
 import { check, positionedFrame } from '../exam/placement.js';
@@ -55,6 +56,28 @@ function placement(dir, n, add, advise) {
   }
 }
 
+// 摆放时换过的脚（和最初的接法比）。原理图后来又改过的不算。
+function swapped(dir) {
+  const rows = read(path.join(dir,'sch','换脚.json'),[]);
+  if (!rows.length) return [];
+  const net = new Map(read(path.join(dir,'原始网络.json'),[]).flatMap(n=>n.引脚.map(p=>[p,n.网络])));
+  return rows.filter(r=>(net.get(r.pin) ?? null)===r.to);
+}
+
+// 连通、间距和规则检查在大板上要算几秒，页面打开、点确认会连着问。按内容记住最近几份，内容一变就重算。
+const analyzed = new Map();
+function analyze({design,geometry,localPower}) {
+  const key = createHash('sha256').update(JSON.stringify([design,geometry,[...localPower || []]])).digest('hex');
+  const hit = analyzed.get(key) || {};
+  analyzed.delete(key);
+  analyzed.set(key,hit);
+  if (analyzed.size > 4) analyzed.delete(analyzed.keys().next().value);
+  return {
+    get open() { return hit.open ??= connectivity(design,geometry).unconnected; },
+    get errors() { return hit.errors ??= runDrcLite(design,geometry).errors.length; },
+    get lint() { return hit.lint ??= finishLint({design,geometry,localPower}); },
+  };
+}
 function routed(dir,n,add,advise) {
   const start = 'wish route review start --place <板目录>';
   const board = currentBoard(dir,n===5);
@@ -67,23 +90,22 @@ function routed(dir,n,add,advise) {
     if (!ready) { add('已有 PCB 或复查版本',missing,start); return {}; }
     const input = finishInput(dir,board);
     const report = currentReport(dir,input);
-    advise([...lintIssues(finishLint(input),dir),...moduleAdvice(dir)]);
-    const errors = runDrcLite(design,geometry).errors;
-    add('drc-lite 错误为 0',errors.length ? [errors.length+' 处'] : [],cmd);
+    const {lint,errors} = analyze(input);
+    advise([...lintIssues(lint,dir),...moduleAdvice(dir)]);
+    add('drc-lite 错误为 0',errors ? [errors+' 处'] : [],cmd);
     add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
     return {report};
   }
   add('已有复查版本',ready ? [] : missing,start);
-  const open = ready ? connectivity(design,geometry).unconnected : missing;
+  const known = ready && analyze(board), open = ready ? known.open : missing;
   const locks = lockedNets(boardPlan(dir));
   const trunks = boardTrunks(dir).map(net => ({net,connected:!!ready && !open.includes(net),locked:locks.has(net)}));
   const rows = read(path.join(dir,'placement.json')), moved = ready && Array.isArray(rows) ? movedParts(design,rows) : [];
   if (moved.length) advise([{rule:'摆放和布线不同',text:moved.length+' 个器件（'+moved.slice(0,6).join('、')+(moved.length>6?' 等':'')+'）。在这一步挪的不用管；退回改过摆放的，要重新运行 '+start+' 再 pick 新版本'}]);
   add('干线全部布通',ready ? trunks.filter(t => !t.connected).map(t => t.net) : missing,start);
   add('全部网络布通',open,start);
-  const errors = ready && runDrcLite(design,geometry).errors;
-  add('drc-lite 错误为 0',!ready ? missing : errors.length ? [`${errors.length} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
-  if (ready) advise(lintIssues(finishLint(board),dir));
+  add('drc-lite 错误为 0',!ready ? missing : known.errors ? [`${known.errors} 处`] : [],ready ? 'wish route review show --dir <板目录>/review' : start);
+  if (ready) advise(lintIssues(known.lint,dir));
   return {trunks};
 }
 
@@ -108,6 +130,8 @@ export function inspect(dir,n) {
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
   } else if (n <= 3) plan = placement(dir,n,add,advise);
   else routing = routed(dir,n,add,advise);
+  const pins = n>1 ? swapped(dir) : [];
+  if (pins.length) advise([{rule:'换过引脚',text:pins.length+' 个，程序要按 sch/换脚对照.md 写：'+pins.slice(0,6).map(r=>r.name+' 接 '+(r.to ?? '空')).join('、')+(pins.length>6 ? ' 等' : '')}]);
   return { n, name:names[n-1], items, plan, ...routing, ok:items.every(item => item.ok) };
 }
 export function pass(dir,who,expected) {

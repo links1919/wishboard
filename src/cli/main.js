@@ -32,6 +32,16 @@ function helpText(commands) {
   return lines.join('\n');
 }
 
+// 陪审团的 AI 只看自己那份临时拷贝：别的板目录不许碰，也不许开看板、领消息、建新板。
+function fence(copy, cmd, args) {
+  if (['ui', 'new', 'import', 'init'].includes(cmd)) throw new InputError('陪审团只看不改，不能用 ' + cmd);
+  args.forEach((a, i) => {
+    const [, value = args[i + 1] ?? ''] = /^--(?:place|board|dir|work|out)(?:=(.*))?$/.exec(a) || [null, copy];
+    const rel = path.relative(copy, path.resolve(value));
+    if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) throw new InputError('陪审团只能在自己的拷贝里看和试改：' + copy);
+  });
+}
+
 export async function main(argv, io = { stdout: (s) => process.stdout.write(`${s}\n`), stderr: (s) => process.stderr.write(`${s}\n`) }) {
   const commands = await loadCommands();
   const HELP = helpText(commands);
@@ -47,6 +57,7 @@ export async function main(argv, io = { stdout: (s) => process.stdout.write(`${s
     if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') { io.stdout(HELP); return cmd ? 0 : 2; }
     if (!found) throw new InputError(`未知子命令：${cmd}`);
     if (wantsHelp(rest)) { io.stdout(commandHelp(found, rest)); return 0; }
+    if (process.env.WISHBOARD_JURY) fence(process.env.WISHBOARD_JURY, cmd, rest);
     return await found.run(rest, io);
   } catch (e) {
     if (e instanceof InputError) {

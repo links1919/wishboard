@@ -192,6 +192,8 @@ test('出错时原样恢复：坏文件、缺 Unique ID、挪到一半失败', a
   assert.equal(hits,3);
   // 客户端还开着 AI 选件用的临时工程：留在原处并说明，不拦住整件事
   fs.mkdirSync(path.join(dir,'wishboard-check-x'));
+  // AI 写的交接和试摆，下一轮还要用
+  for (const f of ['交接.md','试摆.json','摆放.png']) fs.writeFileSync(path.join(dir,f),f);
   const open = t.mock.method(fs,'renameSync',(a,b)=>{
     if (String(a).endsWith('wishboard-check-x')) throw Object.assign(Error('占用'),{code:'EBUSY',path:a});
     return rename(a,b);
@@ -203,6 +205,8 @@ test('出错时原样恢复：坏文件、缺 Unique ID、挪到一半失败', a
   assert.match(fs.readFileSync(path.join(dir,'改图报告.md'),'utf8'),/wishboard-check-x/);
   assert.deepEqual([fs.existsSync(path.join(dir,'wishboard-check-x')),fs.existsSync(path.join(dir,'改图前-1/wishboard-check-x'))],[true,false]);
   assert.deepEqual([fs.existsSync(path.join(dir,'sch/v1.json')),fs.existsSync(path.join(dir,'改图前-1/sch'))],[true,false]);
+  const has = f=>[fs.existsSync(path.join(dir,f)),fs.existsSync(path.join(dir,'改图前-1',f))];
+  assert.deepEqual(['交接.md','试摆.json','摆放.png'].map(has),[[true,true],[true,true],[false,true]]);
 });
 
 test('已有 PCB 转成五步板：摆放、板框、孔和走线带过来，PCB 清空，丢失内容写进报告', {skip:!!findSkill().notFound}, t=>{

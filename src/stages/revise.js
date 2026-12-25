@@ -261,7 +261,7 @@ function carryChoices(groups,to) {
   }
   return out;
 }
-function carryRoles(old,name) {
+export function carryRoles(old,name) {
   const out = Object.create(null);
   for (const [n,e] of Object.entries(old||{})) if (['AI','作者'].includes(e.来源) && name.has(n)) out[name.get(n)] = e;
   return out;
@@ -382,6 +382,15 @@ function swap(dir,stage,archive) {
   }
 }
 
+// AI 自己写的交接说明、试摆结果和脚本，下一轮还要用：存档里留一份，原处也放一份。看板生成的不放回。
+function keepNotes(dir,archive) {
+  for (const e of fs.readdirSync(archive,{withFileTypes:true})) {
+    const from = path.join(archive,e.name), to = path.join(dir,e.name);
+    if (!e.isFile() || ofBoard.has(e.name) || !/\.(md|json|txt|csv|m?js|py)$/i.test(e.name) || fs.existsSync(to) || fs.statSync(from).size>3*1024**2) continue;
+    try { fs.copyFileSync(from,to,fs.constants.COPYFILE_EXCL); } catch { /* 放不回也不影响这块板，存档里有 */ }
+  }
+}
+
 /**
  * 用改过原理图的 .epro2 更新板目录。返回 { report, step, text }；出错时板目录保持原样。
  * keepGrown：只多接了引脚的网络（例如给 GND 加一颗电容）沿用旧铜，只补新引脚的线；false 则整条重布。
@@ -477,6 +486,7 @@ export function revise(dir,bytes,{board,keepGrown=true}={}) {
         (carried ? '。第 4 步用 wish route review start --place <板目录> --from '+ROUTES+' --tool 补通其余网络，沿用的线不用重画' : '')+'\n'));
       recordSource(stage,path.join(dir,'original.epro2'),clean);
       const left = swap(dir,stage,path.join(dir,report.旧文件));
+      keepNotes(dir,path.join(dir,report.旧文件));
       if (left.length) {
         report.提醒.push(left.join('、')+' 正被别的程序打开，留在原处，不影响这块板');
         save(path.join(dir,'改图报告.md'),Buffer.from(reportText(report)));

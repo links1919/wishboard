@@ -73,7 +73,7 @@ function describe(e) {
   return tool ? '正在读取板子资料' : '正在分析板子和要求';
 }
 
-export function runAI({file,provider,model,effort,access='full',turn},dir,input,progress,signal,launch=spawn) {
+export function runAI({file,provider,model,effort,access='full',turn,env:extra},dir,input,progress,signal,launch=spawn) {
   const codex = provider==='codex';
   const args = codex ? ['exec','--json','--ephemeral','--add-dir',dir]
     : ['-p','--verbose','--output-format','stream-json','--no-session-persistence','--add-dir',dir];
@@ -82,7 +82,7 @@ export function runAI({file,provider,model,effort,access='full',turn},dir,input,
   if (effort) args.push(...(codex ? ['-c','model_reasoning_effort="'+effort+'"'] : ['--effort',effort]));
   if (codex) args.push('-');
   return new Promise((resolve,reject)=>{
-    const env = {...process.env,WISHBOARD_AI_BOARD:path.resolve(dir),WISHBOARD_AI_TURN:turn || ''};
+    const env = {...process.env,...extra,WISHBOARD_AI_BOARD:path.resolve(dir),WISHBOARD_AI_TURN:turn || ''};
     for (const key of Object.keys(env)) if (/^(CODEX_(SESSION|THREAD|TOOL_CALL)_ID|CLAUDECODE)$/.test(key)) delete env[key];
     signal.throwIfAborted();
     const child = launch(file,args,{cwd:root,env,windowsHide:true,detached:!win});

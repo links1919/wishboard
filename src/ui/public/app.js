@@ -411,7 +411,7 @@ function card(message) {
 const boardMoved = board => ['version','routesHash','boardHash','groupHash'].some(k => board[k] !== page.board[k]);
 async function refresh() {
   try {
-    const { live, messages, ai, since, board, done, place, aiArrange, sketches } = await api('state');
+    const { live, messages, ai, since, board, done, place, aiArrange, sketches, jury } = await api('state');
     if (!$('five').hidden) {
       if (connection?.busy && !live.busy) stepStamp=undefined;
       await showStage({poll:true});
@@ -430,6 +430,7 @@ async function refresh() {
     $('ai').classList.remove('closed');
     $('ai').textContent = ai === 'waiting' ? 'AI 在等你说话' : ai === 'busy' ? `AI 正在改（${Math.floor(sec / 60)} 分 ${sec % 60} 秒）` : 'AI 不在，消息会先存着';
     paintLive(live);
+    paintJury(jury);
     const signature = JSON.stringify(messages);
     if (signature === lastHistory) return;
     lastHistory = signature;

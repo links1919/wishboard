@@ -144,10 +144,16 @@ async function showStage({poll,n,action,changes,open} = {}) {
     gate.append(list);
   }
   const active = p.当前 === n && p.步骤[n-1].状态 === '进行中';
-  const next = button(n===5?'确认交付':'确认，继续', async () => {
+  const go = n===5?'确认交付':'确认，继续';
+  const next = button(go, async () => {
     next.disabled = true;
+    next.dataset.sending = 'true';
+    next.textContent = n===5?'正在确认交付…':'正在确认…';
     await stageAction({n,action:'pass'});
-    if (next.isConnected) next.disabled = false;
+    if (!next.isConnected) return;
+    delete next.dataset.sending;
+    next.textContent = go;
+    next.disabled = false;
   });
   next.id='passStep';
   next.disabled=!check.ok || !!connection?.busy;
@@ -156,7 +162,8 @@ async function showStage({poll,n,action,changes,open} = {}) {
     const box=element('section');
     box.className='confirmation';
     const summary=['','已梳理器件分组和关键网络','已摆好主件和接口','小件已就位','小件和布线已完成','终审通过，可以交付'];
-    const note=['','核对器件归属和供电线宽','看看接口朝向和模块间距','看看小件离主件是否够近','重点看供电走线和小件位置','核对交付版本和终审结果'];
+    const note=['','核对器件归属和供电线宽','看看接口朝向和模块间距','看看小件离主件是否够近','重点看供电走线和小件位置','看看走线和供电，核对终审结果'];
+    const pins=check.items.find(i=>i.label==='换过引脚');
     box.append(element('b',check.ok?(n===5?check.report.conclusion:summary[n]):'还有检查项未通过'));
     const tip=element('p');
     tip.id='stepTip';
@@ -172,13 +179,14 @@ async function showStage({poll,n,action,changes,open} = {}) {
       box.append(image);
     }
     const hints=check.items.filter(i=>i.advice).length;
-    box.append(element('p',note[n]+' · '+hints+' 条建议'),next,button('我要改',async()=>{
+    box.append(element('p',note[n]+(pins ? ' · 换过 '+parseInt(pins.detail)+' 个引脚，程序要按新的对照表写' : '')+' · '+hints+' 条建议'),next,button('我要改',async()=>{
       const changes=await question('这一步要怎么改？',{send:'发给 AI'},true);
       if (changes) { await stageAction({n,action:'revise',changes}); notice('已发送修改要求'); }
     }));
     title.after(box);
     paintTip();
     proposalNote();
+    juryNote();
   }
   if (p.步骤[n-1].状态==='已过关') title.after(button('退回这一步',()=>stageAction({n,action:'back'})));
   circuit.hidden = n !== 1;

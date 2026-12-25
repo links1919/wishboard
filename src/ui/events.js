@@ -38,7 +38,7 @@ export const deliverable = row => row.status === 'request' || row.pending;
 // 原理图留言和「重做这一步」也走通知，过关和决定不算留言。
 export function userMessage(row) {
   if (row.pending || row.status !== 'request') return '';
-  if (row.board?.sketch) return row.summary; // 对草稿提的意见，连第几版、选中什么一起送
+  if (row.board?.sketch || row.board?.jury) return row.summary; // 对草稿提的意见、采纳的陪审团意见，连第几版、怎么改一起送
   if (row.kind === 'confirm') {
     const text = row.summary.match(/^(?:针对 [^]*?，|重做第 [1-5] 步，)?用户要求：([^]*)$/)?.[1];
     if (!text) return '';

@@ -75,7 +75,7 @@ function paintSketchBar() {
   $('sketchAsk').hidden = !sketch;
   if (bar.hidden) return;
   const row = sketchRow(sketchAim), at = sketchList.indexOf(row), text = $('sketchLabel');
-  text.replaceChildren(row ? ['第 ' + row.no + ' 版 / 共 ' + info.last + ' 版', sketchClock(row.at), row.cross === undefined ? '' : '交叉 ' + row.cross,
+  text.replaceChildren(row ? [sketch ? '' : '正在取图…', '第 ' + row.no + ' 版 / 共 ' + info.last + ' 版', sketchClock(row.at), row.cross === undefined ? '' : '交叉 ' + row.cross,
     row.vias == null ? '' : '过孔 ' + row.vias, row.missing ? row.missing + ' 个没摆' : ''].filter(Boolean).join(' · ') : '共 ' + info.last + ' 版');
   if (row?.errors) { const bad = element('em', ' · ' + row.errors + ' 处错误'); bad.className = 'worse'; text.append(bad); }
   text.title = row ? '来源 ' + row.from + (row.open == null ? '' : '，试布 ' + row.routedFrom + '：' + (row.open ? '还有 ' + row.open + ' 个网络没连通' : '全部连通') + '，另有接地过孔 ' + row.groundVias + ' 个') : '';

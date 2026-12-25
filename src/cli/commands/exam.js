@@ -42,6 +42,27 @@ async function place([cmd,...args],io) {
     try { io.stdout(files.length>1 ? await tryFiles(path.resolve(a.place),files) : tryFile(path.resolve(a.place),files[0])); return 0; }
     catch (e) { io.stderr(e.message); return 1; }
   }
+  if (cmd==='pins') {
+    const a = parseArgs(args,{values:['place','file','set','note'],flags:['try','apply']});
+    if (!a.place) throw new InputError('需要 --place <板目录>');
+    if (a.apply && a.file) throw new InputError('--apply 按当前摆放写回。先用 place propose 交这版摆放，再运行 place pins --apply');
+    const {planPins,pinsText,applyPins} = await import('../../stages/pins.js');
+    const dir = path.resolve(a.place);
+    try {
+      const plan = planPins(dir,{file:a.file && path.resolve(a.file),wish:a.set && JSON.parse(fs.readFileSync(a.set,'utf8').replace(/^\uFEFF/,''))});
+      io.stdout(pinsText(plan));
+      if (a.try) {
+        const {tryFile} = await import('../../placement/modules.js');
+        io.stdout('换脚后试布：'+tryFile(dir,a.file && path.resolve(a.file),plan.next));
+      }
+      if (a.apply && plan.plan.size) {
+        const done = applyPins(dir,plan.plan,a.note);
+        io.stdout(['已写回原理图 '+done.v+' 和这块板，引脚对照表在 sch/换脚对照.md。汇报时告诉用户换了哪些脚、程序要改哪里',
+          ...done.todo.map(i=>'第 1 步要补：'+i.label+'：'+i.detail+'；'+i.command)].join('\n'));
+      }
+      return 0;
+    } catch (e) { io.stderr(e.message); return 1; }
+  }
   if (['start','check','try'].includes(cmd)) {
     if (args.length && !(cmd === 'check' && args.length === 2 && args[0] === '--zoom' && /^@[A-Z]+\d+(?::[A-Z]+\d+)?$/i.test(args[1]))) {
       throw new InputError('只允许 start、place check [--zoom @C3:F4] 或 place try');
@@ -125,7 +146,7 @@ async function place([cmd,...args],io) {
 
 export const commands = [
   { name: 'exam', summary: '生成离线考场或填写下限基线（组织者用）', usage: ['node bin/wish.js exam pack <副本.epro2> --out <新目录> [--mode A|B|C] [--group] [--hole-edge-mm 数值] [--hole-drill-mm 数值] [--hole-pad-mm 数值]', 'node bin/wish.js exam baseline <空考场目录>'], options: ['--group 默认关；只给弱模型开启分组和自动摆小件，强模型不开。'], examples: ['node bin/wish.js exam pack --help'], run: exam },
-  { name: 'place', summary: '检查、试布、给看板提新摆放或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--place <板目录>] [--zoom @C3:F4]', 'node bin/wish.js place try [--place <板目录> [--file <候选.json>[,<候选2.json>…]]]', 'node bin/wish.js place group --place <目录> [--choose <文件>|--reset]', 'node bin/wish.js place modules --place <板目录> [--file <主件种子.json>] [--out <候选.json>]', 'node bin/wish.js place arrange --place <目录> --file <出发摆放.json> --out <新摆放.json> [--targets <文件>] [--only <主件> [--side top|bottom]] [--redo]', 'node bin/wish.js place move-group --place <目录> --file <摆放> --out <新摆放> --group <主件> (--by dx,dy | --to x,y) [--rotate 90|180|270]', 'node bin/wish.js place propose --place <摆放目录> [--request rN --issue N] [--reason 说明] --file <新摆放.json>', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], options: [
+  { name: 'place', summary: '检查、试布、给看板提新摆放或考后评分', usage: ['node bin/wish.js place start', 'node bin/wish.js place check [--place <板目录>] [--zoom @C3:F4]', 'node bin/wish.js place try [--place <板目录> [--file <候选.json>[,<候选2.json>…]]]', 'node bin/wish.js place pins --place <板目录> [--file <候选.json>] [--set <换法.json>] [--try] [--apply [--note 说明]]', 'node bin/wish.js place group --place <目录> [--choose <文件>|--reset]', 'node bin/wish.js place modules --place <板目录> [--file <主件种子.json>] [--out <候选.json>]', 'node bin/wish.js place arrange --place <目录> --file <出发摆放.json> --out <新摆放.json> [--targets <文件>] [--only <主件> [--side top|bottom]] [--redo]', 'node bin/wish.js place move-group --place <目录> --file <摆放> --out <新摆放> --group <主件> (--by dx,dy | --to x,y) [--rotate 90|180|270]', 'node bin/wish.js place propose --place <摆放目录> [--request rN --issue N] [--reason 说明] --file <新摆放.json>', 'node bin/wish.js place score <placement.json> --pack <目录> [--ref <工程>] [--out <新目录>] [--name <名称>] [--others <清单>]'], options: [
     '考场独立摆：.\\wish.cmd place arrange 直接改 placement.json，检查合法后存快照。',
     '看板改方案：--file 与 --out 一起用，可同一路径，覆盖输出。只检查、不编号、不计次；再用 place propose 提交候选。'
   ], examples: ['node bin/wish.js place check --help'], run: place }

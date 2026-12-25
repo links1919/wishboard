@@ -7,13 +7,14 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { plain, program, runAI } from '../src/ui/ai-process.js';
-import { handoff, live, nextStep, note, pauseAt, saidLog, saveSaid } from '../src/ui/live.js';
+import { handoff, live, nextStep, note, pauseAt, saidLog, saveSaid, spent } from '../src/ui/live.js';
 import { queue } from '../src/ui/events.js';
 import { alive } from '../src/util/atomic.js';
 import { lintIssues } from '../src/stages/final-report.js';
 import { initialize } from '../src/stages/create.js';
 import { choose, updateNets } from '../src/stages/nets.js';
 import { progress } from '../src/stages/progress.js';
+import { stages } from '../src/ui/stages.js';
 import { load } from '../src/exam/pack.js';
 
 const config={provider:'claude',executable:process.execPath,model:'example',effort:'high'};
@@ -160,8 +161,9 @@ test('一板两个视图串行，断开后留给 ui wait，三种暂停模式',a
   second.control({action:'disconnect'});
   await send(a,first,'离线');
   assert.equal(queue(a.dir).list().at(-1).status,'request');
-  for (const [mode,steps] of Object.entries({end:[5],key:[1,2,4,5],all:[1,2,3,4,5]}))
+  for (const [mode,steps] of Object.entries({end:[5],key:[2,5],all:[1,2,3,4,5]}))
     assert.deepEqual([1,2,3,4,5].filter(n=>pauseAt(mode,n)),steps);
+  assert.equal(pauseAt('key',1,true),true,'已有 PCB 的板没有摆放这一步，看懂电路后停');
   fs.writeFileSync(path.join(dir,'板子.json'),JSON.stringify({无需安装孔:true}));
   assert.deepEqual(lintIssues([{id:'WL-MECH-002'},{id:'WL-MECH-003'}],dir),[]);
 });
@@ -177,7 +179,7 @@ test('每次新开对话，要求和取舍靠板子笔记传下去；空文字�
   assert.match(fs.readFileSync(path.join(dir,'笔记.md'),'utf8'),/第 2 步 · 用户：排针都放 上边\n- 第 2 步 · AI：好/);
   assert.match(handoff(dir,ctx,row),/先读板目录的 笔记\.md/);
 });
-test('连上 AI 就自动做第 1 步，只发一次，做完等用户审批',async t=>{
+test('连上 AI 就自动从第 1 步开始，只发一次；选了在摆放停就做到摆放',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-begin-')), old=process.env.WISHBOARD_HOME;
   process.env.WISHBOARD_HOME=path.join(dir,'home');
   const board=path.join(dir,'board');
@@ -193,12 +195,13 @@ test('连上 AI 就自动做第 1 步，只发一次，做完等用户审批',as
   const q=queue(ctx.dir);
   await ai.begin(q);
   assert.equal(q.list().length,0,'没连接时不启动');
-  ai.control({...config,action:'connect'});
+  ai.control({...config,action:'connect',mode:'key'});
   await ai.begin(q);
   await ai.begin(q);
   for (let i=0;i<50 && (ai.status().busy || ai.status().queued);i++) await sleep(50);
   assert.equal(seen.length,1);
-  assert.match(seen[0],/本步目标：把器件归属/);
+  assert.match(seen[0],/从第 1 步连续做到第 2 步[^]*1\. 把器件归属[^]*2\. 这一步决定布线/);
+  assert.doesNotMatch(seen[0],/3\. 小件跟着|stage back/);
   assert.match(fs.readFileSync(path.join(board,'笔记.md'),'utf8'),/第 1 步 · AI：整理好了/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(board,'进度.json'),'utf8')).当前,1);
 });
@@ -208,9 +211,9 @@ test('一口气画完：AI 自己过关往下走，话和取舍记在走到的�
   const board=path.join(dir,'board'), fixture='test/fixtures/adc-module', errors=[];
   fs.mkdirSync(board);
   initialize(board,load(fixture));
-  let prompt, step=async()=>{};
+  let prompt, mode, step=async()=>{};
   const ai=live({placeDir:board,dir:path.join(board,'ui')},async(c,d,text,report)=>{
-    prompt=text;
+    prompt=text; mode=ai.status().mode;
     try { await step(report); } catch (e) { errors.push(e); }
     return {answer:'先停在这里',tokens:1};
   });
@@ -220,16 +223,16 @@ test('一口气画完：AI 自己过关往下走，话和取舍记在走到的�
     fs.rmSync(dir,{recursive:true,force:true});
   });
   const q=queue(path.join(board,'ui')), stage=()=>progress(board).当前;
-  const go=async mode=>{
-    ai.control({...config,action:'connect',mode});
+  const go=async pause=>{
+    ai.control({...config,action:'connect',mode:pause});
     ai.enqueue(q,(await q.notify('继续',{stage:stage()})).id);
     for (let i=0;i<200 && (ai.status().busy || ai.status().queued);i++) await sleep(50);
     assert.deepEqual(errors,[]);
     ai.control({action:'disconnect'});
   };
-  await assert.rejects(nextStep(board),/一口气画完/);
-  step=()=>assert.rejects(nextStep(board),/一口气画完/);
-  await go('key');
+  await assert.rejects(nextStep(board),/看板上连接的 AI/);
+  step=()=>assert.rejects(nextStep(board),/第 1 步要等用户/);
+  await go('all');
   assert.doesNotMatch(prompt,/stage next/);
   assert.equal(stage(),1);
   step=async report=>{
@@ -242,11 +245,65 @@ test('一口气画完：AI 自己过关往下走，话和取舍记在走到的�
     report('正在说话',{said:'开始摆小件'});
     await assert.rejects(nextStep(board),/成员/);
   };
-  await go('end');
+  fs.mkdirSync(path.join(board,'sch'));
+  fs.writeFileSync(path.join(board,'sch/可换脚.json'),'[{"ref":"U1","pins":["1","2"]}]');
+  await go(); // 不选就是一口气画完
+  assert.equal(mode,'end');
+  assert.match(prompt,/第 2 步用 place pins/);
   assert.match(prompt,/连续做到第 5 步[^]*stage next[^]*1\. 把器件归属[^]*5\. 终审通过即可/);
   assert.equal(typeof JSON.parse(prompt.split('\n').at(-1)),'object','板子数据没有被截断');
   assert.equal(stage(),3);
   assert.deepEqual(saidLog(board).slice(-2).map(r=>[r.step,r.text]),[[3,'开始摆小件'],[3,'先停在这里']]);
   assert.match(fs.readFileSync(path.join(board,'笔记.md'),'utf8'),/第 1 步 · AI：小电阻都归 U1\n- 第 2 步 · AI：芯片放中间\n- 第 3 步 · AI：先停在这里/);
-  await assert.rejects(nextStep(board),/一口气画完/);
+  await assert.rejects(nextStep(board),/看板上连接的 AI/);
+  // 每一段都记了用时和用量，页面显示累计。
+  const total=spent(board);
+  assert.deepEqual(total.rounds.map(r=>[r.from,r.to,r.tokens]),[[1,1,1],[1,3,1]]);
+  assert.equal(total.tokens,2);
+  assert.ok(total.ms>=0);
+});
+test('摆放好也停一次：给用户看，确认后小件、布线、检查在同一个对话里做完',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wish-key-')), old=process.env.WISHBOARD_HOME;
+  process.env.WISHBOARD_HOME=path.join(dir,'home');
+  const board=path.join(dir,'board'), fixture='test/fixtures/adc-module', errors=[];
+  fs.mkdirSync(board);
+  initialize(board,load(fixture));
+  let prompt, step;
+  const ai=live({placeDir:board,dir:path.join(board,'ui')},async(c,d,text)=>{
+    prompt=text;
+    try { await step(); } catch (e) { errors.push(e); }
+    return {answer:'停在这里',tokens:1};
+  });
+  t.after(()=>{
+    ai.close();
+    if (old==null) delete process.env.WISHBOARD_HOME; else process.env.WISHBOARD_HOME=old;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const q=queue(path.join(board,'ui')), stage=()=>progress(board).当前;
+  const go=async()=>{
+    ai.control({...config,action:'connect',mode:'key'});
+    ai.enqueue(q,(await q.notify('继续',{stage:stage()})).id);
+    for (let i=0;i<200 && (ai.status().busy || ai.status().queued);i++) await sleep(50);
+    assert.deepEqual(errors,[]);
+    ai.control({action:'disconnect'});
+  };
+  fs.mkdirSync(path.join(board,'sch'));
+  fs.writeFileSync(path.join(board,'sch/可换脚.json'),'[{"ref":"U1","pins":["1","2"]}]');
+  step=async()=>{
+    updateNets(board,{...Object.fromEntries(['$2N42','$2N43','$2N45','$2N46','$2N49','$2N52'].map(n=>[n,{角色:'局部电源'}])),MCLK:{角色:'时钟'}});
+    choose(board,{R13:'U1',R14:'U1',R21:'U1',R22:'U1',C90:'U1'});
+    assert.match(await nextStep(board,'归属定了'),/进入第 2 步/);
+    fs.copyFileSync(path.join(fixture,'起点.json'),path.join(board,'placement.json'));
+    await assert.rejects(nextStep(board),/第 2 步要等用户在看板确认/);
+  };
+  await go();
+  assert.match(prompt,/place pins/);
+  assert.equal(stage(),2,'摆好了也停着，等用户看');
+  await stages({placeDir:board},q,{action:'pass',n:2});
+  await q.take(q.list().at(-1).id);
+  step=async()=>assert.rejects(nextStep(board),/不能过关/);
+  await go();
+  assert.match(prompt,/从第 3 步连续做到第 5 步[^]*3\. 小件跟着[^]*建议用户退回第 2 步[^]*5\. 终审通过即可/);
+  assert.doesNotMatch(prompt,/place pins|stage back/);
+  assert.equal(typeof JSON.parse(prompt.split('\n').at(-1)),'object','板子数据没有被截断');
 });

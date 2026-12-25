@@ -7,7 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRunLog, jsonFromOutput, quoteArg, nextNumber } from '../src/client/runlog.js';
 import { readZip, writeZip } from '../src/client/zip.js';
-import { versionAtLeast, clientUnavailable, CLIENT_MISSING_TEXT, connect } from '../src/client/index.js';
+import { versionAtLeast, clientUnavailable, CLIENT_MISSING_TEXT, connect, sendParts } from '../src/client/index.js';
 import { chainSegments } from '../src/client/readback.js';
 import { editBlockText, planBlockHoles } from '../src/blocks/holes.js';
 
@@ -147,4 +147,17 @@ test('wish block holes：把回读的钻孔写进块文件对应焊盘那一行�
   const again = planBlockHoles(holes, { blocks: new Map([['usb-demo', { file: usb.file, block: j }], ['sw-demo', lib.blocks.get('sw-demo')]]) });
   assert.deepEqual(again.blocks.find((b) => b.id === 'usb-demo').throughHole.add, []);
   assert.equal(editBlockText(text, again.blocks.find((b) => b.id === 'usb-demo')).text, text, '第二次写回不改文件');
+});
+
+test('大工程分段送进客户端：每段都接得上，拼回来一个字节不差', async () => {
+  const bytes = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 37) % 256)), sent = [];
+  const run = code => new Function(code)();
+  const code = sendParts(bytes, '板子.epro2', (i, program) => { sent.push(i); assert.equal(run(program), i); }, 1000);
+  assert.ok(sent.length > 5);
+  const file = run(code + '\nreturn f;');
+  assert.equal(file.name, '板子.epro2');
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
+  assert.equal(Object.keys(globalThis).some(k => k.startsWith('wishboard_')), false, '用完就清掉');
+  assert.throws(() => sendParts(bytes, 'x', (i, program) => { if (i !== 1) run(program); }, 1000), /前一段没有留下/);
+  for (const k of Object.keys(globalThis)) if (k.startsWith('wishboard_')) delete globalThis[k];
 });

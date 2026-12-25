@@ -148,15 +148,15 @@ function preview(data,groups,rows) {
   return arrange(data,rows,groups,{timeout:0});
 }
 
-export function tryOne(dir,file=path.join(dir,'placement.json')) {
-  const data = load(dir), groups = read(path.join(dir,'分组.json'));
+export function tryOne(dir,file=path.join(dir,'placement.json'),data=load(dir)) {
+  const groups = read(path.join(dir,'分组.json'));
   const {rows} = preview(data,groups,candidateInput(dir,data,file)), errors = check(data,rows);
   if (errors.length) return {errors};
   const {飞线交叉:cross} = wires(buildContext(positionedFrame(data,rows).ex));
   return {errors,cross,board:boardTrial(data,groups,rows,read(path.join(dir,'电路要点.json'))?.网络,{thorough:true})};
 }
-export function tryFile(dir,file) {
-  const {errors,cross,board} = tryOne(dir,file);
+export function tryFile(dir,file,data) {
+  const {errors,cross,board} = tryOne(dir,file,data);
   if (errors.length) throw Error(errors.join('；'));
   return trialText(board)+'\n飞线交叉 '+cross;
 }

@@ -321,12 +321,13 @@ async function refresh() {
     $('ai').textContent = '看板已关闭。双击 wishboard 文件夹里的“打开看板.cmd”，在最近的板子里点它就能接着用。';
     return;
   }
-  const { live, sch:next } = data;
+  const { live, sch:next, jury } = data;
   $('ai').classList.remove('closed');
   if (!live.connected) { document.body.classList.add('away'); $('ai').textContent = 'AI 没连，要求会先存着'; }
   const before = sch, was = connection && [connection.busy, connection.queued, connection.connected].join();
   sch = next;
   paintLive(live);
+  if (sheet) paintJury(jury);
   const born = before && !before.board && sch.board;
   // 一口气画完时 AI 自己过了第 0 步，页面跟着去看板。
   if (born && !busy) return act(async () => { const { url, step } = await api('goto', { n:sch.board.step }); location.assign(url + '#' + step); });
