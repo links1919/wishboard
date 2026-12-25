@@ -8,7 +8,7 @@ import { measureRouting } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
 import { verifyChainTopology } from './plan.js';
 import { search } from './astar.js';
-import { buildPieces } from './post.js';
+import { buildPieces, segsByLayer } from './post.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -108,9 +108,7 @@ function tryEliminateJumperLocal(S, inf, islandsOf, jumper, targetLayer) {
       }
     }
     if (!res.ok) return null;
-    const sameNetByLayer = { 1: [], 2: [] };
-    for (const o of copper) if (o.kind === 'track' && sameNetByLayer[o.layers[0]]) sameNetByLayer[o.layers[0]].push([o.shape.a, o.shape.b]);
-    const pieces = buildPieces(S, P, res, { sameNetByLayer });
+    const pieces = buildPieces(S, P, res, { sameNetByLayer: segsByLayer(copper) });
     return {
       tracks: [...keptTracks, ...pieces.tracks],
       vias: [...keptVias, ...pieces.vias],
@@ -134,6 +132,7 @@ export function eliminateVias(S, {
   const eligible = (n) => {
     if (allowSet && !allowSet.has(n)) return false;
     if (compiledPlan && compiledPlan.locks.has(n)) return false;
+    if (info.get(n)?.planeCost) return false; // 接内层整层铜的孔不是换层，不消
     const r = results.get(n);
     const cu = S.auto.get(n);
     return r && r.status === 'routed' && cu && cu.vias.length > 0;
@@ -181,7 +180,7 @@ export function eliminateVias(S, {
 
     for (const j of shortList) {
       const inf = info.get(j.net);
-      const keepL = 3 - j.layer;
+      const keepL = j.primaryLayer;
       if (!inf.layers.includes(keepL)) continue;
       const vKey = `${r1(j.v1.at[0])},${r1(j.v1.at[1])}-${r1(j.v2.at[0])},${r1(j.v2.at[1])}`;
       if (!(inf.hasChains || inf.hasWaypoints)) {
@@ -195,9 +194,8 @@ export function eliminateVias(S, {
       .sort((a, b) => (S.auto.get(a).vias.length - S.auto.get(b).vias.length) || byName(a, b));
     for (const net of otherNets) {
       const inf = info.get(net);
-      const pref = inf.prefLayer === 2 ? [2, 1] : [1, 2];
+      const pref = [...inf.layers].sort((a, b) => (b === inf.prefLayer) - (a === inf.prefLayer));
       for (const L of pref) {
-        if (!inf.layers.includes(L)) continue;
         candidates.push({ key: `net:${net}:L${L}`, kind: 'net', net, targetLayer: L });
       }
     }

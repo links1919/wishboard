@@ -1,16 +1,20 @@
 // A* 寻路（Hart、Nilsson、Raphael 1968；网格上的 Lee 1961 思路）：
 //   - 状态 =（层，格子，进入这一格时的方向）。方向 8 个，另有 NONE（起点、过孔落点）；
 //   - 一步最多转 45°：从方向 d 只能走 d-1、d、d+1，所以路径天然是 45° 倒角（WL-RTE-010），不会出现 90° 直角；
-//   - 换层 = 在同一格打过孔，代价高（params.cost.via；连接器本体下方另加重罚，避免违反 WL-MECH-004），落到另一层后方向重新任选；
+//   - 换层 = 在同一格打过孔（通孔，可以换到任一允许的层），代价高（params.cost.via；连接器本体下方另加重罚，避免违反 WL-MECH-004），落到另一层后方向重新任选；
 //   - 多起点、多终点：起点是整棵已连好的树，终点是剩下所有岛，先到哪个岛就连哪个（自然形成 T 形连接）；
+//   - 内层整层铺着本网络时（P.planeCost），在哪里打下一个孔就算接到了，和连到别的岛比代价；
 //   - 启发函数：到最近目标岛外接框的八方向距离，代价系数 ≥ 1，所以可采纳；
 //   - 三种模式：strict（只走能走的格子）、soft（允许穿过工具已布的走线，加重罚——拆线重布用）、
 //     diag（还允许穿过固定障碍，只有板边和禁布区不能穿——失败诊断用；穿过工具走线按 softCross 计，穿过固定障碍按 diagCross 计）。
 import { FREE, MULTI, HARD, HARD_GND } from './grid.js';
 import { DX, DY } from './space.js';
+import { dist } from '../geom/index.js';
 
 export const NONE = 8;
 const SQ2 = Math.SQRT2;
+/** 接到内层整层铜的终点：不在某个格子上，任何能打孔的地方都行。 */
+export const PLANE = Object.freeze({ mask: 0xff, cost: 0, stub: null, pad: null, island: -1, plane: true });
 const DX8 = new Int8Array(DX);
 const DY8 = new Int8Array(DY);
 // 从方向 d（0..7）一步最多转 45° 允许的下一个方向，严格按升序排列以保持与 0..7 扫描完全一致的同分打破顺序
@@ -71,13 +75,17 @@ function hitsOtherConnectorBody(S, ownConn, c) {
   return !ownConn[bz];
 }
 
+/** 每 mil 的层罚分：外层优先，内层略贵。 */
+const layerPenalty = (C, L) => (L === 2 ? C.bottom : L === 1 ? 0 : C.inner);
+const layerDirections = (S) => new Map(S.grid.layers.map((L) => [L, S.layerConfig(L).direction]));
+
 /**
  * 单格各项规则罚分明细（未乘步长、未乘 sensitive 系数）。搜索和 --explain 共用，保证口径完全一致。
  *   WL-RTE-005 底层加罚；WL-RTE-003 离板边 < 40 mil、平行于板边且 < 80 mil 加罚；
  *   WL-MECH-004 连接器固定脚 40 mil 内、连接器本体下方（只罚不接这个连接器的网络）加罚；穿过别的块外框加罚。
  */
 export function cellPenalties(S, P) {
-  const G = S.grid; const nx = G.nx; const N = G.N; const step = G.step; const W = G.W; const H = G.H;
+  const G = S.grid; const nx = G.nx; const step = G.step; const W = G.W; const H = G.H;
   const C = S.p.cost;
   const half = P.w / 2;
   const edgeNear = S.p.edgeNear; const edgePar = S.p.edgeParallel;
@@ -86,14 +94,13 @@ export function cellPenalties(S, P) {
   const own = P.own || new Uint8Array(1);
   const ownConn = P.ownConn || (P.net && S.ownConnectors ? S.ownConnectors(P.net) : new Uint8Array(1));
   const fixDist = S.fixDist; const blockZone = S.blockZone;
-  const prefLayer = P.prefLayer === 1 || P.prefLayer === 2 ? P.prefLayer : 0;
-  const dir1 = S.layerConfig ? S.layerConfig(1).direction : 'any';
-  const dir2 = S.layerConfig ? S.layerConfig(2).direction : 'any';
+  const prefLayer = P.prefLayer || 0;
+  const dirs = layerDirections(S);
   const corridorMask = P.corridorMask || null;
   const softAvoidMask = P.softAvoidMask || null;
   return (c, L, d) => {
     const x = (c % nx) * step; const y = ((c - (c % nx)) / nx) * step;
-    const bottom = L === 2 ? C.bottom * sens : 0;
+    const bottom = layerPenalty(C, L) * sens;
     const edgeN = Math.min(x, y, W - x, H - y) - half < edgeNear ? C.edgeNear * sens : 0;
     let edgeP = 0;
     if (d === 0 || d === 4) { if (Math.min(y, H - y) - half < edgePar) edgeP = C.edgeParallel * sens; } else if (d === 2 || d === 6) { if (Math.min(x, W - x) - half < edgePar) edgeP = C.edgeParallel * sens; }
@@ -103,12 +110,12 @@ export function cellPenalties(S, P) {
     const otherBlk = b && !own[b] ? C.otherBlock * sens : 0;
     const ownBlk = b && own[b] ? C.ownBlock * sens : 0;
     const wrongLayer = prefLayer && L !== prefLayer ? C.wrongLayer : 0;
-    const layDir = L === 1 ? dir1 : dir2;
+    const layDir = dirs.get(L);
     let wrongDir = 0;
     if (layDir === 'h' && (d === 2 || d === 6)) wrongDir = C.wrongDir;
     else if (layDir === 'v' && (d === 0 || d === 4)) wrongDir = C.wrongDir;
     const corridorOut = corridorMask && !corridorMask[c] ? C.corridorOut : 0;
-    const avoidSoft = softAvoidMask && softAvoidMask[(L - 1) * N + c] ? C.avoidSoft : 0;
+    const avoidSoft = softAvoidMask && softAvoidMask[G.off(L) + c] ? C.avoidSoft : 0;
     return {
       bottom, edgeNear: edgeN, edgeParallel: edgeP, connectorFix: connFix, connectorBody: connBody,
       otherBlock: otherBlk, ownBlock: ownBlk,
@@ -126,7 +133,7 @@ export function viaBodyPenalty(S, P, c) {
  * 代价系数（每 mil 走线）：1 + 规则罚分 + 规划软约束罚分。搜索和后处理（拉直、正交化比较代价）共用。
  */
 export function costFactor(S, P) {
-  const G = S.grid; const nx = G.nx; const N = G.N; const step = G.step; const W = G.W; const H = G.H;
+  const G = S.grid; const nx = G.nx; const step = G.step; const W = G.W; const H = G.H;
   const C = S.p.cost;
   const half = P.w / 2;
   const edgeNear = S.p.edgeNear; const edgePar = S.p.edgeParallel;
@@ -135,14 +142,13 @@ export function costFactor(S, P) {
   const own = P.own || new Uint8Array(1);
   const ownConn = P.ownConn || (P.net && S.ownConnectors ? S.ownConnectors(P.net) : new Uint8Array(1));
   const fixDist = S.fixDist; const blockZone = S.blockZone;
-  const prefLayer = P.prefLayer === 1 || P.prefLayer === 2 ? P.prefLayer : 0;
-  const dir1 = S.layerConfig ? S.layerConfig(1).direction : 'any';
-  const dir2 = S.layerConfig ? S.layerConfig(2).direction : 'any';
+  const prefLayer = P.prefLayer || 0;
+  const dirs = layerDirections(S);
   const corridorMask = P.corridorMask || null;
   const softAvoidMask = P.softAvoidMask || null;
   return (c, L, d) => {
     const x = (c % nx) * step; const y = ((c - (c % nx)) / nx) * step;
-    let pen = L === 2 ? C.bottom : 0;
+    let pen = layerPenalty(C, L);
     if (Math.min(x, y, W - x, H - y) - half < edgeNear) pen += C.edgeNear;
     if (d === 0 || d === 4) { if (Math.min(y, H - y) - half < edgePar) pen += C.edgeParallel; } else if (d === 2 || d === 6) { if (Math.min(x, W - x) - half < edgePar) pen += C.edgeParallel; }
     if (fixDist[c] < zone) pen += C.connectorFix;
@@ -151,19 +157,19 @@ export function costFactor(S, P) {
     if (b) pen += own[b] ? C.ownBlock : C.otherBlock;
     let planPen = 0;
     if (prefLayer && L !== prefLayer) planPen += C.wrongLayer;
-    const layDir = L === 1 ? dir1 : dir2;
+    const layDir = dirs.get(L);
     if (layDir === 'h' && (d === 2 || d === 6)) planPen += C.wrongDir;
     else if (layDir === 'v' && (d === 0 || d === 4)) planPen += C.wrongDir;
     if (corridorMask && !corridorMask[c]) planPen += C.corridorOut;
-    if (softAvoidMask && softAvoidMask[(L - 1) * N + c]) planPen += C.avoidSoft;
+    if (softAvoidMask && softAvoidMask[G.off(L) + c]) planPen += C.avoidSoft;
     return 1 + pen * sens + planPen;
   };
 }
 
 /** 搜索用的大数组：每个网格只分配一次，用代数（gen 步进 2：open = gen、closed = gen + 1）合并状态标记，减少内存占用和随机访存。 */
 function arrays(S, needRun = false, needVias = false) {
-  const n = 2 * S.grid.N * 9;
-  const n2 = 2 * S.grid.N;
+  const n2 = S.grid.size;
+  const n = n2 * 9;
   if (!S._arr || S._arr.n !== n) {
     S._arr = {
       n,
@@ -190,6 +196,28 @@ function arrays(S, needRun = false, needVias = false) {
   return S._arr;
 }
 
+/** 在 searchOnce 上加孔间距：避开同网络已有的孔（P.vias），一条线上自己打的孔之间也要留够。参数和返回见 searchOnce。 */
+export function search(S, P) {
+  let ban = S.banHoles(P.vias || [], P.hardAvoidVia);
+  let expanded = 0;
+  for (let guard = 0; ; guard += 1) {
+    const res = searchOnce(S, { ...P, hardAvoidVia: ban });
+    expanded += res.expanded;
+    const c = res.ok && guard < 8 ? crowdedHole(S, res.nodes) : -1;
+    if (c < 0) return { ...res, expanded };
+    const own = ban ? ban[c] : 0;
+    ban = S.banHoles([{ shape: { c: S.grid.xy(c) } }], ban);
+    ban[c] = own;
+  }
+}
+
+/** 路径上后面的孔离它太近的那个孔；没有返回 -1。 */
+function crowdedHole(S, nodes) {
+  const cells = nodes.filter((n, k) => k && n.L !== nodes[k - 1].L).map((n) => n.c);
+  const pitch = S.holePitch() - 0.01;
+  return cells.find((c, i) => cells.slice(i + 1).some((q) => dist(S.grid.xy(c), S.grid.xy(q)) < pitch)) ?? -1;
+}
+
 /**
  * @param {import('./space.js').Space} S
  * @param {object} P 问题：
@@ -198,14 +226,15 @@ function arrays(S, needRun = false, needVias = false) {
  *   mode: 'strict' | 'negotiate' | 'soft' | 'diag'，limit：最多展开状态数
  * @returns {{ok, cost, nodes: Array<{L, c, d}>, source, target, expanded, aborted}}
  */
-export function search(S, P) {
+function searchOnce(S, P) {
   const G = S.grid; const N = G.N; const nx = G.nx; const ny = G.ny; const step = G.step;
   const W = G.W; const H = G.H;
-  const lay1Cfg = S.layerConfig ? S.layerConfig(1) : { role: 'signal', direction: 'any', maxRunMil: null };
-  const lay2Cfg = S.layerConfig ? S.layerConfig(2) : { role: 'gnd-priority', direction: 'any', maxRunMil: null };
-  const maxRun1 = Number(lay1Cfg.maxRunMil) > 0 ? Number(lay1Cfg.maxRunMil) : 0;
-  const maxRun2 = Number(lay2Cfg.maxRunMil) > 0 ? Number(lay2Cfg.maxRunMil) : 0;
-  const trackRun = !P.ground && (maxRun1 > 0 || maxRun2 > 0);
+  // 以下按层序 li（网格里第几层）取值
+  const layerIds = G.layers;
+  const nl = layerIds.length;
+  const layCfg = layerIds.map((L) => S.layerConfig(L));
+  const maxRun = layCfg.map((cfg) => (Number(cfg.maxRunMil) > 0 ? Number(cfg.maxRunMil) : 0));
+  const trackRun = !P.ground && maxRun.some((v) => v > 0);
   const hasMaxVias = !P.ground && P.maxVias !== null && P.maxVias !== undefined;
   const A = arrays(S, trackRun, hasMaxVias);
   const { g: gs, par, tag, tStamp, tIdx, runLen, viaCnt, heap } = A;
@@ -222,8 +251,7 @@ export function search(S, P) {
   const softMode = mode === 'soft';
   const diagMode = mode === 'diag';
   const C = S.p.cost;
-  const layer1Ok = P.layers.includes(1);
-  const layer2Ok = P.layers.includes(2);
+  const layerOk = layerIds.map((L) => P.layers.includes(L));
   const limit = P.limit || (negMode && S.p.negLimit ? S.p.negLimit : S.p.maxExpansions);
   const hWeight = negMode ? (Number(P.hWeight || S.p.negHWeight) || 1.25) : 1.000001;
   const cellOk = P.cellOk || null;
@@ -281,20 +309,19 @@ export function search(S, P) {
   }
   const viaDensity = (!ground && C.viaDensity > 0 && S.viaDensity) ? S.viaDensity : null;
   const penViaDensity = viaDensity ? C.viaDensity : 0;
-  const prefLayer = P.prefLayer === 1 || P.prefLayer === 2 ? P.prefLayer : 0;
-  const penWrongLayer = prefLayer ? C.wrongLayer : 0;
-  const dirInt1 = lay1Cfg.direction === 'h' ? 1 : lay1Cfg.direction === 'v' ? 2 : 0;
-  const dirInt2 = lay2Cfg.direction === 'h' ? 1 : lay2Cfg.direction === 'v' ? 2 : 0;
+  const penWrongLay = layerIds.map((L) => (P.prefLayer && L !== P.prefLayer ? C.wrongLayer : 0));
+  const dirInt = layCfg.map((cfg) => (cfg.direction === 'h' ? 1 : cfg.direction === 'v' ? 2 : 0));
   const penWrongDir = C.wrongDir || 0;
   const penCorridorOut = corridorMask ? (C.corridorOut || 0) : 0;
   const penAvoidSoft = softAvoidMask ? (C.avoidSoft || 0) : 0;
+  const viaInSoftAvoid = (c) => { for (let k = c; k < G.size; k += N) if (softAvoidMask[k]) return true; return false; };
   const penMaxRunOver = C.maxRunOver || 20;
   const maxViasLimit = hasMaxVias ? Number(P.maxVias) : Infinity;
   const usedViasInit = hasMaxVias ? (Number(P.usedVias) || 0) : 0;
   const penMaxViasOver = C.maxViasOver || 2500;
-  const layerEntry1 = P.layerEntryCost ? (P.layerEntryCost[1] || 0) : 0;
-  const layerEntry2 = P.layerEntryCost ? (P.layerEntryCost[2] || 0) : 0;
-  const penBottom = C.bottom; const penEdgeNear = C.edgeNear; const penEdgePar = C.edgeParallel;
+  const layerEntry = layerIds.map((L) => (P.layerEntryCost ? (P.layerEntryCost[L] || 0) : 0));
+  const penLay = layerIds.map((L) => layerPenalty(C, L));
+  const penEdgeNear = C.edgeNear; const penEdgePar = C.edgeParallel;
   const penConnFix = C.connectorFix; const penConnBody = C.connectorBody;
   const penOwnBlk = C.ownBlock; const penOtherBlk = C.otherBlock;
   const turnCost = C.turn; const diagStep = step * SQ2 * C.diagonal;
@@ -303,26 +330,26 @@ export function search(S, P) {
   const softCrossCost = C.softCross;
   const diagCrossCost = C.diagCross;
 
-  // 目标表按整数 lc = (L - 1) * N + c 建索引，热循环中 O(1) 查数组、零字符串分配；
+  // 目标表按整数 lc = 层序 × N + c 建索引，热循环中 O(1) 查数组、零字符串分配；
   // 同时记录哪些层存在目标端点，用于层感知可采纳启发（目标全在另一层时至少还要付 1 个 viaCost）
   const tList = [];
-  let hasTargetL1 = false;
-  let hasTargetL2 = false;
+  const hasTarget = layerIds.map(() => false);
   for (const [k, t] of P.targets) {
     const colon = k.indexOf(':');
     const tL = Number(k.slice(0, colon));
     const tc = Number(k.slice(colon + 1));
-    if (tL === 1) hasTargetL1 = true;
-    else if (tL === 2) hasTargetL2 = true;
-    const tlc = (tL - 1) * N + tc;
+    const tlc = G.off(tL) + tc;
+    hasTarget[(tlc - tc) / N] = true;
     tStamp[tlc] = openGen;
     tIdx[tlc] = tList.length;
     tList.push(t);
   }
-  const hLayer1 = hasTargetL1 ? 0 : (P.allowVia ? P.viaCost : 0);
-  const hLayer2 = hasTargetL2 ? 0 : (P.allowVia ? P.viaCost : 0);
+  const planeCost = P.planeCost > 0 ? P.planeCost : 0;
+  const contact = planeCost && S.planeContacts.get(P.net);
+  const hLayer = hasTarget.map((has) => (has || planeCost || !P.allowVia ? 0 : P.viaCost));
 
-  const boxes = P.boxes;
+  // 内层整层铜处处可接，启发函数只能取 0（目标框 = 整板）
+  const boxes = planeCost ? [{ i1: 0, i2: nx - 1, j1: 0, j2: ny - 1 }] : P.boxes;
   // 斜走一格的代价是 √2 × cost.diagonal 格长；超过 2 时斜走不如两步直走，按 2 算，启发函数仍然不高估
   const d2m1 = Math.min(SQ2 * C.diagonal, 2) - 1;
   const bLen = boxes.length;
@@ -343,7 +370,8 @@ export function search(S, P) {
   const sources = P.sources;
   for (let k = 0; k < sources.length; k += 1) {
     const s = sources[k];
-    const st = (((s.L - 1) * N) + s.c) * 9 + NONE;
+    const sOff = G.off(s.L);
+    const st = (sOff + s.c) * 9 + NONE;
     if (tag[st] === openGen && gs[st] <= s.cost) continue;
     tag[st] = openGen; gs[st] = s.cost; par[st] = -1 - k;
     if (trackRun) runLen[st] = 0;
@@ -365,8 +393,7 @@ export function search(S, P) {
         if (o < hVal) hVal = o;
       }
     }
-    const hL = s.L === 1 ? hLayer1 : hLayer2;
-    heap.push(s.cost + (hVal + hL) * hWeight, st);
+    heap.push(s.cost + (hVal + hLayer[sOff / N]) * hWeight, st);
   }
 
   let goalG = Infinity; let goalS = -1; let goalT = null;
@@ -381,8 +408,9 @@ export function search(S, P) {
     const gcur = gs[s];
     const d = s % 9;
     const lc = (s - d) / 9;
-    const L = lc >= N ? 2 : 1;
-    const c = L === 2 ? lc - N : lc;
+    const li = lc < N ? 0 : (lc / N) | 0;
+    const off = li * N;
+    const c = lc - off;
     if (tStamp[lc] === openGen) {
       const t = tList[tIdx[lc]];
       if (d === NONE || ((t.mask >> d) & 1)) {
@@ -395,14 +423,13 @@ export function search(S, P) {
     const dirs = NEXT_DIRS[d];
     const dirCount = dirs.length;
     const i = c % nx; const j = (c - i) / nx;
-    const off = L === 2 ? N : 0;
-    const penL = L === 2 ? penBottom : 0;
-    const wrongLayL = (prefLayer && L !== prefLayer) ? penWrongLayer : 0;
-    const layDirInt = L === 1 ? dirInt1 : dirInt2;
-    const maxRunL = L === 1 ? maxRun1 : maxRun2;
+    const penL = penLay[li];
+    const wrongLayL = penWrongLay[li];
+    const layDirInt = dirInt[li];
+    const maxRunL = maxRun[li];
     const curRun = trackRun ? runLen[s] : 0;
     const curVias = hasMaxVias ? viaCnt[s] : 0;
-    const hLayerL = L === 1 ? hLayer1 : hLayer2;
+    const hLayerL = hLayer[li];
     for (let di = 0; di < dirCount; di += 1) {
       const nd = dirs[di];
       if (srcMask !== 0xff && !((srcMask >> nd) & 1)) continue;
@@ -493,10 +520,20 @@ export function search(S, P) {
       heap.push(ng + (hVal + hLayerL) * hWeight, ns);
     }
     // 换层：起点可以直接打孔；过孔落点不能马上再打一个；连接器本体下方打孔加重罚（WL-MECH-004）
-    if (P.allowVia && !(d === NONE && ps >= 0)) {
-      const L2 = 3 - L;
-      if (L2 === 1 ? !layer1Ok : !layer2Ok) continue;
-      const k2 = (L2 === 2 ? N : 0) + c;
+    if (planeCost && !(d === NONE && ps >= 0) && !(hardAvoidVia && hardAvoidVia[c]) && !(avoidVia && avoidVia.has(c))) {
+      const v = negMode ? vFixed[c] : vLive[c];
+      const lv = negMode && respectLive ? vLive[c] : v;
+      let extra = (v === FREE || v === code) && (lv === FREE || lv === code) ? 0 : -1;
+      if (extra < 0 && !strictMode && !negMode && (vFixed[c] === FREE || vFixed[c] === code)) extra = softCrossCost * step;
+      if (extra >= 0 && contact(i * step, j * step)) {
+        let viaTotal = planeCost + extra + (hasConnectors && bodyZone[c] ? viaBodyCost : 0) + (viaDensity ? viaDensity[c] * penViaDensity : 0);
+        if (negMode) viaTotal = (viaTotal + histVia[c] * histStepScale * 6) * (1 + pFacScale * presentVia[c]);
+        if (gcur + viaTotal < goalG - 1e-9) { goalG = gcur + viaTotal; goalS = s; goalT = PLANE; }
+      }
+    }
+    if (P.allowVia && !(d === NONE && ps >= 0)) for (let li2 = 0; li2 < nl; li2 += 1) {
+      if (li2 === li || !layerOk[li2]) continue;
+      const k2 = li2 * N + c;
       if ((hardAvoidVia && hardAvoidVia[c]) || (hardAvoidTrack && hardAvoidTrack[k2])) continue;
       if ((avoidTrack && avoidTrack.has(k2)) || (avoidVia && avoidVia.has(c))) continue;
       let extra = 0;
@@ -529,8 +566,8 @@ export function search(S, P) {
       const viaBase = P.viaCost
         + (hasConnectors && bodyZone[c] ? viaBodyCost : 0)
         + (viaDensity ? viaDensity[c] * penViaDensity : 0)
-        + (L2 === 2 ? layerEntry2 : layerEntry1)
-        + (softAvoidMask && (softAvoidMask[c] || softAvoidMask[N + c]) ? penAvoidSoft * 30 : 0)
+        + layerEntry[li2]
+        + (softAvoidMask && viaInSoftAvoid(c) ? penAvoidSoft * 30 : 0)
         + (hasMaxVias && nv > maxViasLimit ? penMaxViasOver : 0);
       let viaTotal;
       if (negMode) {
@@ -560,17 +597,18 @@ export function search(S, P) {
           if (o < hVal) hVal = o;
         }
       }
-      heap.push(ng + (hVal + (L2 === 1 ? hLayer1 : hLayer2)) * hWeight, ns);
+      heap.push(ng + (hVal + hLayer[li2]) * hWeight, ns);
     }
   }
 
   if (goalS < 0) return { ok: false, expanded, aborted };
-  const nodes = [];
+  // 末尾补一个落在内层的点，后面拼铜时就会在这里打孔。
+  const nodes = goalT === PLANE ? [{ L: 'plane', c: ((goalS - (goalS % 9)) / 9) % N, d: NONE }] : [];
   let cur = goalS;
   let src = null;
   for (let guard = 0; guard < 1e7; guard += 1) {
-    const d = cur % 9; const lc = (cur - d) / 9; const L = lc >= N ? 2 : 1;
-    nodes.push({ L, c: lc - (L - 1) * N, d });
+    const d = cur % 9; const lc = (cur - d) / 9; const c = lc % N;
+    nodes.push({ L: layerIds[(lc - c) / N], c, d });
     const p = par[cur];
     if (p < 0) { src = sources[-1 - p]; break; }
     cur = p;

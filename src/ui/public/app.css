@@ -28,6 +28,9 @@ nav { padding: 0 18px; gap: 16px; font-size: 13px; border-bottom: 1px solid var(
 #layers [aria-pressed=true] { background: white; color: var(--green); box-shadow: 0 1px 4px #1a333325; font-weight: 600; }
 i { width: 9px; height: 9px; border-radius: 2px; background: #d33; }
 [data-layer="2"] i { background: #2b6cb0; }
+[data-layer="15"] i { background: #8a9a0b; }
+[data-layer="16"] i { background: #c026d3; }
+#layers { flex-wrap: wrap; }
 label { cursor: pointer; gap: 7px; white-space: nowrap; }
 input { accent-color: var(--green); width: 15px; height: 15px; margin: 0; }
 .zoom { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -280,7 +283,9 @@ aside { overflow-y:auto; }
 .overview { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; margin:12px 0; }
 .overview div { display:grid; background:#f1f7f6; border-radius:8px; padding:8px 12px; }
 .overview span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
-#circuit .hole { display:flex; align-items:center; gap:8px; margin:6px 0; }
+#circuit .innerLayer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; }
+#circuit .innerLayer input { width:15px; margin:0; }
+#circuit .hole { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; }
 #circuit fieldset { border:1px solid var(--rule); border-radius:8px; margin:14px 0 0; }
 #circuit input { height:auto; margin:0 6px; }
 
@@ -336,3 +341,8 @@ aside { overflow-y:auto; }
 #fresh textarea { height:74px; } #fresh input:focus, #fresh textarea:focus { outline:2px solid var(--mint); border-color:var(--green); }
 #fresh .primary { background:var(--green); color:white; font-weight:600; padding:8px 18px; align-self:flex-start; }
 .start #drop { flex:1; align-content:center; }
+.boardPick h2 { font-size:19px; margin-bottom:6px; }
+.boardPick p { color:var(--muted); margin-bottom:10px; }
+.boardPick button { display:flex; margin:6px 0 0 auto; }
+.boardPick .choice { width:100%; margin:6px 0; justify-content:flex-start; border:1px solid var(--rule); white-space:normal; overflow-wrap:anywhere; text-align:left; }
+.boardPick .choice:hover { border-color:var(--green); background:var(--mint); }

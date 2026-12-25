@@ -141,6 +141,9 @@ node bin/wish.js drc-lite --design design.json --geometry geometry.json [--json]
 | DL-05 | 铜到板边 |
 | DL-06 | 铜进入禁布区（声明了 `keepGround` 的禁布区允许 GND） |
 | DL-07 | 过孔孔径或环宽不足 |
+| DL-08 | 同网络两个过孔的孔壁间距不足（`pcb.rules.holeClearance`，默认嘉立创的 11.811 mil） |
+| DL-09 | 四层板走线宽度低于工程规则的下限 |
+| DL-10 | 四层板走线的层号不在本板铜层里 |
 
 阈值取 design.json 的 `pcb.rules`，缺省时用官方默认值：间距 10 mil、板边 12 mil。连通性检查把声明的铺铜（`meta.layout.pours`）计入。
 
@@ -169,7 +172,7 @@ node bin/wish.js drc-lite --design design.json --geometry geometry.json [--json]
 | 圆形、椭圆焊盘 | 按真实形状 | 按外接矩形（偏保守：只会多报，不会漏报） | 记为限制。安装孔、开关的圆焊盘按外接正方形算，过孔间距比实际小 2.8～3.8 mil |
 | 通孔焊盘 | 两面都有铜 | 几何缓存记了 `layer: 12` 才两面都算（`wish block holes` 写回后 J1、SW1 已是） | 已补：构建后回读钻孔，写回功能块几何缓存 |
 | 槽孔焊盘的环宽 | 不报 | 不检查焊盘环宽（官方 `drc.js` 报 D010 −3.9 mil，是拿槽长比焊盘宽的误报） | 记为限制 |
-| 铺铜、丝印、孔到孔间距、阻焊 | 检查 | 不检查（design.json 没有这些数据，铺铜在客户端生成） | 记为限制，以客户端为准 |
+| 铺铜、丝印、阻焊，以及涉及焊盘孔的孔间距 | 检查 | 不检查（design.json 没有这些数据，铺铜在客户端生成） | 记为限制，以客户端为准 |
 
 结论：本次两块板上 drc-lite 0 错误、客户端 DRC 0 违规，没有出现 drc-lite 漏掉而客户端报出的走线、焊盘、过孔间距问题；
 drc-lite 漏掉的只有它没有数据的对象（泪滴铜皮、铺铜、丝印），其中泪滴已经补上离线复核。

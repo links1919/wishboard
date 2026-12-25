@@ -11,8 +11,9 @@ import { importProject } from '../import/index.js';
 import { pcbProject } from '../client/pcb-project.js';
 import { exportEpro2 } from '../import/export.js';
 import { verifyPcb } from '../client/finish.js';
-import { currentBoard, applyRoles } from './current.js';
+import { currentBoard, boardName, applyRoles } from './current.js';
 import { boardPlan, lockedNets } from './trunks.js';
+import { innerPlan, layerName } from '../geom/layers.js';
 import { lintIssues, moduleAdvice, writeReport } from './final-report.js';
 
 export function finishInput(dir,board = currentBoard(dir)) {
@@ -54,15 +55,44 @@ export function finishLint({design,geometry,localPower}) {
     .filter(r=>r.status==='fail');
 }
 
-function drcIssues(design,geometry) {
+function drcIssues(design,geometry,rules) {
   const errors = runDrcLite(design,geometry).errors.map(e=>({
     rule:e.code,at:e.at,text:e.text,step:e.code==='DL-03' ? 3 : 4,
     net:[e.a,e.b].map(s=>s.match(/（(.+?)）/)?.[1]).filter(Boolean).join('/'),
     refs:[e.a,e.b].filter(s=>s.startsWith('pad ')).map(s=>s.slice(4).split('（')[0])
   }));
-  for (const net of connectivity(design,geometry).unconnected)
+  for (const net of connectivity(design,geometry,rules).unconnected) {
+    if (!rules && innerPlan(design).size && design.meta?.layout?.pours?.some(p=>p.net===net && (design.powers?.[net]==='down' || net==='GND'))) continue;
     errors.push({rule:'drc-lite 连通',net,step:4,text:'网络未通，回布线视图检查断点'});
+  }
   return errors;
+}
+
+// 同一网络分几块画的铺铜，经别的那块连起来也算通：把每块铜各自的分组合并。
+function joined([first,...rest]) {
+  let groups = first;
+  for (const next of rest) for (const {items} of next) {
+    const ids = new Set(items.map(o=>o.id)), hit = groups.filter(g=>g.items.some(o=>ids.has(o.id)));
+    groups = [{items:hit.flatMap(g=>g.items)},...groups.filter(g=>!hit.includes(g))];
+  }
+  return groups.sort((a,b)=>b.items.length-a.items.length);
+}
+
+// 地铜看所有铺地的层；内层整层的电源铜也要查，信号线和过孔可能把它切成几块。
+export function brokenPours(design,geometry,rules) {
+  const out = [], inner = new Set(innerPlan(design).keys());
+  const ground = p => design.powers?.[p.net]==='down' || /^GND$/i.test(p.net);
+  const byNet = new Map();
+  for (const p of design.meta?.layout?.pours ?? []) byNet.set(p.net,[...(byNet.get(p.net) ?? []),p]);
+  for (const [net,pours] of byNet) {
+    if (!pours.some(p=>ground(p) || p.layers?.some(l=>inner.has(l)))) continue;
+    const layers = [...new Set(pours.flatMap(p=>p.layers))].map(layerName).join('、');
+    const groups = inner.size ? groundGroups(design,geometry,pours,rules).groups : joined(pours.map(p=>groundGroups(design,geometry,p,rules).groups));
+    for (const group of groups.slice(1)) out.push(ground(pours[0]) ?
+      {rule:'地铜连通',net,step:4,at:group.items[0].at,text:group.items[0].id+' 未接入主地铜'} :
+      {rule:'电源铜连通',net,step:4,at:group.items[0].at,text:group.items[0].id+' 没有接到'+layers+'的 '+net+' 主铜，可能是铜被别的线切断，或附近缺过孔'});
+  }
+  return out;
 }
 
 // 只改内存中的交付副本，工程按次隔离。终审不改变进度和复查版本。
@@ -91,17 +121,12 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       const vias = design.pcb.vias ??= [];
       const before = vias.length;
       const base = sourceBytes(input);
-      const pcb = base && importProject(base,{netlist:'pcb',allowNetlistDiff:true}).pcb;
+      const board = base ? boardName(dir,read(path.join(dir,'进度.json'))) : undefined;
+      const pcb = base && importProject(base,{board,netlist:'pcb',allowNetlistDiff:true}).pcb;
       const rules = pourRules(pcb?.rules,!base);
       const tracks = design.pcb.tracks.length;
       stitchVias(design,geometry,{finish:true,lockedNets:locks,pourRules:rules});
-      const after = drcIssues(design,geometry);
-      for (const p of design.meta?.layout?.pours ?? []) {
-        if (design.powers?.[p.net]!=='down' && !/^GND$/i.test(p.net)) continue;
-        const {groups} = groundGroups(design,geometry,p,rules);
-        for (const group of groups.slice(1)) after.push({rule:'地铜连通',net:p.net,step:4,
-          at:group.items[0].at,text:group.items[0].id+' 未接入主地铜'});
-      }
+      const after = [...drcIssues(design,geometry,rules),...brokenPours(design,geometry,rules)];
       if (after.length) return stop(after);
       pass('新增 '+(vias.length-before)+' 个，补地线 '+(design.pcb.tracks.length-tracks)+' 条');
       name = '导出嘉立创工程';
@@ -109,7 +134,7 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       fs.mkdirSync(path.join(work,'reports'));
       save(path.join(work,'design.json'),design);
       if (base) {
-        const result = exportEpro2({base,design,geometry,preserveSilk:true,initializeBlank:!input.existing,
+        const result = exportEpro2({base,design,geometry,preserveSilk:true,initializeBlank:!input.existing,board,
           out:path.join(work,'WishBoard.epro2')});
         if (!result.ok) throw Error(result.error);
         out = result.out;
@@ -120,12 +145,12 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
         pass('独立 PCB 工程');
       }
       name = '客户端 PCB DRC 和铺铜连通';
-      const check = verify(work,design,geometry,base ? out : undefined);
+      const check = verify(work,design,geometry,base ? out : undefined,{board});
       if (check.skipped) return stop([{rule:name,step:5,text:'请打开嘉立创专业版后重跑。'+check.reason}],'未跑',check.reason);
       const mismatch = check.issues.find(i=>i.rule==='Netlist Error');
       if (base && mismatch) {
         // 客户端按标签原文分网。用交付副本复核，不能沿用导入时的别名推断。
-        const {cmp} = importProject(out,{netlist:'pcb',allowNetlistDiff:true,labelAlias:'none',powerAlias:'none'});
+        const {cmp} = importProject(out,{board,netlist:'pcb',allowNetlistDiff:true,labelAlias:'none',powerAlias:'none'});
         const merged = cmp?.differences.filter(d=>d.sch.length>1 && d.pcb.length===1)
           .map(d=>d.sch.map(n=>n.name).join(' 与 '));
         if (merged?.length) mismatch.text += ' 关闭别名推断后原理图 '+cmp.stats.schNets+

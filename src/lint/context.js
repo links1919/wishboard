@@ -2,6 +2,7 @@
 import * as G from '../geom/index.js';
 import { clearanceBox } from './dfm.js';
 import { WHOLE_BOARD_SHORT } from './power-nets.js';
+import { copperLayers } from '../geom/layers.js';
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -125,6 +126,7 @@ function normLayout(meta) {
         net: String(p.net),
         layers: Array.isArray(p.layers) ? p.layers.map(Number) : [Number(p.layer) || 1],
         rect: G.rect(...p.outline.map(Number)),
+        ...(p.polygon && { polygon: p.polygon }),
         neck: Number(p.neck_mil) > 0 ? Number(p.neck_mil) : null
       })),
     stitchingPitch: isObj(L.stitching) && Number(L.stitching.pitch_mil) > 0 ? Number(L.stitching.pitch_mil) : 200,
@@ -182,7 +184,7 @@ function normLayout(meta) {
       .map((t) => ({
         at: [Number(t.at[0]), Number(t.at[1])],
         net: String(t.net),
-        layer: Number(t.layer) === 2 ? 2 : 1,
+        layer: Number(t.layer) || 1,
         trunkWidth: Number(t.trunkWidth) > 0 ? Number(t.trunkWidth) : null,
         branchWidth: Number(t.branchWidth) > 0 ? Number(t.branchWidth) : null,
         note: t.note ? String(t.note) : null
@@ -272,7 +274,7 @@ export function buildContext({ design, geometry = null }) {
         const pad = {
           ref: id, part, num, net: isNC(net) ? null : String(net), rawNet: net, x, y, at: [x, y], w, h,
           rect: G.padRect(x, y, w, h, pl[2]), hole: hole || null, holeKnown, tht, thtDeclared,
-          layers: tht ? [1, 2] : [Number(pd.layer) === 2 ? 2 : 1]
+          layers: tht ? copperLayers(design) : [Number(pd.layer) === 2 ? 2 : 1]
         };
         part.pads.push(pad);
         allPads.push(pad);

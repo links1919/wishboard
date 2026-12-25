@@ -37,6 +37,7 @@
       <div id="modes"><button data-tool="q" aria-pressed="true">提问题 <kbd>Q</kbd></button><button data-tool="m">移动 <kbd>M</kbd></button><button data-tool="w">布线 <kbd>W</kbd></button><button data-tool="v">过孔 <kbd>V</kbd></button></div>
       <label id="gridLabel" hidden>格点 <select id="grid"><option>1</option><option selected>5</option><option>10</option><option>25</option></select> mil</label>
       <label id="widthLabel" hidden>线宽 <input id="width" type="number" min="0.001" max="1000" step="any" placeholder="按网络"> mil</label>
+      <label id="toLayerLabel" hidden title="双击或按 V 打孔后接着在哪一层画">打孔换到 <select id="toLayer"></select></label>
       <label id="netLabel" hidden>网络 <select id="net"></select></label>
       <button id="undo" title="Ctrl+Z" disabled>撤销</button><button id="redo" title="Ctrl+Y" disabled>重做</button>
       <button id="save" disabled>保存</button>

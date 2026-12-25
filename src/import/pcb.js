@@ -1,11 +1,13 @@
-// 读 PCB 文档：器件位置/角度/正反面、PAD_NET、走线（把线段串成折线）、过孔、板框、禁铜区、铺铜、泪滴。
+// 读 PCB 文档：层数、器件位置/角度/正反面、PAD_NET、走线（把线段串成折线）、过孔、板框、禁铜区、铺铜、铜皮、泪滴。
 //
 // 坐标：PCB 文档里的坐标是 mil，Y 向上；本工程的板框矩形 ["R", x, y, w, h, 0, r] 以左上角为锚点（x 为最小 x，y 为最大 y），
 // 覆盖 x ∈ [x, x+w]、y ∈ [y−h, y]，所以板子在 Y 为负的一侧。导入时统一平移到“原点在板框左下角”（WishBoard 的约定）。
-// 背面器件（COMPONENT.layerId = 2）：焊盘按“先沿 x 镜像，再按 −angle 旋转”落到板上（用标准答案的走线端点验证：8 个背面器件的
-// 16 个焊盘全部对上）。
+// 背面器件（COMPONENT.layerId = 2）：焊盘按“先沿 x 镜像，再转 angle + 180°”落到板上，等于上下镜像后转 angle
+//（用四个角度共 100 多个背面焊盘与客户端读回的位置核对）。
 import { liveRecords } from './epru.js';
-import { pathPoints, boundsOf } from './footprint.js';
+import { pathPoints, tracePath, boundsOf } from './footprint.js';
+import { ImportError } from './project.js';
+import { INNER_LAYERS, copperLayers } from '../geom/layers.js';
 
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -80,6 +82,23 @@ export function parseOutlinePath(path) {
   return { kind: 'unknown' };
 }
 
+/** 已启用的铜层。停用的内层也有 LAYER 记录，只看 use；层号从记录编号取，客户端导出的工程正文里没有层号。 */
+function copperOf(doc) {
+  const inner = liveRecords(doc, 'LAYER').filter((r) => r.body.use === true).map((r) => JSON.parse(r.id)[1]).filter((id) => id >= 15 && id <= 46).sort((a, b) => a - b);
+  if (inner.length && inner.join() !== INNER_LAYERS.join()) throw new ImportError(`这块板是 ${inner.length + 2} 层，暂只支持 2 层和 4 层`, 'IMP-E06');
+  return copperLayers({ layers: inner.length + 2 });
+}
+
+/** 走线以外的铜：填充块、圆弧线、铜层上的折线。只参与间距和连通检查，导出时原样留在底稿里。 */
+function solidCopper(doc, copper, polys) {
+  const out = [];
+  const add = (r, net, shape) => { if (copper.includes(num(r.layerId, 1)) && shape.points.length > 1) out.push({ net: String(net || ''), layer: num(r.layerId, 1), ...shape }); };
+  for (const { body: b } of liveRecords(doc, 'FILL')) add(b, b.netName, { points: tracePath(b.path) });
+  for (const { body: b } of liveRecords(doc, 'ARC')) add(b, b.netName, { width: num(b.width), points: tracePath([num(b.startX), num(b.startY), 'ARC', num(b.angle), num(b.endX), num(b.endY)]) });
+  for (const p of polys) if (p.polyType !== 'BOARD_OUTLINE') add({ layerId: p.layer }, p.net, { width: p.width, points: tracePath(p.path) });
+  return out;
+}
+
 /**
  * @param {object} project openProject 的结果
  * @param {object} lib indexLibraries 的结果
@@ -88,6 +107,7 @@ export function parseOutlinePath(path) {
 export function readPcb(project, lib) {
   const doc = project.docs.find((d) => d.docType === 'PCB');
   if (!doc) return null;
+  const copper = copperOf(doc);
   const attrBy = new Map();
   for (const a of liveRecords(doc, 'ATTR')) { if (!attrBy.has(a.body.parentId)) attrBy.set(a.body.parentId, {}); attrBy.get(a.body.parentId)[a.body.key] = a.body.value; }
   const comps = [];
@@ -128,12 +148,14 @@ export function readPcb(project, lib) {
   const netNames = liveRecords(doc, 'NET').map((r) => { try { return JSON.parse(r.id)[1]; } catch { return null; } }).filter((n) => n !== null);
   const segs = liveRecords(doc, 'LINE').map((r) => ({
     id: r.id, net: String(r.body.netName || ''), layer: num(r.body.layerId, 1), width: num(r.body.width), a: [num(r.body.startX), num(r.body.startY)], b: [num(r.body.endX), num(r.body.endY)]
-  }));
+  // 客户端打开工程时会丢掉长度接近 0 的线段，留着会误报间距
+  })).filter((s) => Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) > 0.1);
   const vias = liveRecords(doc, 'VIA').map((r) => ({
     id: r.id, net: String(r.body.netName || ''), at: [num(r.body.centerX), num(r.body.centerY)], drill: num(r.body.holeDiameter), diameter: num(r.body.viaDiameter), locked: !!r.body.locked, type: r.body.viaType || 'NORMAL'
   }));
+  if (vias.some(v => v.type !== 'NORMAL')) throw new ImportError('暂只支持贯穿过孔', 'IMP-E06');
   const polys = liveRecords(doc, 'POLY').map((r) => ({ id: r.id, layer: num(r.body.layerId), polyType: r.body.polyType || 'NORMAL', width: num(r.body.width), net: String(r.body.netName || ''), path: r.body.path }));
-  const outlineRec = polys.find((p) => p.polyType === 'BOARD_OUTLINE');
+  const outlines = polys.filter((p) => p.polyType === 'BOARD_OUTLINE'), outlineRec = outlines[0];
   const regions = liveRecords(doc, 'REGION').map((r) => ({ id: r.id, layer: num(r.body.layerId), prohibit: r.body.prohibitType || [], regionType: r.body.regionType || 'PROHIBIT', name: r.body.name || null, path: r.body.path }));
   const pours = liveRecords(doc, 'POUR').map((r) => ({ id: r.id, net: String(r.body.netName || ''), layer: num(r.body.layerId, 1), name: r.body.name || null, path: r.body.path, type: r.body.pourType ? r.body.pourType.pourType : null, keepIsland: !!r.body.keepIsland }));
   const teardrops = liveRecords(doc, 'TEARDROP').map((r) => {
@@ -152,7 +174,7 @@ export function readPcb(project, lib) {
   const pref = (doc.records.get('PREFERENCE\u0001PREFERENCE') || {}).body || null;
   const template = (doc.records.get('RULE_TEMPLATE\u0001RULE_TEMPLATE') || {}).body || null;
   return {
-    doc, comps, compById, padNets, skipped, netNames, segs, tracks: chainSegments(segs), vias, polys, outlineRec, regions, pours, teardrops, strings, rules, pref,
+    doc, copper, fills: solidCopper(doc, copper, polys), outlines, comps, compById, padNets, skipped, netNames, segs, tracks: chainSegments(segs), vias, polys, outlineRec, regions, pours, teardrops, strings, rules, pref,
     template: template ? template.name : null, outline: outlineRec ? boardOutline(outlineRec.path) : null,
     counts: { ...doc.stats.byType }, tombstones: { ...doc.stats.tombByType }
   };
@@ -160,9 +182,12 @@ export function readPcb(project, lib) {
 
 // 识别 L 路径和导出器的四段 90° 圆弧，不能把一般多边形裁成外接矩形。
 function boardOutline(path) {
-  const o=parseOutlinePath(path);
+  const parsed=parseOutlinePath(path), traced=tracePath(path).map(p=>p.map(r3));
+  // 整圆板框没有 "L"；有圆弧时检查用采样后的点，四段圆角仍按下面的端点识别。
+  if (parsed.kind==='unknown') return traced.length>=3 ? {kind:'poly',points:traced,hasArc:true} : parsed;
+  const o=parsed.kind==='poly' && parsed.hasArc ? {...parsed,points:traced,ends:parsed.points} : parsed;
   if (o.kind!=='poly' || !o.points.length || (Array.isArray(path[0]) && path.length>1)) return o;
-  const pts=o.points.slice();
+  const pts=(o.ends ?? o.points).slice();
   if (key3(pts[0])===key3(pts.at(-1))) pts.pop();
   const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;

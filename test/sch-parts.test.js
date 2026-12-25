@@ -7,7 +7,7 @@ import path from 'node:path';
 import { writeZip } from '../src/client/zip.js';
 import { openProject } from '../src/import/project.js';
 import { parseEpru } from '../src/import/epru.js';
-import { carrierProject, fetchParts, searchParts, searchMany } from '../src/client/parts.js';
+import { carrierProject, fetchMany, fetchParts, searchParts, searchMany, stockOf, withStock } from '../src/client/parts.js';
 import { COMMON, commonParts } from '../src/sch/common-parts.js';
 import { partOf, extractParts } from '../src/sch/library.js';
 import { command } from '../src/cli/commands/part.js';
@@ -87,6 +87,62 @@ test('常用表：编号不重复，不开客户端就能查', async () => {
   assert.match(out.join('\n'), /^C84681 \| CH340C/);
 });
 
+test('常用表：P 数和型号一致，XH/GH/PH/SH 间距和名称对得上', () => {
+  const pitch = { XH2: '2.5mm', GH1: '1.25mm', PH2: '2mm', SH1: '1mm' };
+  for (const p of COMMON.filter((x) => /^(XH|GH|PH|SH)/.test(x.category))) {
+    assert.ok(p.package.includes(`P=${pitch[p.category.slice(0, 3)]}`), `${p.code} ${p.package}`);
+    const n = /(?:XH-|SM0?|BM0?|[BS](?=\dB-PH)|2501WR-S-|2001WR-S-)(\d+)/.exec(p.name)?.[1];
+    assert.equal(`${Number(n)}P`, p.value, `${p.code} ${p.name}`);
+  }
+  for (const p of COMMON.filter((x) => /排/.test(x.category))) {
+    const [, rows, per] = /^(\d)x(\d+)P$/.exec(p.value);
+    const n = Number(/(?:11|12|254-1)-(\d+)|\*(\d+)P/.exec(p.name).slice(1).find(Boolean));
+    assert.equal(n, rows * per, `${p.code} ${p.name} ${p.value}`);
+  }
+  for (const cat of ['电阻', '电容']) assert.ok(COMMON.filter((p) => p.category === cat).every((p) => ['0603', '0805'].includes(p.package)));
+});
+
+test('常用表：俗名能搜到，基础库排在同值同封装的前面，不带词只给概要', async () => {
+  const count = (w) => commonParts(w).length;
+  for (const w of ['排座', '排母 1x8', 'xh2.54排座', 'XH 4P', 'gh1.25排座', 'PH2.0 2P', 'Qwiic', '黑色排针 40P', '杜邦', '贴片电阻 4.7k', '0805电容 100nF', '0.1uF', '红色LED 0603', '弯针排针']) assert.ok(count(w), w);
+  assert.ok(commonParts('排针').every((p) => p.category === '排针'));
+  assert.ok(commonParts('xh2.54排座').every((p) => p.category === 'XH2.54 座'));
+  for (const [i, p] of COMMON.entries()) {
+    if (p.class !== '基础库') continue;
+    assert.ok(!COMMON.slice(0, i).some((q) => q.class !== '基础库' && q.category === p.category && q.value === p.value && q.package === p.package), p.code);
+  }
+  const out = [];
+  assert.equal(await command.run(['common'], { stdout: (s) => out.push(s) }), 0);
+  assert.ok(out.length < 50);
+  assert.match(out.join('\n'), /电阻（\d+）[\s\S]*2\.50 mm/);
+});
+
+test('批量取件：分批、跳过已有、中断后接着下、连错两批就停', async () => {
+  fs.rmSync(path.join(process.env.WISHBOARD_HOME, '器件库'), { recursive: true, force: true });
+  const codes = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'];
+  const project = (list) => writeZip([['工程.epru', `${[head('SYMBOL', 's'), rec('PART', 'P.1', {}), ...list.flatMap((c) => [head('DEVICE', `d${c}`),
+    rec('META', 'META', { title: c, attributes: { 'Supplier Part': c, Symbol: 's' } })])].join('\n')}\n`, true]]);
+  const calls = [];
+  const driver = (broken) => ({ fetch: async (chunk) => {
+    calls.push(chunk);
+    if (broken(chunk)) throw Error('客户端被占用');
+    return { errors: {}, epro2: project(chunk) };
+  } });
+  const first = await fetchMany(codes, { driver: driver((c) => c[0] !== 'C1'), size: 2, wait: 0 });
+  assert.deepEqual([first.fetched, first.missing], [2, ['C3', 'C4', 'C5', 'C6']]);
+  assert.match(first.reasons.C3, /整批没取到.*重跑/);
+  calls.length = 0;
+  const seen = [];
+  const second = await fetchMany(codes, { driver: driver(() => false), size: 3, onProgress: (s) => seen.push(s.done) });
+  assert.deepEqual([second.skipped, second.fetched, second.missing, seen], [2, 4, [], [3, 4]]);
+  assert.deepEqual(calls, [['C3', 'C4', 'C5'], ['C6']]);
+  calls.length = 0;
+  fs.rmSync(path.join(process.env.WISHBOARD_HOME, '器件库'), { recursive: true, force: true });
+  const dead = await fetchMany(codes, { driver: driver(() => true), size: 2, wait: 0 });
+  assert.equal(calls.length, 4);
+  assert.match(dead.reasons.C5, /没有再试/);
+});
+
 test('命令：show 打印引脚表；没有客户端时说清怎么办', async () => {
   const out = [];
   const io = { stdout: (s) => out.push(s) };
@@ -98,6 +154,31 @@ test('命令：show 打印引脚表；没有客户端时说清怎么办', async 
     await assert.rejects(command.run(['search', 'x'], io), /嘉立创EDA专业版/);
     await assert.rejects(command.run(['get', 'C7'], io), /嘉立创EDA专业版/);
   } finally { delete process.env.WISH_NO_CLIENT; }
+});
+
+const shelf = (counts) => async (url, { body }) => {
+  const { keyword } = JSON.parse(body);
+  assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['currentPage', 'keyword', 'pageSize']);
+  if (counts[keyword] === 'net') throw Error('ECONNRESET');
+  if (counts[keyword] === 'changed') return { ok: true, json: async () => ({ result: [] }) };
+  const list = counts[keyword] === undefined ? [] : [{ componentCode: keyword, stockCount: counts[keyword], componentLibraryType: 'base', leastPatchNumber: 20 }];
+  return { ok: true, json: async () => ({ data: { componentPageInfo: { list } } }) };
+};
+
+test('库存：查不到是未知，不当有货；缺货排后面；命令标出不够的', async () => {
+  const fetch = shelf({ C1: 50, C2: 0, C3: 'net', C4: 'changed' });
+  const s = await stockOf(['C1', 'C2', 'C3', 'C4', 'C5'], { fetch });
+  assert.deepEqual(s.C1, { stock: 50, class: '基础库', min: 20 });
+  assert.deepEqual([s.C2.stock, s.C3, s.C4, s.C5.stock], [0, null, null, 0]);
+  const [g] = await withStock([{ word: 'x', items: [{ code: 'C2' }, { code: 'C3' }, { code: 'C1' }] }], { fetch });
+  assert.deepEqual(g.items.map((i) => [i.code, i.stock]), [['C3', null], ['C1', 50], ['C2', 0]]);
+  const real = globalThis.fetch, out = [];
+  globalThis.fetch = fetch;
+  try {
+    assert.equal(await command.run(['stock', 'c1,C2,C3', '--need', '80'], { stdout: (t) => out.push(t) }), 1);
+    assert.equal(await command.run(['stock', 'C1', '--need', '50'], { stdout: () => {} }), 0);
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(out, ['C1 | 库存 50 | 基础库 | 起贴 20 | 不够（需要 80）', 'C2 | 库存 0 缺货 | 基础库 | 起贴 20', 'C3 | 库存未知']);
 });
 
 test('载体工程能按工程格式读回来', () => {

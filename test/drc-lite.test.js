@@ -64,6 +64,16 @@ test('DL-06 铜进入禁布区；声明 keepGround 时 GND 可以进入', () => 
   assert.deepEqual(codes(mk({ tracks: [{ net: 'GND', layer: 1, width: 10, points: [[650, 450], [800, 450]] }], keepouts: ko2 })), []);
 });
 
+test('DL-08 同网络过孔：重叠或孔壁相距不到 0.3 mm 要报，工程规则可以改下限', () => {
+  const two = (d, net = 'X') => mk({ vias: [{ net: 'X', at: [500, 500], diameter: 24, drill: 12 }, { net, at: [500 + d, 500], diameter: 24, drill: 12 }] });
+  assert.deepEqual([0, 5, 23].map((d) => codes(two(d)).join()), ['DL-08', 'DL-08', 'DL-08']);
+  assert.deepEqual(codes(two(24)), []);
+  assert.deepEqual(codes(two(5, 'Y')), ['DL-04'], '不同网络已按铜间距报');
+  const d = two(20);
+  d.pcb.rules.holeClearance = 8;
+  assert.deepEqual(codes(d), []);
+});
+
 test('DL-07 过孔孔径或环宽不足', () => {
   assert.deepEqual(codes(mk({ vias: [{ net: 'X', at: [500, 500], diameter: 16, drill: 10 }] })), ['DL-07']);
 });

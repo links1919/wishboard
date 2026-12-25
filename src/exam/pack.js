@@ -6,7 +6,7 @@ import { openProject, readSchematic, readPcb, buildProject } from '../import/ind
 import { readAuthorRules } from '../import/build.js';
 import { readFootprint } from '../import/footprint.js';
 import { classify, PCB_RULE_DEFAULTS } from '../lint/context.js';
-import { frame } from './placement.js';
+import { frame, boardFile, defaultInner } from './placement.js';
 
 export const json = x => JSON.stringify(x, null, 2) + '\n';
 export const read = f => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
@@ -97,11 +97,13 @@ export function material(project, mode, mounting) {
     }
     return { 位号: p.id, 名称: p.ic, 值: p.value || '', 封装: fp.title || src.supplierFootprint,
       功能: hint(p), ...orientation(fp), 本体来源: fp.bboxSource, 本体框: body, 本体尺寸: [body.x2-body.x1, body.y2-body.y1].map(x => +x.toFixed(3)),
-      占位框: f.bbox, 焊盘: f.pads.map(q => ({ ...q, net: q.net ?? null, 类型: q.layer === 12 ? '直插' : '贴片' })) };
+      占位框: f.bbox, 焊盘: f.pads.map(q => ({ ...q, net: q.net ?? null, 类型: q.layer !== 12 ? '贴片' : /^孔\d+$/.test(q.num) ? '定位孔' : '直插' })) };
   });
+  if (docs.some(doc=>readPcb({docs:[doc]},sch.lib).copper.length===4))
+    board = {...(board ?? {width:mm2mil(70),height:mm2mil(40)}),层数:4,内层:defaultInner([...nets.values()])};
   const { design: d, holes } = frame({mounting,board});
   return { symbols: sch.powerNets, positions: Object.fromEntries(sch.parts.map(p => [p.ref, p.position])),
-    parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...d.board, 圆角: d.meta.layout.board.cornerRadius,
+    parts, nets: [...nets.values()], board: { 方式: mode, 单位: 'mil', ...boardFile(d.board), 圆角: d.meta.layout.board.cornerRadius,
     安装孔: holes, 孔参数: mounting, 建议板边距离: 40, 规则: rules } };
 }
 

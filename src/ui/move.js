@@ -115,7 +115,7 @@ function flipPart(design, geometry, ref, angle) {
   if (bottom[ref]) {
     delete bottom[ref];
     if (!Object.keys(bottom).length) delete meta.bottomParts;
-  } else bottom[ref] = { side:'bottom', angle:G.normAngle(-angle), pcbRef:ref };
+  } else bottom[ref] = { side:'bottom', angle:G.flipAngle(angle), pcbRef:ref };
 }
 
 // 只有含多个器件、或者带模板走线的功能块才受保护。
@@ -158,7 +158,8 @@ export function moveParts(model, action, targets = null) {
     } else if (action.type === 'flip') flipPart(design, geometry, ref, pos[2] || 0);
     else pos[2] = G.normAngle((pos[2] || 0) + 90);
     const bottom = design.meta?.wishboard?.bottomParts?.[ref];
-    if (bottom) bottom.angle = G.normAngle(-pos[2]);
+    if (bottom === true) design.meta.wishboard.bottomParts[ref] = { side:'bottom', angle:G.flipAngle(pos[2]), pcbRef:ref };
+    else if (bottom) bottom.angle = G.flipAngle(pos[2]);
   }
   detach(design, space, refs);
   return { design, geometry };

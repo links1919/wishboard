@@ -184,6 +184,16 @@ async function showStage({poll,n,action,changes,open} = {}) {
   document.body.classList.toggle('reading',n === 1);
   if (n === 1) renderCircuit(data);
 }
+// 位号连着三个以上就合并显示：LED1、LED2、LED3 → LED1–LED3。
+function shortIds(ids) {
+  const runs=[];
+  for (const id of ids) {
+    const [,head,num]=/^(.*?)([0-9]+)$/.exec(id) || [null,id,null], last=runs.at(-1);
+    if (last && num!==null && last.head===head && Number(num)===last.to+1) { last.to++; last.ids.push(id); }
+    else runs.push({head,to:num===null ? NaN : Number(num),ids:[id]});
+  }
+  return runs.map(r=>r.ids.length>2 ? r.ids[0]+'–'+r.ids.at(-1) : r.ids.join('、')).join('、');
+}
 function optionsFor(items,value) {
   const select = element('select');
   for (const item of items) select.append(new Option(item,item));
@@ -191,7 +201,44 @@ function optionsFor(items,value) {
   return select;
 }
 const tidy=v=>+Number(v).toFixed(2);
-function renderCircuit({size,entries,groups,roles,defaults}) {
+// 层数和两层内层的用途。只交出改过的项；用户保存才生效。
+function layerFields(size,entries,netOrder) {
+  const box = element('div'), count = optionsFor([2,4],size.layers || 2), rows = element('div');
+  const of = role => netOrder.filter(n => entries[n]?.角色 === role);
+  const ground = of('地'), power = of('电源');
+  const inner = size.inner || {15:{net:ground[0] ?? null,tracks:false},16:{net:power[0] ?? null,tracks:false}};
+  const reads = [15,16].map(id => {
+    const row = element('div'), {net,tracks} = inner[id], tracksBox = element('input'), label = element('label');
+    const select = element('select');
+    select.append(new Option('不铺',''));
+    for (const [title,nets] of [['地',ground],['电源',power]]) for (const n of nets) select.append(new Option(n+'（'+title+'）',n));
+    if (net && ![...ground,...power].includes(net)) select.append(new Option(net,net));
+    select.value = net || '';
+    tracksBox.type = 'checkbox'; tracksBox.checked = tracks;
+    label.append(tracksBox,'允许自动走线');
+    row.className = 'innerLayer';
+    select.setAttribute('aria-label','内层'+(id-14)+' 整层铺的网络');
+    row.append(element('b','内层'+(id-14)),'整层铺',select,label);
+    rows.append(row);
+    return () => [id,{net:select.value || null,tracks:tracksBox.checked}];
+  });
+  const value = () => Object.fromEntries(reads.map(r => r()));
+  const initial = JSON.stringify(value());
+  const line = element('div'), pick = element('label');
+  line.className = 'innerLayer';
+  pick.append('层数',count);
+  line.append(pick,element('small','简单板子用 2 层；4 层更贵，内层默认一层地、一层电源。只用通孔，不算阻抗。'));
+  box.append(line,rows);
+  count.onchange = () => { rows.hidden = count.value !== '4'; };
+  count.onchange();
+  box.read = () => {
+    const layers = Number(count.value), changed = layers !== (size.layers || 2);
+    return { ...(changed && {layers}), ...(layers === 4 && (changed || JSON.stringify(value()) !== initial) && {inner:value()}) };
+  };
+  return box;
+}
+const stackText = stack => stack.length+' 层（'+stack.filter(s => s.net !== undefined).map(s => s.name+' '+(s.net ? '铺 '+s.net : '不铺铜')+(s.tracks ? '，可走线' : '')).join('；')+'）';
+function renderCircuit({size,entries,groups,roles,defaults,stack,netOrder}) {
   const view = $('circuit'), pending = Object.entries(entries).filter(([,e]) => e.状态 === '待确认');
   const choices = element('details'), list = element('div');
   function unit(ids,items,why) {
@@ -247,7 +294,7 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
   for (const g of groups.分组) {
     const ids=g.小组.flatMap(u=>u.成员.filter(m=>m.状态==='确定').map(m=>m.位号));
     const card=element('div');
-    card.append(element('b',g.主件),element('span',ids.join('、')||'独立'));
+    card.append(element('b',g.主件),element('span',shortIds(ids)||'独立'));
     overview.append(card);
   }
   for (const u of groups.独立小组 || []) {
@@ -259,7 +306,8 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
   view.replaceChildren(element('h2','AI 整理的结果，你来审批'),
     element('p',waiting ? '还有 '+waiting+' 组器件没定归属，AI 会来定，你不用填。' : '哪个小件跟着哪个主件摆，看看合不合理。'),
     overview,element('p','供电线宽：'+(wide.map(([name,e])=>name+' '+e.线宽+' mil').join('，')||'还没定')),
-    ...(size ? [element('p','板子 '+tidy(size.width)+' × '+tidy(size.height)+' mm，'+size.holes.length+' 个安装孔')] : []),manual);
+    ...(size ? [element('p','板子 '+tidy(size.width)+' × '+tidy(size.height)+' mm，'+size.holes.length+' 个安装孔'+(stack ? '，'+stackText(stack) : ''))]
+      : stack ? [element('p','导入的 PCB 是 '+stackText(stack)+'。层数在这里只能看，不能改。')] : []),manual);
   if (size) {
     const box = element('fieldset'), fields = {};
     box.append(element('legend','板子尺寸 · mm'));
@@ -285,12 +333,14 @@ function renderCircuit({size,entries,groups,roles,defaults}) {
       return row;
     };
     holes.append(...size.holes.map(hole));
-    box.append(element('div','安装孔 · mm'),holes,
+    const stackFields = layerFields(size,entries,netOrder);
+    box.append(stackFields,element('div','安装孔 · mm'),holes,
       button('＋ 加一个孔',()=>{touched.add('holes'); holes.append(hole({at:[5,5],drill:3.2,pad:4,r:4}));}),
-      button('保存尺寸',()=>{
+      button('保存尺寸和层数',()=>{
         const changes=Object.fromEntries(Object.entries(fields).filter(([,v])=>v.value!==v.defaultValue).map(([k,v])=>[k,v.valueAsNumber]));
         if (touched.size || [...holes.querySelectorAll('input')].some(i=>i.value!==i.defaultValue)) changes.holes=[...holes.children].map(r=>r.read());
-        if (!Object.keys(changes).length) return notice('尺寸没有改动');
+        Object.assign(changes,stackFields.read());
+        if (!Object.keys(changes).length) return notice('尺寸和层数没有改动');
         stageAction({n:1,action:'size',changes});
       }));
     manual.append(box);

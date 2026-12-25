@@ -1,6 +1,7 @@
 import { CRYSTAL_LIMIT, CRYSTAL_TRACE_TARGET, LOAD_TOLERANCE, sensitiveZones, foreignCopper } from './zones.js';
 // 信号类规则：WL-SIG-001、002、003、005、006（WL-SIG-004 只能人工检查）。
 import * as G from '../geom/index.js';
+import { copperLayers } from '../geom/layers.js';
 import { netGraph } from './netgraph.js';
 import { na, needGeometry, combine, itemEvidence, f1, pt, rectText, nearestEdge, EDGE_CN, PASS, FAIL, UNKNOWN } from './common.js';
 
@@ -205,7 +206,7 @@ function sig005(ctx) {
     if (!ctx.placementOnly) sub.push([h.vias.length ? FAIL : PASS, h.vias.length ? `区内有过孔 ${h.vias.map((v) => `${v.net}@${pt(v.at)}`).join('、')}` : '区内没有过孔']);
     if (!ctx.hasGeometry) sub.push([UNKNOWN, '缺少 --geometry，无法检查区内有没有其他器件']);
     else sub.push([h.parts.length ? FAIL : PASS, h.parts.length ? `区内有其他器件 ${h.parts.join('、')}` : '区内没有其他器件']);
-    if (!ctx.placementOnly && k.layers !== 'all' && !(k.layers.includes(1) && k.layers.includes(2))) sub.push([FAIL, `禁布层只有 ${k.layers.join('、')}，天线下方所有层都要禁铜`]);
+    if (!ctx.placementOnly && k.layers !== 'all' && !copperLayers(ctx.design).every((L) => k.layers.includes(L))) sub.push([FAIL, `禁布层只有 ${k.layers.join('、')}，天线下方所有层都要禁铜`]);
     items.push([combine(sub.map((s) => s[0])), `${k.id}${k.ref ? `（${k.ref}）` : ''}：${itemEvidence(ctx, sub).join('；')}`]);
   }
   const status = combine(items.map((i) => i[0]));
@@ -236,7 +237,9 @@ function sig006(ctx) {
     else if (keepGround) sub.push([PASS, `${ko.id} 声明保留地（keepGround），依据：${ko.reason}——偏离 WishBoard 默认值，需在运行记录中写明`]);
     else {
       const covers = G.rectInRect(need, ko.rect, 0.5);
-      const allLayers = ko.layers === 'all' || (ko.layers.includes(1) && ko.layers.includes(2));
+      // 有内层整层地屏蔽时，禁铺区管到外层就够，不必在内层铜上挖洞。
+      const shielded = zone.layers.length < copperLayers(ctx.design).length;
+      const allLayers = ko.layers === 'all' || zone.layers.every((L) => ko.layers.includes(L) || (shielded && L > 2));
       const copper = ko.prohibit.some((p) => ['COPPER', 'FILL', 'PLANE', 'POUR'].includes(p));
       const ok = covers && allLayers && copper;
       sub.push([ok ? PASS : FAIL, `${ko.id}：${covers ? '覆盖外框外扩 20 mil' : `没有覆盖外框外扩 20 mil（需要 ${rectText(need)}）`}；${allLayers ? '所有层' : `只有层 ${ko.layers.join('、')}`}；禁止 ${ko.prohibit.join('、')}${copper ? '' : '（缺少 COPPER）'}`]);

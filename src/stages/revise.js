@@ -4,7 +4,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { read, save, alive, lockedSync } from '../util/atomic.js';
 import { json, load, material } from '../exam/pack.js';
-import { frame, positionedFrame } from '../exam/placement.js';
+import { frame, positionedFrame, boardLayers, boardFile, layerFields } from '../exam/placement.js';
+import { copperLayers, innerPlan } from '../geom/layers.js';
 import { openProject, readSchematic, readPcb } from '../import/index.js';
 import { selectBoard } from '../import/project.js';
 import { blankPcb } from '../import/blank-pcb.js';
@@ -13,7 +14,7 @@ import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { writeProvenance } from '../route/provenance.js';
 import { initReviewFromRouted } from '../route/review.js';
 import { recordSource } from './create.js';
-import { currentBoard } from './current.js';
+import { currentBoard, boardName } from './current.js';
 import { updateNets } from './nets.js';
 import { initial, inspect, names, progress } from './progress.js';
 import { boardPlan, boardTrunks, lockedNets } from './trunks.js';
@@ -34,11 +35,15 @@ function schematic(project) {
   data.uid = new Map(readSchematic(project).parts.map(p=>[p.ref,p.uid]));
   return data;
 }
+// 记下的板名只用来在多板工程里选板；换成单板工程后板名不同也没关系。
+function onlyBoard(project,board) {
+  return project.docs.filter(d=>d.docType==='BOARD').length>1 ? selectBoard(project,board) : project;
+}
 function oldSide(dir,state,board) {
   const file = path.join(dir,'original.epro2'), source = state.原工程?.path;
   const bytes = fs.existsSync(file) ? fs.readFileSync(file) : source && fs.existsSync(source) ? fs.readFileSync(source) : null;
   if (!bytes && state.已有PCB) throw Error('缺少 original.epro2，请重新导入原工程再改原理图');
-  const project = bytes && selectBoard(openProject(bytes),board);
+  const project = bytes && onlyBoard(openProject(bytes),board);
   if (state.已有PCB) {
     const data = schematic(project), pcb = readPcb(project,readSchematic(project).lib);
     data.nets = read(path.join(dir,'原始网络.json'));
@@ -143,8 +148,17 @@ function placeRows(dir,state,design,after,from) {
   return {rows,skewed};
 }
 
-function boardOf(dir,state,design,after) {
-  if (!state.已有PCB) return read(path.join(dir,'板子.json'));
+// 内层跟着网络改名；整层铺的网络没有了就空着，在第 1 步重选。
+function innerOf(board,name) {
+  if (copperLayers(board).length===2) return {};
+  const inner = Object.fromEntries([...innerPlan(board)].map(([id,x])=>[id,{...x,net:name.get(x.net) ?? null}]));
+  return layerFields({layers:4,inner});
+}
+function boardOf(dir,state,design,after,name) {
+  if (!state.已有PCB) {
+    const b = read(path.join(dir,'板子.json'));
+    return {...b,...innerOf(boardLayers(b),name)};
+  }
   if (design.meta?.wishboard?.import?.outlinePolygon) throw Error('暂不支持非矩形板框的板子改原理图，请先在嘉立创里改成矩形板框');
   const used = new Set(after.parts.map(p=>p.位号));
   let n = 100;
@@ -152,7 +166,7 @@ function boardOf(dir,state,design,after) {
     do n++; while (used.has('H'+n));
     return {ref:'H'+n,at:h.at,drill:h.drill,pad:h.diameter};
   });
-  const board = {...after.board,...design.board,圆角:design.meta?.layout?.board?.cornerRadius ?? 0,安装孔:holes,
+  const board = {...after.board,...boardFile(design.board),...innerOf(design.board,name),圆角:design.meta?.layout?.board?.cornerRadius ?? 0,安装孔:holes,
     规则:{...after.board.规则,...design.pcb?.rules}};
   delete board.孔参数;
   if (!holes.length) board.无需安装孔 = true;
@@ -254,10 +268,12 @@ function carryRoles(old,name) {
 }
 
 function lostItems(pcb,design) {
-  const n = {'丝印文字':pcb.strings.length,'图形':liveRecords(pcb.doc,'IMAGE').length+pcb.polys.filter(p=>p!==pcb.outlineRec).length,
+  const plan = innerPlan(design), pourNet = new Map((design.meta?.wishboard?.import?.pours || []).map(p=>[p.id,p.net]));
+  const carried = p => plan.get(p.layer)?.net && plan.get(p.layer).net===(pourNet.get(p.id) ?? p.net);
+  const n = {'丝印文字':pcb.strings.length,'图形':liveRecords(pcb.doc,'IMAGE').length+pcb.polys.filter(p=>p!==pcb.outlineRec).length,'填充块和圆弧线':pcb.fills.length,
     '泪滴':pcb.teardrops.length,'手画的禁止区':pcb.regions.length,
-    '非地铺铜':pcb.pours.filter(p=>design.powers?.[p.net]!=='down' && !/GND/i.test(p.net)).length,
-    '两面以外的走线':pcb.segs.filter(s=>![1,2].includes(s.layer)).length};
+    '非地铺铜':pcb.pours.filter(p=>!carried(p) && design.powers?.[p.net]!=='down' && !/GND/i.test(p.net)).length,
+    '两面以外的走线':pcb.segs.filter(s=>!pcb.copper.includes(s.layer)).length};
   return Object.entries(n).filter(([,v])=>v).map(([k,v])=>k+' '+v+' 处');
 }
 
@@ -374,11 +390,13 @@ export function revise(dir,bytes,{board,keepGrown=true}={}) {
   dir = path.resolve(dir);
   if (!Buffer.isBuffer(bytes)) throw Error('需要 .epro2 文件内容');
   const state = progress(dir);
+  board ??= boardName(dir,state);
   return lockedSync(path.join(dir,'进度.json'),()=>{
     busy(dir);
     const old = currentBoard(dir);
     if (old.draft) throw Error('看板还有没保存的手动修改，请先保存或撤销，再改原理图');
-    const project = selectBoard(openProject(bytes),board);
+    const project = onlyBoard(openProject(bytes),board);
+    if (project.board) state.原工程板名 = project.board;
     if (project.parseErrors.length) throw Error('新工程读不完整：'+project.parseErrors[0]);
     const before = oldSide(dir,state,board), after = schematic(project);
     const refs = after.parts.map(p=>p.位号), ids = refs.map(r=>after.uid.get(r));
@@ -396,9 +414,9 @@ export function revise(dir,bytes,{board,keepGrown=true}={}) {
     const stage = fs.mkdtempSync(path.join(dir,'.改图-'));
     const put = (name,value) => save(path.join(stage,name+'.json'),Buffer.from(json(value)));
     try {
-      const clean = blankPcb(bytes);
+      const clean = blankPcb(bytes,project.board);
       put('器件',after.parts);
-      put('板子',boardOf(dir,state,old.design,after));
+      put('板子',boardOf(dir,state,old.design,after,nets.name));
       put('原理图位置',after.positions);
       const raw = after.nets.map(n=>({...n,类型:({up:'电源',down:'地'})[after.symbols[n.网络]] || '信号'}));
       put('原始网络',raw); put('网络',raw); put('placement',rows);

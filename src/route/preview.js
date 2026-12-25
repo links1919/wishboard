@@ -18,6 +18,32 @@ import {
   DEFAULT_GRID_CELL, colToLetters, boardGridDims, parseRegion,
   trackId, segId, viaId, cellOfPoint
 } from './ref.js';
+import { copperLayers, innerPlan, layerName, layerTag } from '../geom/layers.js';
+
+// 内层两色避开顶层红、底层蓝和过孔的绿紫。
+const LAYER_COLORS = { 1: '#d33', 2: '#2b6cb0', 15: '#8a9a0b', 16: '#c026d3' };
+const LABEL_COLORS = { 1: '#9b2c2c', 2: '#1a365d', 15: '#545e04', 16: '#86198f' };
+
+// 定板阶段只有用途。已有铺铜清单时，预览以清单里的网络和轮廓为准。
+function previewPlan(design) {
+  const plan = innerPlan(design), pours = design.meta?.layout?.pours;
+  if (Array.isArray(pours)) for (const [id, row] of plan) {
+    if (!pours.some(p => p.net === row.net && (p.layers ?? [p.layer]).includes(id))) row.net = null;
+  }
+  return plan;
+}
+
+/** 看板的图层清单，从上到下；双层板返回 null（页面保持原样）。 */
+export function layerStack(design) {
+  const plan = previewPlan(design);
+  if (!plan.size) return null;
+  return copperLayers(design).map((id) => {
+    const row = plan.get(id);
+    const use = row ? row.net || (row.tracks ? '走线' : '未用') : '';
+    const title = row ? `${layerName(id)}（${layerTag(id)}）：${row.net ? '整层铺 ' + row.net : '不铺整层铜'}；自动布线${row.tracks ? '可走' : '不走'}这层` : '';
+    return { id, name: layerName(id), use, title, ...(row && { net: row.net, tracks: row.tracks }) };
+  });
+}
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -97,11 +123,12 @@ export function drawKeepouts(out, { viewRect, X, Y, L }, ctx) {
   for (const k of ctx.layout.keepouts || []) {
     if (!k.rect || !rectsOverlap(k.rect, viewRect)) continue;
     if (k.kind === 'mounting' || k.shape === 'circle') continue;
+    const layer = ctx.board.layers === 4 && k.layers.length === 1 ? ` data-layer="${k.layers[0]}"` : '';
     if (k.polygon) {
-      out.push(`<polygon points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+      out.push(`<polygon${layer} points="${k.polygon.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
     } else {
       const r = k.rect;
-      out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
+      out.push(`<rect${layer} x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="#f6e05e" fill-opacity="0.12" stroke="#c80" stroke-dasharray="4 3"/>`);
     }
   }
   const holes = ctx.design.meta?.wishboard?.floorplan?.holes || [];
@@ -177,7 +204,9 @@ export function renderRouteSvg(opts) {
   // 板框
   const cr = ctx.board.cornerRadius || 0;
   out.push(`<g clip-path="url(#${clipId})">`);
-  out.push(`<rect x="${X(0)}" y="${Y(H)}" width="${L(W)}" height="${L(H)}"${cr > 0 ? ` rx="${L(cr)}" ry="${L(cr)}"` : ''} fill="#eef5ea" stroke="#333" stroke-width="1.5"/>`);
+  const pointsOf = pts => pts.map(([x,y]) => `${X(x)},${Y(y)}`).join(' ');
+  if (ctx.board.layers === 4 && cr.points) out.push(`<polygon points="${pointsOf(cr.points)}" fill="#eef5ea" stroke="#333" stroke-width="1.5"/>`);
+  else out.push(`<rect x="${X(0)}" y="${Y(H)}" width="${L(W)}" height="${L(H)}"${cr > 0 ? ` rx="${L(cr)}" ry="${L(cr)}"` : ''} fill="#eef5ea" stroke="#333" stroke-width="1.5"/>`);
 
   // 可选拥挤图叠加
   if (opts.congestion && metrics.congestion) {
@@ -191,6 +220,21 @@ export function renderRouteSvg(opts) {
       out.push(`<rect x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2 - r.x1)}" height="${L(r.y2 - r.y1)}" fill="${fill}" fill-opacity="${opacity}"/>`);
     }
   }
+
+  // 内层整层铜只画一圈淡虚线，免得糊住外层；看板单看某一内层时再给它上淡底色。
+  const inner = [...previewPlan(design)];
+  inner.forEach(([id, { net }], i) => {
+    if (!net) return;
+    const d = 12 + i * 14;
+    const pours = ctx.pourOf(net).filter(p => p.layers.includes(id));
+    if (!pours.length) pours.push({ rect: G.rect(d, d, W - d, H - d) });
+    for (const { rect: r, polygon } of pours) {
+      const pts = polygon || (cr.points && r.x1 <= 0 && r.y1 <= 0 && r.x2 >= W && r.y2 >= H && cr.points);
+      const tag = pts ? 'polygon' : 'rect';
+      const shape = pts ? `points="${pointsOf(pts)}"` : `x="${X(r.x1)}" y="${Y(r.y2)}" width="${L(r.x2-r.x1)}" height="${L(r.y2-r.y1)}"`;
+      out.push(`<${tag} class="plane" data-layer="${id}" ${shape} fill="${LAYER_COLORS[id]}" fill-opacity="0" stroke="${LAYER_COLORS[id]}" stroke-opacity="0.6" stroke-width="${interactive ? 4 : 1.5}" stroke-dasharray="${interactive ? '22 16' : '9 6'}"><title>${esc(layerName(id) + ' 铺 ' + net)}</title></${tag}>`);
+    }
+  });
 
   drawGrid(out, view);
 
@@ -250,8 +294,14 @@ export function renderRouteSvg(opts) {
 
   // 走线：底层在下、顶层在上；区分 tool / model / author
   const tracks = (design.pcb && design.pcb.tracks) || [];
-  for (const layer of [2, 1]) {
-    const baseColor = layer === 1 ? '#d33' : '#2b6cb0';
+  for (const layer of copperLayers(design).reverse()) {
+    const baseColor = LAYER_COLORS[layer];
+    if (ctx.board.layers === 4) (design.pcb?.fills || []).forEach((f, i) => {
+      if (f.layer !== layer) return;
+      const attrs = tag('fill', 'f' + (i + 1), layer) + ` points="${pointsOf(f.points)}"`;
+      out.push(f.width ? `<polyline${attrs} fill="none" stroke="${baseColor}" stroke-width="${L(f.width)}" stroke-linecap="round" stroke-linejoin="round"/>`
+        : `<polygon${attrs} fill="${baseColor}" fill-opacity="0.55"/>`);
+    });
     tracks.forEach((t, ti) => {
       if ((Number(t.layer) || 1) !== layer) return;
       if (!trackIntersectsRect(t, viewRect)) return;
@@ -344,7 +394,7 @@ export function renderRouteSvg(opts) {
         if (G.pointInRect(mid, viewRect, 5)) { anchor = mid; break; }
       }
       if (!anchor) anchor = pts[0];
-      out.push(`<text${tag('label', trackId(ti), t.layer)} x="${X(anchor[0])}" y="${Y(anchor[1]) - 3}" font-size="${fsLabel}" font-weight="700" text-anchor="middle" fill="${t.layer === 2 ? '#1a365d' : '#9b2c2c'}" stroke="#fff" stroke-width="2.2" paint-order="stroke">${trackId(ti)}</text>`);
+      out.push(`<text${tag('label', trackId(ti), t.layer)} x="${X(anchor[0])}" y="${Y(anchor[1]) - 3}" font-size="${fsLabel}" font-weight="700" text-anchor="middle" fill="${LABEL_COLORS[t.layer] || LABEL_COLORS[1]}" stroke="#fff" stroke-width="2.2" paint-order="stroke">${trackId(ti)}</text>`);
     });
     vias.forEach((v, vi) => {
       if (!G.pointInRect(v.at, viewRect, 10)) return;
@@ -406,9 +456,17 @@ export function renderRouteSvg(opts) {
   const titleText = opts.title ? `${esc(opts.title)}　` : '';
   const zoomText = isZoom ? `局部 ${esc(zoomLabel)}　` : `整板 ${n1(W)}×${n1(H)} mil（网格 ${cellSize} mil）　`;
   const legend = `${titleText}${zoomText}红:顶层 蓝:底层 | 实线:tool 青边白虚芯:model 黑边:author | 紫圈:非地孔 橙虚线:短跳线${!isZoom ? ' 编号圆:最差位置' : ''}${compiledPlan ? ' | 青框:通道 红/橙框:避让 绿菱:经过点 紫箭:链顺序' : ''}${opts.congestion ? ' 热力格:拥挤度' : ''}`;
+  // 四层板多一行内层图例，原图例那行不动。
+  const extra = !interactive && inner.length ? 16 : 0;
   if (!interactive) out.push(`<text x="8" y="${svgH - 9}" font-size="10.5" fill="#333">${legend}</text>`);
+  if (extra) {
+    const notes = inner.map(([id, { net }]) => `<tspan fill="${LAYER_COLORS[id]}" font-weight="700">■ ${layerName(id)}</tspan><tspan> ${esc(net ? '铺 ' + net + '（虚线圈）' : '不铺铜')}　</tspan>`);
+    out.push(`<text x="8" y="${svgH + 6}" font-size="10.5" fill="#333">${notes.join('')}</text>`);
+    out[0] = out[0].replace(/height="\d+" viewBox="0 0 (\d+) \d+"/, `height="${svgH + extra}" viewBox="0 0 $1 ${svgH + extra}"`);
+    out[1] = out[1].replace(`height="${svgH}"`, `height="${svgH + extra}"`);
+  }
   out.push('</svg>');
-  return { svg: `${out.join('\n')}\n`, width: svgW, height: svgH, viewRect };
+  return { svg: `${out.join('\n')}\n`, width: svgW, height: svgH + extra, viewRect };
 }
 
 /**
@@ -494,7 +552,7 @@ export function regionInventory(design, geometry, zoomSpec, { gridCell = DEFAULT
       kind: k.kind || 'keepout',
       reason: k.reason || null,
       prohibit: k.prohibit || [],
-      layers: k.layers || [1, 2],
+      layers: k.layers || copperLayers(design),
       rect: [r1(k.rect.x1), r1(k.rect.y1), r1(k.rect.x2), r1(k.rect.y2)]
     }));
 

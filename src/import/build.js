@@ -3,14 +3,20 @@
 // 约定（详见 docs/import.md）：
 //   - 坐标 mil，原点在板框左下角，Y 向上（与官方 design.json 一致）；原始 PCB 的 Y 为负一侧的板子整体平移。
 //   - design.parts[].id 用原理图位号；PCB 位号不同的（如 SW3 ↔ P21）记在 meta.wishboard.import.refMap。
-//   - 背面器件：封装焊盘沿 x 镜像、层改为 2、放置角度取 −角度（pcb.place 与 geometry 配合后焊盘落在原来的位置）；
+//   - 背面器件：封装焊盘沿 x 镜像、层改为 2、放置角度取 角度 + 180°（pcb.place 与 geometry 配合后焊盘落在原来的位置）；
 //     原始角度记在 meta.wishboard.bottomParts。官方 build.js 只会把器件放在顶层，背面器件需要客户端处理。
-//   - 圆角板框：矩形 + 圆角半径，半径写在 meta.layout.board.cornerRadius（mil）；非矩形板框取外接矩形并告警。
+//   - 圆角板框：矩形 + 圆角半径，半径写在 meta.layout.board.cornerRadius（mil）；非矩形板框 design.board 取外接矩形，
+//     真实边界（圆弧已采样）写在 meta.wishboard.import.outlinePolygon，间距检查、布线、补孔按它算。
+//   - 四层板：design.board.inner 按内层实际的铺铜和走线推断；填充块、圆弧线写进 pcb.fills，只检查不改动。
 //   - 禁止铺铜的区域（EasyEDA prohibitType COPPER）写成 prohibit 令牌 POUR（只禁铺铜，不禁走线过孔）。
 //   - 泪滴：全部记在 meta.wishboard.import.teardrops；落在 T 形接头上的写进 meta.layout.teardrops。
 import { readFootprint } from './footprint.js';
+import { liveRecords } from './epru.js';
+import { flipAngle } from '../geom/index.js';
 import { classify, buildContext } from '../lint/context.js';
 import { inspectTeeJunctions } from '../lint/routing-beauty.js';
+import { INNER_LAYERS, layerName } from '../geom/layers.js';
+import { tracePath } from './footprint.js';
 
 const r3 = (v) => { const x = Math.round(v * 1000) / 1000; return Object.is(x, -0) ? 0 : x; };
 const natural = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
@@ -29,7 +35,7 @@ function rotate(x, y, deg) {
 
 /** 一个封装 → geometry 里的 footprints 项（封装坐标，未旋转）。bottom 时焊盘沿 x 镜像、层互换。 */
 function footprintGeometry(ref, fp, bottom, netOfPad) {
-  const pads = fp.pads.map((p) => {
+  const pads = [...fp.pads, ...(fp.cuts || [])].map((p) => {
     const hole = p.hole ? (p.hole.type === 'SLOT' && p.hole.w !== p.hole.h ? { type: 'SLOT', width: p.hole.w, height: p.hole.h } : Math.max(p.hole.w, p.hole.h)) : null;
     const through = !!p.hole || p.layer === 12;
     let layer = through ? 12 : p.layer === 2 ? 2 : 1;
@@ -38,6 +44,7 @@ function footprintGeometry(ref, fp, bottom, netOfPad) {
     const net = netOfPad(p.num);
     if (net) o.net = net;
     if (p.shape && p.shape !== 'RECT') o.shape = p.shape;
+    if (p.points) o.points = p.points.map(([x, y]) => [bottom ? -x : x, y]);
     if (hole) o.hole = hole;
     if (p.hole && !p.plated) o.plated = false;
     return o;
@@ -109,7 +116,9 @@ export function buildProject(model) {
     ox = b.x1; oy = b.y1; W = b.x2 - b.x1; H = b.y2 - b.y1;
     outlinePolygon = outline.points.map(([x, y]) => [r3(x - ox), r3(y - oy)]);
     warnings.push(`板框不是矩形（${outline.points.length} 个顶点${outline.hasArc ? '，含圆弧' : ''}），design.board 取外接矩形 ${r3(W)}×${r3(H)} mil，原始顶点记在 meta.wishboard.import.outlinePolygon`);
+    if (Array.isArray(pcb.outlineRec.path[0]) && pcb.outlineRec.path.length > 1) warnings.push('板框里还有开孔，检查和布线没有避开它，请自己核对开孔附近的线和孔');
   } else if (pcb) warnings.push('PCB 里没有板框（POLY BOARD_OUTLINE），design.board 为空');
+  if (pcb && pcb.outlines.length > 1) warnings.push(`PCB 里有 ${pcb.outlines.length} 个板框，只按第 1 个检查；其余的导出时原样保留`);
   const sh = (p) => [r3(p[0] - ox), r3(p[1] - oy)];
 
   // ---- 器件
@@ -147,7 +156,7 @@ export function buildProject(model) {
     if (comp) {
       const [x, y] = sh([comp.x, comp.y]);
       const angle = normAngle(comp.angle);
-      place[p.ref] = [x, y, r3(bottom ? normAngle(-angle) : angle)];
+      place[p.ref] = [x, y, r3(bottom ? flipAngle(angle) : angle)];
       placedRefs.add(p.ref);
       if (bottom) bottomParts[p.ref] = { side: 'bottom', angle: r3(angle), pcbRef: comp.designator };
     }
@@ -182,7 +191,7 @@ export function buildProject(model) {
   const skippedTracks = { otherLayer: 0, noNet: 0 };
   if (pcb) {
     for (const t of pcb.tracks) {
-      if (t.layer !== 1 && t.layer !== 2) { skippedTracks.otherLayer += 1; continue; }
+      if (!pcb.copper.includes(t.layer)) { skippedTracks.otherLayer += 1; continue; }
       const o = { layer: t.layer, width: r3(t.width), points: t.points.map(sh) };
       const net = mapNet(t.net);
       if (net) o.net = net; else skippedTracks.noNet += 1;
@@ -190,6 +199,7 @@ export function buildProject(model) {
     }
     tracks.sort((a, b) => String(a.net || '').localeCompare(String(b.net || '')) || a.layer - b.layer || a.points[0][0] - b.points[0][0] || a.points[0][1] - b.points[0][1]);
   }
+  const fills = (pcb ? pcb.fills : []).map((f) => ({ net: mapNet(f.net), layer: f.layer, ...(f.width ? { width: r3(f.width) } : {}), points: f.points.map(sh) }));
   const viaOut = plainVias.map((v) => {
     const o = {};
     const net = mapNet(v.net);
@@ -209,18 +219,21 @@ export function buildProject(model) {
     for (const po of pcb.pours) {
       const net = mapNet(po.net);
       if (!net) { warnings.push(`铺铜 ${po.id} 没有网络，忽略`); continue; }
-      const op = parsePourRect(po.path);
+      const op = parsePourRect(po.path) ?? (pcb.copper.length > 2 && polygonOf(po.path) ? Object.values(rectOf(polygonOf(po.path))) : null);
       if (!op) { warnings.push(`铺铜 ${po.id} 的轮廓不是矩形，没有写进 meta.layout.pours`); continue; }
       let x1 = op[0] - ox; let y1 = op[1] - oy; let x2 = op[2] - ox; let y2 = op[3] - oy;
       const clamped = x1 < 0 || y1 < 0 || x2 > W || y2 > H;
       x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(W, x2); y2 = Math.min(H, y2);
       const rect = [r3(x1), r3(y1), r3(x2), r3(y2)];
       pourDetail.push({ id: po.id, net, layer: po.layer, outline: rect, clampedToBoard: clamped, type: po.type });
-      const k = `${net}|${rect.join(',')}`;
-      if (!byKey.has(k)) byKey.set(k, { net, layers: [], outline: rect });
+      // 电源层常被分成几块不规则的铜；双层板沿用外接矩形。
+      const polygon = pcb.copper.length > 2 ? polygonOf(po.path)?.map(sh) : null;
+      pourDetail.at(-1).coverage = polygon ? areaOf(polygon) : (x2 - x1) * (y2 - y1);
+      const k = `${net}|${rect.join(',')}|${polygon ?? ''}`;
+      if (!byKey.has(k)) byKey.set(k, { net, layers: [], outline: rect, ...(polygon && { polygon }) });
       byKey.get(k).layers.push(po.layer);
     }
-    for (const v of byKey.values()) pours.push({ net: v.net, layers: [...new Set(v.layers)].sort((a, b) => a - b), outline: v.outline });
+    for (const v of byKey.values()) pours.push({ ...v, layers: [...new Set(v.layers)].sort((a, b) => a - b) });
     pours.sort((a, b) => natural(a.net, b.net) || a.outline.join().localeCompare(b.outline.join()));
   }
   if (pours.length) layout.pours = pours;
@@ -229,7 +242,8 @@ export function buildProject(model) {
   if (pcb) {
     const crystals = parts.filter((p) => classify(p) === 'crystal' && place[p.id]);
     pcb.regions.forEach((rg, i) => {
-      const pts = polyPoints(rg.path);
+      const path = Array.isArray(rg.path?.[0]) && rg.path.length === 1 ? rg.path[0] : rg.path;
+      const pts = pcb.copper.length > 2 && path?.[0] === 'R' && !path[5] && !path[6] ? tracePath(path) : polyPoints(rg.path);
       if (!pts) { warnings.push(`区域 ${rg.id} 的轮廓含圆弧或无法解析，没有写进 meta.layout.keepouts`); return; }
       const poly = pts.map(sh);
       const b = rectOf(poly);
@@ -237,7 +251,7 @@ export function buildProject(model) {
       const inside = crystals.filter((c) => place[c.id][0] >= b.x1 && place[c.id][0] <= b.x2 && place[c.id][1] >= b.y1 && place[c.id][1] <= b.y2);
       const ko = {
         id: rg.name || `region${i + 1}`, kind: 'imported', rect: [r3(b.x1), r3(b.y1), r3(b.x2), r3(b.y2)], polygon: poly,
-        layers: rg.layer === 12 || ![1, 2].includes(rg.layer) ? [1, 2] : [rg.layer], prohibit,
+        layers: pcb.copper.includes(rg.layer) ? [rg.layer] : [...pcb.copper], prohibit,
         reason: '导入的 EasyEDA 禁止区域（prohibitType COPPER = 只禁铺铜）'
       };
       if (inside.length) ko.ref = inside[0].id;
@@ -266,6 +280,15 @@ export function buildProject(model) {
     if (authorRules.clearance) rules.clearance = authorRules.clearance;
     if (authorRules.defaultTrack) rules.trackWidth = authorRules.defaultTrack;
     if (authorRules.minDrill) rules.minDrill = authorRules.minDrill;
+    if (authorRules.holeClearance) rules.holeClearance = authorRules.holeClearance;
+    // 嘉立创的下限是 0.1 mm，比默认的 4 mil 略小。原有过孔用到了才放宽，否则补孔的尺寸会变。
+    if (pcb.vias.some((v) => v.net && (v.diameter - v.drill) / 2 < rules.minRing)) rules.minRing = Math.min(rules.minRing, authorRules.minRing ?? rules.minRing);
+    if (pcb.copper.length > 2) {
+      if (authorRules.minTrack > 0) rules.minTrack = authorRules.minTrack;
+      if (authorRules.minRing > rules.minRing) rules.minRing = authorRules.minRing;
+    }
+    // 客户端有约 0.001 mil 的容差：5.9843 的规则下 5.9836 不报错，这里向下取到 0.01 mil。
+    if (pcb.copper.length > 2) for (const k of ['clearance', 'trackClearance']) if (authorRules[k]) rules[k] = Math.floor(authorRules[k] * 100) / 100;
   }
 
   const design = {
@@ -277,9 +300,15 @@ export function buildProject(model) {
     },
     powers,
     parts,
-    board: { width: r3(W), height: r3(H), layers: 2 },
-    pcb: { mode: 'routed', rules, place, tracks, vias: viaOut }
+    board: { width: r3(W), height: r3(H), layers: pcb ? pcb.copper.length : 2 },
+    pcb: { mode: 'routed', rules, place, tracks, vias: viaOut, ...(fills.length ? { fills } : {}) }
   };
+  if (pcb && pcb.copper.length > 2) {
+    design.board.inner = innerUse(pourDetail, tracks, outlinePolygon ? areaOf(outlinePolygon) : W * H);
+    for (const id of INNER_LAYERS) if (!design.board.inner[id].net) warnings.push(`${layerName(id)}没有覆盖大半块板的铺铜，不当作电源层或地层`);
+  }
+  for (const p of pourDetail) delete p.coverage;
+  if (pcb) warnings.push(...unread(pcb));
   if (!pcb) { delete design.board; delete design.pcb; }
   const geometry = { units: { pcb: 'mil', schematic: 'sheet units' }, footprints };
   if (!Object.keys(layout).length) delete design.meta.layout;
@@ -305,7 +334,7 @@ export function buildProject(model) {
   }
 
   const importMeta = {
-    source: { title: project.title || null, editorVersion: project.editorVersion || null },
+    source: { title: project.title || null, editorVersion: project.editorVersion || null, ...(project.board && { board: project.board }) },
     netlist: { source, label_alias: options.labelAlias === 'none' ? 'none' : 'slash', power_alias: options.powerAlias === 'none' ? 'none' : 'flag', inference: sch.inference || { labelAlias: [], powerAlias: [] }, schNets: sch.nets.length, pcbNets: pcbNets ? pcbNets.nets.length : null, comparison: cmp ? { ok: cmp.ok, differing: cmp.differences.length, matched: cmp.matched } : null },
     refMap: refmap ? refmap.rows.filter((r) => !r.same).map((r) => ({ sch: r.sch, pcb: r.pcb })) : [],
     mountingHoles, keepouts: keepoutDetail, pours: pourDetail,
@@ -326,11 +355,42 @@ export function buildProject(model) {
       .map((p) => ({ id: p.id, name: p.ic, pads: p.pads.length }));
   } catch { headers = []; }
   const info = {
-    headers, source, warnings, origin: [r3(ox), r3(oy)], board: { width: r3(W), height: r3(H), cornerRadius: r3(cornerRadius) },
+    headers, source, warnings, origin: [r3(ox), r3(oy)], board: { width: r3(W), height: r3(H), cornerRadius: r3(cornerRadius), ...(design.board?.inner && { layers: design.board.layers, inner: design.board.inner }) },
     placed: placedRefs.size, bottom: Object.keys(bottomParts), missingFootprint, mountingHoles, plainVias: plainVias.length, tracks: tracks.length,
     segments: pcb ? pcb.segs.length : 0, pours: pourDetail, keepouts: keepoutDetail, teardrops, netWidths, authorRules, pinsNoPad, powers
   };
   return { design, geometry, info };
+}
+
+/** 非矩形铺铜的顶点；矩形返回 null。 */
+function polygonOf(path) {
+  let p = path;
+  while (Array.isArray(p) && Array.isArray(p[0])) p = p[0];
+  if (p?.[0] === 'R') return null;
+  const pts = tracePath(p), b = rectOf(pts);
+  return pts.length < 3 || areaOf(pts) > (b.x2 - b.x1) * (b.y2 - b.y1) - 1 ? null : pts;
+}
+const areaOf = (pts) => Math.abs(pts.reduce((sum, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return sum + x * v - u * y; }, 0)) / 2;
+
+/** 内层用途看实际的铜：盖住半块板以上的那个网络算整层，有线就算可走线。 */
+function innerUse(pours, tracks, area) {
+  return Object.fromEntries(INNER_LAYERS.map((id) => {
+    const [main] = pours.filter((p) => p.layer === id && p.coverage >= area / 2).sort((a, b) => b.coverage - a.coverage);
+    return [id, { net: main?.net ?? null, tracks: tracks.some((t) => t.layer === id) }];
+  }));
+}
+
+/** 读到了、但检查和布线用不上的铜，逐项说清楚。 */
+function unread(pcb) {
+  const out = [], on = (type) => liveRecords(pcb.doc, type).filter((r) => pcb.copper.includes(Number(r.body.layerId)));
+  if (pcb.fills.length) out.push(`填充块、圆弧线等 ${pcb.fills.length} 处铜只参与间距和连通检查，不能在这里移动；导出时原样保留`);
+  const art = on('IMAGE').length + on('STRING').length;
+  if (art) out.push(`铜层上的文字和图片 ${art} 处没有参与检查；导出时原样保留`);
+  const cut = liveRecords(pcb.doc, 'FILL').filter((r) => Number(r.body.layerId) === 12).length;
+  if (cut) out.push(`多层填充块（挖槽）${cut} 处没有参与检查；导出时原样保留`);
+  const inner = pcb.segs.filter((s) => s.layer >= 15 && s.layer <= 46 && !pcb.copper.includes(s.layer)).length;
+  if (inner) out.push(`停用的内层上有 ${inner} 段线，没有导入`);
+  return out;
 }
 
 function parsePourRect(path) {
@@ -355,6 +415,8 @@ export function readAuthorRules(pcb) {
       for (const n of flat) freq.set(n, (freq.get(n) || 0) + 1);
       out.clearance = Number([...freq.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]);
       out.clearanceMin = Math.min(...flat);
+      // 矩阵第一格是走线到走线。双层板沿用原来的单一间距。
+      if (pcb.copper?.length > 2 && flat[0] < out.clearance) out.trackClearance = flat[0];
     }
   }
   const trk = def(pick('TRACK'));
@@ -367,7 +429,11 @@ export function readAuthorRules(pcb) {
     out.viaDefaultDiameter = via.ctx.defRadius * 2;
     out.viaDefaultDrill = via.ctx.defInner * 2;
     out.minDrill = via.ctx.minInner * 2;
+    out.minRing = via.ctx.minRadius - via.ctx.minInner;
   }
+  // 和嘉立创默认的 0.3 mm 不同才带出来。
+  const hole = def(pick('OTHER'))?.ctx?.holeClearance;
+  if (hole > 0 && Math.abs(hole - 11.811) > 0.001) out.holeClearance = hole;
   if (pcb.template) out.template = pcb.template;
   for (const k of Object.keys(out)) if (typeof out[k] === 'number') out[k] = Math.round(out[k] * 1000) / 1000;
   return Object.keys(out).length ? out : null;

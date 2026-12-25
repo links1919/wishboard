@@ -3,7 +3,8 @@ import { rte019 } from './power-pins.js';
 import * as G from '../geom/index.js';
 import { netGraph, findPad } from './netgraph.js';
 import { declaredWidth, ipcWidthMil, powerTrunkWidth, groundWidth } from '../metrics/widths.js';
-import { groundPlanes } from '../metrics/planes.js';
+import { groundPlanes, mainPads, planeContacts, pouredPlanes } from '../metrics/planes.js';
+import { INNER_LAYERS, copperLayers, layerName } from '../geom/layers.js';
 import { protectionCircuit, WHOLE_BOARD_SHORT, WHOLE_BOARD_NOTE } from './power-nets.js';
 import { exposedPad } from './thermal.js';
 import {
@@ -65,15 +66,23 @@ function rte001(ctx) {
     const { segs, how, unresolved } = pathSegments(ctx, net);
     if (unresolved.length) items.push([UNKNOWN, `${net}：路径 ${unresolved.join('、')} 在 pcb.tracks 中没有连通`]);
     if (!segs.length) { items.push([UNKNOWN, `${net}（${c.mA} mA）：没有走线`]); continue; }
-    const thin = segs.filter((s) => s.width < need - 1e-9);
-    const minW = Math.min(...segs.map((s) => s.width));
+    const inner = segs.filter(s => INNER_LAYERS.includes(s.layer));
+    if (inner.length) {
+      const required = ipcWidthMil(c.mA / 1000, { layer: 'inner' });
+      const narrow = inner.filter(s => s.width < required - 1e-9);
+      items.push([narrow.length ? FAIL : PASS, `${net} 内层 IPC-2221 需要 ${f2(required)} mil${narrow.length ? '，' + uniqTracks(narrow).map(trackName).join('、') + ' 不够' : ''}`]);
+    }
+    const outer = segs.filter(s => !INNER_LAYERS.includes(s.layer));
+    if (!outer.length) continue;
+    const thin = outer.filter((s) => s.width < need - 1e-9);
+    const minW = Math.min(...outer.map((s) => s.width));
     const msg = `${net}（${c.mA} mA，${c.source}）：IPC-2221 需要 ${f2(need)} mil，${how}最细 ${f1(minW)} mil`;
     items.push(thin.length ? [FAIL, `${msg}，${uniqTracks(thin).map((t) => trackName(t)).join('、')} 不够`] : [PASS, msg]);
   }
   const head = [...nets.values()].some((c) => c.inferred) ? [WHOLE_BOARD_NOTE] : [];
   if (!items.length) return na([...head, `所有网络的持续电流都 < 100 mA${skipped ? `（${skipped} 个网络）` : ''}`]);
   const status = combine(items.map((i) => i[0]));
-  return { status, evidence: [...head, ...items.map((i) => i[1]), '计算条件：外层、1 oz、ΔT = 10 °C'], fix: status === PASS ? null : '把这些走线加宽到 IPC-2221 计算值以上，并写进 nets、netClasses' };
+  return { status, evidence: [...head, ...items.map((i) => i[1]), ctx.board.layers === 4 ? '计算条件：按走线所在内外层、1 oz、ΔT = 10 °C' : '计算条件：外层、1 oz、ΔT = 10 °C'], fix: status === PASS ? null : '把这些走线加宽到 IPC-2221 计算值以上，并写进 nets、netClasses' };
 }
 
 // 从细脚起按同层相接的窄段累计，拆开折线不能重置颈缩长度。
@@ -254,8 +263,24 @@ function hasBottomGroundPour(ctx) {
   });
 }
 
+/** 四层板的回流靠内层整层地：看它是否铺了、有没有被内层走线切断，电源层同样不能断。 */
+function innerPlanesWhole(ctx) {
+  const g = needGeometry(ctx);
+  if (g) return g;
+  const rows = groundPlanes(ctx).filter((p) => p.net);
+  if (!rows.some((p) => ctx.isGround(p.net))) return fail(['两个内层都没有整层铺地'], '至少留一个内层整层铺地（board.inner 写 net，meta.layout.pours 同时声明），信号线才有完整的参考平面');
+  const cut = rows.filter((p) => p.maxShare == null || p.maxShare < BOTTOM_GROUND_MIN_SHARE || p.deadCount > 0);
+  const ev = rows.map((p) => {
+    const lines = uniqTracks(ctx.segments.filter((s) => s.layer === p.layer && s.net !== p.net));
+    return `${layerName(p.layer)}（${p.net}）：最大一块占比 ${((p.maxShare || 0) * 100).toFixed(2)} %（阈值 ≥ 99 %），岛数 ${p.islands}，没接上的铜 ${p.deadCount} 块${lines.length ? `；这层有别的网络走线 ${lines.length} 条：${listText(lines.map(trackName), 6)}` : ''}`;
+  });
+  if (cut.length) return fail(ev, `把切断${cut.map((p) => layerName(p.layer)).join('、')}的走线移到外层，或改短、靠边，让整层铜保持一整块`);
+  return pass(ev.concat('内层整层铜完整，外层信号的回流路径连续'));
+}
+
 /** WL-RTE-005 两层板底层以地为主，回流路径连续 */
 function rte005(ctx) {
+  if (ctx.board.layers === 4) return innerPlanesWhole(ctx);
   if (ctx.board.layers !== 2) return na([`板子是 ${ctx.board.layers} 层`]);
   const bottom = ctx.tracks.filter((t) => t.layer === 2);
   if (!bottom.length) return pass(['底层没有走线']);
@@ -360,22 +385,26 @@ function rte007(ctx) {
   const LIMIT = 100;
   const minGap = ctx.layout.sameNetViaToPad;
   const gapHow = ctx.layout.sameNetViaToPadDeclared ? 'meta.layout.sameNetViaToPad_mil' : 'WishBoard 默认值，待按嘉立创工艺核实';
-  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true);
-  if (!gPads.length) return na(['没有贴片 GND 焊盘']);
-  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net));
-  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true);
+  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true &&
+    (ctx.board.layers === 2 || ctx.pourOf(p.net).length));
+  if (!gPads.length && (ctx.board.layers === 2 || !ctx.partList.some(p => p.kind === 'ic' &&
+    p.pads.some(q => q.net && !ctx.isGround(q.net) && ctx.pourOf(q.net).length)))) return na(['没有贴片 GND 焊盘']);
+  const contacts = planeContacts(ctx);
+  const onPlane = x => !contacts.has(x.net) || contacts.get(x.net)(...x.at);
+  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net) && onPlane(v));
+  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true && onPlane(p));
   const eps = new Set(ctx.partList.map((p) => (p.pads.length ? exposedPad(p) : null)).filter(Boolean));
   const items = [];
   const unknownHole = gPads.filter((p) => p.tht === null);
   // 1. 100 mil 内有 GND 过孔或接地通孔焊盘
-  const cands = gPads.map((p) => gVias.map((v, i) => ({ v, i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT));
+  const cands = gPads.map((p) => gVias.map((v, i) => ({ v, i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT && (ctx.board.layers === 2 || x.v.net === p.net)));
   const far = [];
   const distTxt = [];
   gPads.forEach((p, k) => {
     const near = cands[k];
-    const tht = thtG.filter((q) => q !== p && G.dist(q.at, p.at) <= LIMIT);
+    const tht = thtG.filter((q) => q !== p && (ctx.board.layers === 2 || q.net === p.net) && G.dist(q.at, p.at) <= LIMIT);
     if (!near.length && !tht.length) {
-      const nv = gVias.map((v) => G.dist(p.at, v.at)).sort((a, b) => a - b)[0];
+      const nv = gVias.filter(v => ctx.board.layers === 2 || v.net === p.net).map((v) => G.dist(p.at, v.at)).sort((a, b) => a - b)[0];
       far.push(`${p.ref}.${p.num}（最近的 GND 过孔 ${nv === undefined ? '无' : `${f1(nv)} mil`}）`);
     } else if (near.length) distTxt.push(Math.min(...near.map((x) => x.d)));
   });
@@ -415,7 +444,7 @@ function rte007(ctx) {
       if (!p.net || ctx.isGround(p.net)) continue;
       const pours = ctx.pourOf(p.net);
       if (!pours.length || pours.some((x) => x.layers.some((l) => p.layers.includes(l)))) continue;
-      const v = ctx.vias.filter((x) => x.net === p.net && G.dist(x.at, p.at) <= LIMIT);
+      const v = ctx.vias.filter((x) => x.net === p.net && G.dist(x.at, p.at) <= LIMIT && onPlane(x));
       items.push(v.length ? [PASS, `${ic.id}.${p.num}（${p.net}，由层 ${pours[0].layers.join('、')} 的铺铜供电）100 mil 内有 ${v.length} 个过孔`] : [FAIL, `${ic.id}.${p.num}（${p.net}，由层 ${pours[0].layers.join('、')} 的铺铜供电）100 mil 内没有过孔`]);
     }
   }
@@ -449,8 +478,11 @@ function rte008(ctx) {
       }
       groups.push(grp);
     }
-    const single = groups.filter((g) => g.length < 2);
-    items.push(single.length ? [FAIL, `${net}（${c.mA} mA）：${groups.length} 个换层点中 ${single.length} 个只有 1 个过孔：${single.map((g) => pt(g[0].at)).join('、')}`] : [PASS, `${net}（${c.mA} mA）：${groups.length} 个换层点都有 ≥ 2 个过孔`]);
+    // 接到内层整层铜的网络，只有总电流进出的地方要多孔；各用电脚自己的孔只走自己那一份电流。
+    const main = pouredPlanes(ctx.design, ctx).has(net) ? mainPads(ctx, net) : null;
+    const trunk = main && ctx.pads.filter((p) => main.has(`${p.ref}.${p.num}`) && p.layers.length === 1);
+    const single = groups.filter((g) => g.length < 2 && (!trunk || trunk.some((p) => G.pointRectDist(g[0].at, p.rect) < 100)));
+    items.push(single.length ? [FAIL, `${net}（${c.mA} mA）：${groups.length} 个换层点中 ${single.length} 个只有 1 个过孔：${single.map((g) => pt(g[0].at)).join('、')}`] : [PASS, main ? `${net}（${c.mA} mA）：由内层整层铜供电，总电流进出处的过孔都 ≥ 2 个` : `${net}（${c.mA} mA）：${groups.length} 个换层点都有 ≥ 2 个过孔`]);
   }
   const status = combine(items.map((i) => i[0]));
   return { status, evidence: items.map((i) => i[1]), fix: status === PASS ? null : '每个换层点至少 2 个过孔并联（相距 < 100 mil 的同网络过孔算一组）' };
@@ -523,7 +555,7 @@ function rte010(ctx) {
 
 /** WL-RTE-012 空白区地缝合过孔 */
 function rte012(ctx) {
-  if (ctx.board.layers !== 2) return na([`板子是 ${ctx.board.layers} 层（本规则按两层板两面铺 GND 的情况编写）`]);
+  if (![2, 4].includes(ctx.board.layers)) return na([`板子是 ${ctx.board.layers} 层（本规则按外层两面铺 GND 的情况编写）`]);
   const g = needGeometry(ctx);
   if (g) return g;
   const P = ctx.layout.stitchingPitch;
@@ -531,7 +563,7 @@ function rte012(ctx) {
   const spec = screwSpec(ctx);
   const holes = mountingHoles(ctx).map((h) => holeCenter(h)).filter(Boolean);
   const blockers = ctx.layout.keepouts.map((k) => k.rect)
-    .concat(ctx.layout.pours.filter((p) => !ctx.isGround(p.net)).map((p) => p.rect));
+    .concat(ctx.layout.pours.filter((p) => !ctx.isGround(p.net) && p.layers.some((L) => L <= 2)).map((p) => p.rect)); // 内层电源铜会自己避开地孔
   const gVias = ctx.vias.filter((v) => ctx.isGround(v.net));
   const empty = [];
   const missing = [];
@@ -758,7 +790,7 @@ function singleLayerGraph(segs, vias, layer) {
 }
 
 /**
- * 统计两层板上的短跳线式换层（WL-RTE-015，作者布线经验 E11），供规则与基准脚本共用。
+ * 统计短跳线式换层（WL-RTE-015，作者布线经验 E11），供规则与基准脚本共用。
  *   - 豁免：GND 扇出/缝合过孔（地网络过孔）、导热过孔（外露焊盘内或完全落在同网络焊盘内的过孔）、
  *     穿越禁布区（prohibit 含 COPPER/TRACK 且作用于主层）或安装孔禁布圆的必要换层；
  *   - 同一换层点并联的多个过孔（在主层上相距 < 100 mil 且主层走线连通长度 < 100 mil，与 WL-RTE-008 换层点口径一致）归为同一换层簇，不误判为短跳线；
@@ -766,6 +798,7 @@ function singleLayerGraph(segs, vias, layer) {
  */
 export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) {
   const eps = new Set(ctx.partList.map((p) => (p.pads.length ? exposedPad(p) : null)).filter(Boolean));
+  const contacts = planeContacts(ctx);
   const exemptGround = [];
   const exemptThermal = [];
   const byNet = new Map();
@@ -775,6 +808,7 @@ export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) 
       exemptGround.push(v);
       continue;
     }
+    if (contacts.get(v.net)?.(...v.at)) continue; // 接内层整层铜的孔不是换层
     const isThermal = ctx.pads.some((p) => p.net === v.net && (
       (eps.has(p) && G.pointInRect(v.at, p.rect, 0.01))
       || G.pointInRect(v.at, p.rect, -(v.diameter || 24) / 2)
@@ -825,9 +859,6 @@ export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) 
     const lenL1 = netSegs.filter((s) => s.layer === 1).reduce((a, s) => a + G.dist(s.a, s.b), 0);
     const lenL2 = netSegs.filter((s) => s.layer === 2).reduce((a, s) => a + G.dist(s.a, s.b), 0);
     const primaryLayer = padL1 !== padL2 ? (padL1 > padL2 ? 1 : 2) : (lenL2 > lenL1 + 1e-6 ? 2 : 1);
-    const otherLayer = 3 - primaryLayer;
-
-    const gOther = singleLayerGraph(netSegs, vias, otherLayer);
     const gPrimary = singleLayerGraph(netSegs, vias, primaryLayer);
 
     // 将在主层上相距 < 100 mil 且主层走线直连 < 100 mil 的并联过孔合并为一个换层簇（WL-RTE-008）
@@ -851,6 +882,9 @@ export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) 
     });
     const clusters = [...clusterMap.values()];
     if (clusters.length < 2) continue;
+    for (const otherLayer of copperLayers(ctx.design)) {
+    if (otherLayer === primaryLayer) continue;
+    const gOther = singleLayerGraph(netSegs, vias, otherLayer);
 
     // 计算各换层簇之间在另一层上的最短路径，按连通分量各自做 MST 避免 3+ 过孔重复计数
     const pairBest = new Map();
@@ -927,6 +961,7 @@ export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) 
         }
       }
     }
+    }
   }
 
   return {
@@ -942,7 +977,7 @@ export function inspectShortJumpers(ctx, { jumpMax = ctx.layout.jumpMax } = {}) 
 
 /** WL-RTE-015 避免短跳线式换层（作者布线经验 E11） */
 function rte015(ctx) {
-  if (ctx.board.layers !== 2) return na([`板子是 ${ctx.board.layers} 层（本规则按两层板换层跳线编写）`]);
+  if (![2, 4].includes(ctx.board.layers)) return na([`板子是 ${ctx.board.layers} 层（本规则按两层板、四层板的换层跳线编写）`]);
   if (!ctx.tracks.length) return na(['pcb.tracks 为空']);
   const jumpMax = ctx.layout.jumpMax;
   const jumpHow = ctx.layout.jumpMaxDeclared ? ctx.layout.jumpMaxKey : 'WishBoard 默认值，待校准';

@@ -365,7 +365,7 @@ test('板子尺寸支持无孔、任意孔位、圆角和越界校验',async t=>
   const {resize}=await import('../src/stages/size.js');
   const {frame}=await import('../src/exam/placement.js');
   const dir=adc(t);
-  const size={width:100,height:80,radius:2,holes:[]};
+  const size={width:100,height:80,radius:2,layers:2,holes:[]};
   assert.deepEqual(resize(dir,size),size);
   const ex=frame({board:load(dir).board});
   assert.equal(ex.holes.length,0);

@@ -16,8 +16,11 @@ import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { InputError } from '../lint/load.js';
 import { Space, passable } from './space.js';
 import { search } from './astar.js';
-import { buildPieces, polishCopper } from './post.js';
+import { buildPieces, polishCopper, segsByLayer } from './post.js';
 import { resolveParams, ROUTER_VERSION } from './params.js';
+import { layerName } from '../geom/layers.js';
+import { groundLayer } from '../metrics/planes.js';
+import { reinforcePlaneVias, planeSplits, looseGround } from './plane.js';
 import { fanoutGround } from './fanout.js';
 import { diagnose } from './diagnose.js';
 import { explainNet, parseSketch } from './explain.js';
@@ -50,7 +53,7 @@ export function setPath(obj, dotted, value) {
 }
 
 /**
- * 把同一网络的铜分成岛（只保留含焊盘的岛），按焊盘数从多到少、再按第一个焊盘名排序。
+ * 把同一网络的铜分成岛（只保留含焊盘的岛，和内层整层铜所在的岛），按焊盘数从多到少、再按第一个焊盘名排序。
  * @param {object[]} copper drc-lite 障碍物格式
  */
 export function islandsOf(copper, includeStubs = false) {
@@ -59,30 +62,39 @@ export function islandsOf(copper, includeStubs = false) {
   for (let i = 0; i < copper.length; i += 1) {
     for (let j = i + 1; j < copper.length; j += 1) {
       if (!shareLayer(copper[i], copper[j])) continue;
+      const plane = copper[i].kind === 'plane' ? copper[i] : copper[j].kind === 'plane' ? copper[j] : null;
+      if (plane?.contact) {
+        const o = plane === copper[i] ? copper[j] : copper[i];
+        const at = o.center || o.shape.c;
+        if (at ? !plane.contact(...at) : !plane.contact(...o.shape.a) && !plane.contact(...o.shape.b)) continue;
+      }
       if (shapeDistance(copper[i].shape, copper[j].shape) <= 0.01) { const a = find(i); const b = find(j); if (a !== b) parent[a] = b; }
     }
   }
   const groups = new Map();
   copper.forEach((o, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(o); });
-  const list = [...groups.values()].filter((g) => includeStubs || g.some((o) => o.kind === 'pad'));
+  const list = [...groups.values()].filter((g) => includeStubs || g.some((o) => o.kind === 'pad' || o.kind === 'plane'));
   const key = (g) => g.filter((o) => o.kind === 'pad').map(padLabel).sort(byName);
   list.sort((a, b) => key(b).length - key(a).length || byName(key(a)[0] || '', key(b)[0] || ''));
   return list;
 }
 
+const hasPlane = (island) => island.some((o) => o.kind === 'plane');
+
 /** 岛的说明：焊盘，以及落在这个岛上的“实例.端口”锚点。 */
 export function islandText(S, island) {
   const pads = island.filter((o) => o.kind === 'pad').map(padLabel).sort(byName);
+  if (hasPlane(island) && !pads.length) return { pads, ports: [], text: '内层整层铜' };
   const anchors = (S.design.meta && S.design.meta.wishboard && S.design.meta.wishboard.anchors) || {};
-  const ports = Object.entries(anchors).filter(([, at]) => island.some((o) => o.kind !== 'pad' && G.pointSegDist(at, o.shape.a || o.shape.c, o.shape.b || o.shape.c) <= (o.shape.w || 2 * (o.shape.r || 0)) / 2 + 0.5)).map(([k]) => k).sort();
+  const ports = Object.entries(anchors).filter(([, at]) => island.some((o) => o.kind !== 'pad' && o.kind !== 'plane' && G.pointSegDist(at, o.shape.a || o.shape.c, o.shape.b || o.shape.c) <= (o.shape.w || 2 * (o.shape.r || 0)) / 2 + 0.5)).map(([k]) => k).sort();
   return { pads, ports, text: `${ports.length ? `${ports.join('、')}（` : ''}${pads.slice(0, 6).join('、')}${pads.length > 6 ? ` 等 ${pads.length} 个焊盘` : ''}${ports.length ? '）' : ''}` };
 }
 
 function buildLayerEntryCost(S, net, prefLayer) {
-  if (S.isGround(net)) return { 1: 0, 2: 0 };
+  const out = Object.fromEntries(S.layers.map((L) => [L, 0]));
+  if (S.isGround(net)) return out;
   const entry = Number(S.p.cost.gndLayerEntry) || 0;
-  const out = { 1: 0, 2: 0 };
-  for (const L of [1, 2]) {
+  for (const L of S.layers) {
     const cfg = S.layerConfig(L);
     if (cfg.role === 'gnd-priority' && prefLayer !== L) out[L] = entry;
   }
@@ -92,19 +104,18 @@ function buildLayerEntryCost(S, net, prefLayer) {
 function netInfo(S, net, o) {
   const dw = declaredWidth(S.design, net);
   const inherited = !dw && S.repair?.widths.get(net);
-  const w = dw?.width || inherited || Number(S.rules.trackWidth);
+  const w = Math.max(dw?.width || inherited || Number(S.rules.trackWidth), S.rules.minTrack || 0);
   const cur = S.ctx.currentOf(net);
   const mA = cur ? cur.mA : 0;
   const need = mA ? Math.ceil(ipcWidthMil(mA / 1000) - 1e-9) : 0;
-  const wn = Math.max(Number(S.rules.trackWidth), need);
+  const wn = Math.max(S.neckWidth(net), need);
   const planRule = o.plan && o.plan.netRules ? o.plan.netRules.get(net) : null;
   const planChains = o.plan && o.plan.chainsByNet ? (o.plan.chainsByNet.get(net) || []) : [];
 
-  let lay = o.layers && Array.isArray(o.layers[net]) ? o.layers[net].map(Number).filter((l) => l === 1 || l === 2) : [1, 2];
-  if (planRule && planRule.strict && (planRule.layer === 1 || planRule.layer === 2)) {
-    lay = lay.includes(planRule.layer) ? [planRule.layer] : [planRule.layer];
-  }
-  const prefLayer = planRule && (planRule.layer === 1 || planRule.layer === 2) ? planRule.layer : 0;
+  const prefLayer = planRule && S.layers.includes(planRule.layer) ? planRule.layer : 0;
+  const asked = planRule && planRule.strict && prefLayer ? [prefLayer] : o.layers && Array.isArray(o.layers[net]) ? o.layers[net].map(Number) : S.layers;
+  const lay = S.layers.filter((L) => asked.includes(L));
+  if (!lay.length && S.copper.length > 2) throw new InputError(`网络 ${net} 指定的层 ${asked.join('、')} 都没有开放走线`);
   const baseVia = mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via;
   const isSens = o.sensitive.has(net);
   const isPower = o.power.has(net);
@@ -113,7 +124,8 @@ function netInfo(S, net, o) {
   const waypoints = planRule ? planRule.waypoints : [];
   return {
     net, w, wn: !inherited && wn < w ? wn : null, mA, power: isPower, sensitive: isSens,
-    layers: lay.length ? [...new Set(lay)].sort() : [1, 2],
+    layers: lay.length ? lay : S.layers,
+    planeCost: S.planes.has(net) && !S.isGround(net) ? S.p.cost.plane : 0,
     prefLayer,
     strictLayer: Boolean(planRule && planRule.strict && prefLayer),
     layerEntryCost: buildLayerEntryCost(S, net, prefLayer),
@@ -168,7 +180,7 @@ function snapWaypointTargets(S, info, wp, mode, avoid, masks) {
         const pt = [ii * g.step, jj * g.step];
         const dWp = G.dist(pt, wp);
         for (const L of info.layers) {
-          const k = (L - 1) * g.N + c;
+          const k = g.off(L) + c;
           if (!passable(tab[k], code, ground)) continue;
           if (respectLive && !passable(liveTab[k], code, ground)) continue;
           if (hardAvoid && hardAvoid[k]) continue;
@@ -212,8 +224,8 @@ function buildChainForbidAvoid(S, net, pending, allowPadIds, w, baseAvoid = null
   const Rv = S.clearance + S.via.D / 2;
   for (const o of forbidObs) {
     for (const L of o.layers) {
-      if (L !== 1 && L !== 2) continue;
-      const off = (L - 1) * g.N;
+      if (!g.has(L)) continue;
+      const off = g.off(L);
       g.forEachNear(o.shape, R + 0.5, (c) => {
         if (!inAllowed(c)) track.add(off + c);
       });
@@ -278,12 +290,13 @@ function connectExplicit(S, info, copper, sourceGroup, targetGroups, mode, neckA
     }
     if (box) boxes.push(box);
   });
-  if (!sources.length || !targets.size) return { ok: false, reason: !sources.length ? 'no-source' : 'no-target', expanded: 0, wpIssues: [] };
+  const planeCost = targetGroups.some(hasPlane) ? info.planeCost : 0;
+  if (!sources.length || (!targets.size && !planeCost)) return { ok: false, reason: !sources.length ? 'no-source' : 'no-target', expanded: 0, wpIssues: [] };
 
   const baseP = {
     net, code: S.codeOf(net), ground: S.isGround(net), w: info.w, layers: info.layers,
     allowVia: info.layers.length > 1,
-    viaCost: info.viaCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn,
+    viaCost: info.viaCost, planeCost, sensitive: info.sensitive, own: info.own, ownConn: info.ownConn,
     prefLayer: info.prefLayer || 0, layerEntryCost: info.layerEntryCost || null,
     maxVias: info.maxVias !== undefined ? info.maxVias : null,
     usedVias,
@@ -291,12 +304,12 @@ function connectExplicit(S, info, copper, sourceGroup, targetGroups, mode, neckA
     softAvoidMask: masks.softAvoidMask || null,
     hardAvoidTrack: masks.hardAvoidTrack || null,
     hardAvoidVia: masks.hardAvoidVia || null,
+    vias: copper.filter((o) => o.kind === 'via'),
     respectLive: Boolean(info.respectLive),
     ...(info.limit ? { limit: info.limit } : {}),
     mode, diagMax: S.p.diagMax, avoid
   };
-  const sameNetByLayer = { 1: [], 2: [] };
-  for (const o of copper) if (o.kind === 'track' && sameNetByLayer[o.layers[0]]) sameNetByLayer[o.layers[0]].push([o.shape.a, o.shape.b]);
+  const sameNetByLayer = segsByLayer(copper);
 
   // 无经过点：直接单次 A*
   if (!waypoints.length) {
@@ -322,7 +335,7 @@ function connectExplicit(S, info, copper, sourceGroup, targetGroups, mode, neckA
       wpIssues.push(`经过点 (${r1(wp[0])}, ${r1(wp[1])}) 落在禁布区、硬避让区或障碍内，无合法格点`);
       continue;
     }
-    const legP = { ...baseP, usedVias: viasSoFar, sources: curSources, targets: snapped.targets, boxes: snapped.boxes };
+    const legP = { ...baseP, planeCost: 0, usedVias: viasSoFar, sources: curSources, targets: snapped.targets, boxes: snapped.boxes };
     const legRes = search(S, legP);
     totalExpanded += legRes.expanded;
     if (!legRes.ok) {
@@ -371,8 +384,9 @@ function connect(S, info, pending, mode, neckAll, avoid = null, opts = {}) {
   const copper = S.netCopper(net, S.copperObs(net, pending));
   const groups = islandsOf(copper, info.region);
   if (groups.length < 2) return { done: true };
-  let tree = groups[0];
-  let rest = groups.slice(1);
+  // 已经接到内层整层铜的岛不再往外连，由还没接上的岛去找它或就近打孔。
+  let tree = groups.find((g) => !hasPlane(g));
+  let rest = groups.filter((g) => g !== tree);
   const wps = Array.isArray(opts.waypoints) ? opts.waypoints : [];
   // 有经过点时，优先把离第一个经过点最近的岛作起点，离最后一个经过点最近的岛作首选目标，避免折返
   if (wps.length > 0 && groups.length >= 2) {
@@ -417,10 +431,8 @@ function routeNet(S, info, mode, avoid = null, routeMeta = null) {
         const toObs = padObsById.get(seg.toId);
         if (!fromObs || !toObs) continue;
 
-        const segLayers = (seg.strict && (seg.layer === 1 || seg.layer === 2))
-          ? [seg.layer]
-          : info.layers;
-        const segPref = (seg.layer === 1 || seg.layer === 2) ? seg.layer : info.prefLayer;
+        const segPref = S.layers.includes(seg.layer) ? seg.layer : info.prefLayer;
+        const segLayers = seg.strict && S.layers.includes(seg.layer) ? [seg.layer] : info.layers;
         const segInfo = {
           ...info,
           w: seg.width,
@@ -486,6 +498,11 @@ function routeNet(S, info, mode, avoid = null, routeMeta = null) {
       expanded += r.expanded || 0;
       r = connect(S, { ...info, allowBusy: true }, pending, mode, true, avoid, { waypoints: wps });
     }
+    // 全宽的线走不到能打孔的地方，就整段用收窄宽度就近接内层。
+    if (!r.ok && info.planeCost && info.wn) {
+      expanded += r.expanded || 0;
+      r = connect(S, { ...info, w: info.wn, wn: null }, pending, mode, false, avoid);
+    }
     expanded += r.expanded || 0;
     if (wps.length) {
       usedNetWaypoints = true;
@@ -536,7 +553,25 @@ function verifyNet(S, net) {
     }
   }
   for (const v of cu.vias) for (const x of S.checkVia(net, v.at)) bad.push(`过孔 (${v.at.join(', ')})：离 ${x.obstacle.id}${x.obstacle.net ? `（${x.obstacle.net}）` : ''} ${r1(x.distance)} mil`);
+  const close = S.closeHoles(S.netCopper(net));
+  if (close) bad.push(`过孔 (${close[0].shape.c.join(', ')})：离同网络的孔 (${close[1].shape.c.join(', ')}) 太近`);
   return bad;
+}
+
+/** 旁边打不下扇出过孔、铺铜也没流到的接地焊盘，沿各层走到能打孔的地方接内层整层地，近处有接好的地孔就共用。soft 时允许压到别的走线，由调用者拆开重布。 */
+function reachGround(S, info, pads, mode, keep = []) {
+  const copper = S.netCopper(info.net);
+  const inner = S.planes.get(info.net), islands = islandsOf(copper);
+  const own = islands.filter((isl) => isl.some((o) => o.kind === 'pad' && pads.some((q) => q.ref === o.ref && q.num === o.num && G.dist(q.at, o.center) < 0.01)));
+  const grounded = islands.filter((isl) => !own.includes(isl) && isl.some((o) => o.layers.some((L) => inner.includes(L))));
+  const tries = [[info, false], [{ ...info, allowBusy: true }, true], ...(info.wn ? [[{ ...info, w: info.wn, wn: null }, true]] : [])];
+  for (const [inf, neckAll] of tries) {
+    const sets = keep.map((n) => S.avoidSetsFor(n, inf.w)).filter(Boolean);
+    const avoid = sets.length ? { track: new Set(sets.flatMap((x) => [...x.track])), via: new Set(sets.flatMap((x) => [...x.via])) } : null;
+    const r = connectExplicit(S, inf, copper, own.flat(), [...grounded, S.planeObs(info.net)], mode, neckAll, { avoid });
+    if (r.ok) return { tracks: r.pieces.tracks.map((t) => ({ ...t, kind: 'fanout' })), vias: r.pieces.vias.map((v) => ({ ...v, kind: 'fanout' })) };
+  }
+  return null;
 }
 
 /** 检查协商池中哪些网络之间存在真实几何冲突，并返回每网冲突计数及需累加历史代价的冲突几何体。 */
@@ -583,11 +618,11 @@ function findNegotiationConflicts(S, activeNets) {
         const other = x.obstacle && x.obstacle.auto ? x.obstacle.net : null;
         if (other && other !== net) {
           bumpPair(net, other);
-          clashShapes.push({ shape, layers: [1, 2], radius: S.clearance + S.via.D / 2 });
-          if (x.obstacle.shape) clashShapes.push({ shape: x.obstacle.shape, layers: x.obstacle.layers || [1, 2], radius: S.clearance + S.via.D / 2 });
+          clashShapes.push({ shape, layers: S.copper, radius: S.clearance + S.via.D / 2 });
+          if (x.obstacle.shape) clashShapes.push({ shape: x.obstacle.shape, layers: x.obstacle.layers || S.copper, radius: S.clearance + S.via.D / 2 });
         } else {
           conflictCounts.set(net, (conflictCounts.get(net) || 0) + 1);
-          clashShapes.push({ shape, layers: [1, 2], radius: S.clearance + S.via.D / 2 });
+          clashShapes.push({ shape, layers: S.copper, radius: S.clearance + S.via.D / 2 });
         }
       }
     }
@@ -700,7 +735,8 @@ export function routeDesign(design, geometry, opts = {}) {
   const W = Number(d.board && d.board.width) || 0; const H = Number(d.board && d.board.height) || 0;
   if (!(W > 0 && H > 0)) throw new InputError('design.json 没有板框尺寸（board.width、board.height）');
   if (!opts.allowLargeBoard && (W > 3937.1 || H > 3937.1)) throw new InputError(`wish route 只处理 100 × 100 mm 以内的板子，这块是 ${r1(G.mil2mm(W))} × ${r1(G.mil2mm(H))} mm`);
-  if (Number(d.board.layers || 2) !== 2) throw new InputError(`wish route 只处理两层板，这块是 ${d.board.layers} 层`);
+  const fourLayers = Number(d.board.layers) === 4;
+  if (!fourLayers && Number(d.board.layers || 2) !== 2) throw new InputError(`wish route 只处理两层板和四层板，这块是 ${d.board.layers} 层`);
 
   const notes = [];
   const initCtx = buildContext({ design: d, geometry });
@@ -768,7 +804,7 @@ export function routeDesign(design, geometry, opts = {}) {
   const prov = resolveProvenance(d);
   for (const w of prov.warnings) notes.push(w);
   const prev = d.meta && d.meta.wishboard && d.meta.wishboard.routing && d.meta.wishboard.routing.auto;
-  const tdKey = (td) => `${td.net}|${Number(td.layer) === 2 ? 2 : 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
+  const tdKey = (td) => `${td.net}|${Number(td.layer) || 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
   const releaseSet = new Set(Array.isArray(opts.release) ? opts.release.filter(Boolean) : []);
   const releasedManual = [];
   let keptTrackSources = [];
@@ -945,8 +981,10 @@ export function routeDesign(design, geometry, opts = {}) {
   const baseTracks = d.pcb.tracks.length; const baseVias = d.pcb.vias.length;
   const pourNets = new Set(ctx.layout.pours.map((x) => x.net));
   const padNets = [...new Set(ctx.pads.map((x) => x.net).filter(Boolean))].sort(byName);
-  let nets = padNets.filter((n) => !S.isGround(n) && !pourNets.has(n) && ctx.pads.filter((x) => x.net === n).length >= 2);
-  const skipped = padNets.filter((n) => !nets.includes(n)).map((n) => ({ net: n, why: S.isGround(n) ? '地网络：不走线，靠两面地铜（meta.layout.pours）连通，布线器只打扇出过孔' : pourNets.has(n) ? '声明了铺铜（meta.layout.pours）' : '只有一个焊盘' }));
+  // 四层板常有单独的模拟地，没给它铺铜就按普通网络拉线。双层板维持原样：地都靠铺铜。
+  const poured = (n) => pourNets.has(n) || (S.isGround(n) && !fourLayers);
+  let nets = padNets.filter((n) => (!poured(n) || (S.planes.has(n) && !S.isGround(n))) && ctx.pads.filter((x) => x.net === n).length >= 2);
+  const skipped = padNets.filter((n) => !nets.includes(n)).map((n) => ({ net: n, why: S.isGround(n) && poured(n) ? `地网络：不走线，靠${S.planes.has(n) ? '内层整层地和' : ''}两面地铜（meta.layout.pours）连通，布线器只打扇出过孔` : pourNets.has(n) ? '声明了铺铜（meta.layout.pours）' : '只有一个焊盘' }));
   if (opts.nets && opts.nets.length) {
     const unknown = opts.nets.filter((n) => !padNets.includes(n));
     if (unknown.length) throw new InputError(`--nets 里的网络在设计中不存在：${unknown.join('、')}；有：${padNets.join('、')}`);
@@ -1080,8 +1118,8 @@ export function routeDesign(design, geometry, opts = {}) {
       ripups.push({ round: rounds, net, ripped: sorted, ok: true });
       return true;
     };
-    const ripTransaction = (net) => {
-      const soft = routeNet(S, info.get(net), 'soft', null, null);
+    const ripTransaction = (net, avoid = null) => {
+      const soft = routeNet(S, info.get(net), 'soft', avoid, null);
       expanded += soft.expanded;
       if (!soft.ok) return false;
       const blockers = blockersOf(S, net, soft.pending, allowedRipSet);
@@ -1834,6 +1872,9 @@ export function routeDesign(design, geometry, opts = {}) {
     expanded += viaElimination.expanded || 0;
   }
 
+  // 大电流电源在进出口多打几个接内层的孔（必须在复核前，走线和孔一起查）。
+  if (!onlySpec && S.planes.size) for (const net of ordered) if (results.get(net)?.status === 'routed') reinforcePlaneVias(S, info.get(net), islandsOf);
+
   // ---------------------------------------------------------------- 复核
   const rejected = [];
   let segs = 0; let viasChecked = 0;
@@ -1868,6 +1909,33 @@ export function routeDesign(design, geometry, opts = {}) {
 
   // ---------------------------------------------------------------- 组装、再跑一遍 drc-lite
   let built = assemble();
+  if (fourLayers && !onlySpec && opts.fanout !== false) for (const net of [...S.planes.keys()].filter((n) => S.isGround(n))) {
+    if (!looseGround(built.out, geometry, ctx, net).length) continue;
+    // 补地过孔能救活的不动，只处理补完仍悬空的。
+    const stitched = clone(built.out);
+    if (opts.stitch) stitchVias(stitched, geometry);
+    const own = { ...netInfo(S, net, { sensitive: sens, power, plan: null }), planeCost: S.p.cost.plane };
+    for (const pads of looseGround(stitched, geometry, ctx, net)) {
+      const keep = []; // 拆开后重布不了的网络，换条路时不再拆它
+      let ok = false;
+      while (!ok && keep.length < 5) {
+        const cu = reachGround(S, own, pads, 'strict') || reachGround(S, own, pads, 'soft', keep);
+        const blockers = cu ? blockersOf(S, net, cu) : [];
+        if (!cu || !blockers.every((b) => results.get(b)?.status === 'routed')) break;
+        const snap = snapshot();
+        for (const b of blockers) S.uncommit(b);
+        S.commit(net, cu);
+        if (verifyNet(S, net).length) { restore(snap); break; }
+        rounds = 0;
+        const { ripTransaction } = makeRipHelper();
+        const stuck = blockers.find((b) => !tryStrict(b).ok && !ripTransaction(b, S.avoidSetsFor(net, info.get(b).w)));
+        if (stuck) { restore(snap); keep.push(stuck); } else ok = true;
+      }
+      if (ok) for (const n of ordered) if (results.get(n)?.status === 'routed') reinforcePlaneVias(S, info.get(n), islandsOf);
+      if (!ok) notes.push(`${net} 的 ${pads.map(padLabel).join('、')} 旁边挤满了走线，没接到内层整层地，请挪开旁边的走线或器件`);
+    }
+    built = assemble();
+  }
   let drc = runDrcLite(built.out, geometry);
   const autoErr = (e) => {
     const nets2 = [];
@@ -2032,8 +2100,8 @@ export function routeDesign(design, geometry, opts = {}) {
 
     // 2a. 检查 nets[].strict 硬层限制
     const netRule = compiledPlan.netRules.get(net);
-    if (!causes.length && netRule && netRule.strict && (netRule.layer === 1 || netRule.layer === 2)) {
-      const rNoStrict = tryProbe(S, { ...inf, layers: [1, 2], prefLayer: 0 });
+    if (!causes.length && netRule && netRule.strict && netRule.layer) {
+      const rNoStrict = tryProbe(S, { ...inf, layers: S.layers, prefLayer: 0 });
       if (rNoStrict && rNoStrict.ok) {
         const strictId = netRule.strictFrom || (netRule.entries[0] && netRule.entries[0].id) || 'nets[0]';
         pushCause({
@@ -2041,7 +2109,7 @@ export function routeDesign(design, geometry, opts = {}) {
           section: 'nets',
           target: net,
           reason: (netRule.entries.find((e) => e.id === strictId) || netRule.entries[0] || {}).reason || '',
-          text: `被规划硬层限制 ${strictId}（strict: true，仅限层 ${netRule.layer}）挡住：放开到双层后网络 ${net} 可正常布通`,
+          text: `被规划硬层限制 ${strictId}（strict: true，仅限层 ${netRule.layer}）挡住：${fourLayers ? '放开其他层' : '放开到双层'}后网络 ${net} 可正常布通`,
           relaxText: `放宽这一条：将 route-plan.json 中 ${strictId} 的 strict 改为 false（允许换层）`
         });
       }
@@ -2103,7 +2171,7 @@ export function routeDesign(design, geometry, opts = {}) {
     // 4. 组合硬约束兜底（例如 strict 单层 + locks 或 strict + avoid hard 同时挡住）
     if (!causes.length && ((hardAvoids.length ? 1 : 0) + (netRule && netRule.strict ? 1 : 0) + (lockSet.size > 0 ? 1 : 0)) >= 2) {
       const sAll = lockSet.size > 0 ? buildNoLockSpace() : S;
-      const infAll = { ...inf, layers: [1, 2], prefLayer: 0, own: sAll.ownBlocks(net), ownConn: sAll.ownConnectors(net) };
+      const infAll = { ...inf, layers: S.layers, prefLayer: 0, own: sAll.ownBlocks(net), ownConn: sAll.ownConnectors(net) };
       let rAll = null;
       sAll._skipHardAvoidNet = net;
       try { rAll = tryProbe(sAll, infAll); } finally { sAll._skipHardAvoidNet = null; }
@@ -2117,9 +2185,8 @@ export function routeDesign(design, geometry, opts = {}) {
             });
           }
         }
-        if (netRule && netRule.strict && (netRule.layer === 1 || netRule.layer === 2)) {
-          const oppL = 3 - netRule.layer;
-          if ((rAll.pending.tracks || []).some((t) => t.layer === oppL)) {
+        if (netRule && netRule.strict && netRule.layer) {
+          if ((rAll.pending.tracks || []).some((t) => t.layer !== netRule.layer)) {
             const strictId = netRule.strictFrom || (netRule.entries[0] && netRule.entries[0].id) || 'nets[0]';
             pushCause({
               id: strictId, section: 'nets', target: net, reason: '',
@@ -2178,7 +2245,7 @@ export function routeDesign(design, geometry, opts = {}) {
     ...[...lockSet].filter((n) => !S.isGround(n) && !pourNets.has(n) && ctx.pads.filter((x) => x.net === n).length >= 2)
   ])];
   for (const net of shouldConnectNets) {
-    if (!unconnSet.has(net)) continue;
+    if (!unconnSet.has(net) || (fourLayers && pourNets.has(net) && !lockSet.has(net))) continue;
     if (lockSet.has(net)) {
       if (!routeMeta.lockedUnconnected.includes(net)) routeMeta.lockedUnconnected.push(net);
       if (!routeMeta.failedNets.includes(net)) routeMeta.failedNets.push(net);
@@ -2222,6 +2289,18 @@ export function routeDesign(design, geometry, opts = {}) {
   const out = built.out;
   out.meta = out.meta || {};
   const finalCtx = buildContext({ design: out, geometry });
+  // 声明了整层铜不等于连着：密排的避让圈、切进内层的走线都可能把它割断，按真实避让再查一遍。
+  const splits = fourLayers ? planeSplits(out, geometry, finalCtx, conn) : [];
+  for (const x of splits) {
+    const lost = x.islands.slice(1).map((g) => g.join('、')).join(' / ');
+    const text = `${x.net} 在${x.layers.map(layerName).join('、')}的铺铜没有连到 ${lost}`;
+    if (failedNetSet.has(x.net) || (opts.nets && !nets.includes(x.net))) { notes.push(text); continue; }
+    failedNetSet.add(x.net);
+    routeMeta.failedNets.push(x.net);
+    results.set(x.net, { status: 'failed', reason: 'plane_split', conns: [], necks: [], diagExceptions: [] });
+    failures.push({ net: x.net, reason: 'plane_split', islands: x.islands.map((g) => g.join('、')), blockages: [{ at: null, text }],
+      options: [{ id: 'A', kind: 'ask-user', text: `把 ${lost} 用走线接到同网络的铜，或挪开挤在一起的过孔，让内层铜留出通道`, edit: null }], tried: [] });
+  }
   const teeInfo = inspectTeeJunctions(finalCtx);
   const existingTeardrops = (out.meta.layout && Array.isArray(out.meta.layout.teardrops)) ? clone(out.meta.layout.teardrops) : [];
   const autoTeardrops = teeInfo.uncovered.filter(t => !lockSet.has(t.net)).map((t) => ({
@@ -2256,13 +2335,20 @@ export function routeDesign(design, geometry, opts = {}) {
     : null;
 
   // ---------------------------------------------------------------- 统计与记录（含每层线长、地过孔按用途计数）
-  const netRows = orderedAll.map((net) => {
+  // 靠铺铜连接的地网不在走线队列里，断开时也要写进失败统计和复查数据。
+  const reported = [...orderedAll];
+  for (const { net } of splits) if (failedNetSet.has(net) && !info.has(net)) {
+    reported.push(net);
+    info.set(net, netInfo(S, net, { power, sensitive: sens }));
+  }
+  const netRows = reported.map((net) => {
     const r = results.get(net) || { status: 'failed', conns: [], necks: [] };
     const netTracks = out.pcb.tracks.filter((t) => t.net === net);
     const netVias = out.pcb.vias.filter((v) => v.net === net && v.role !== 'thermal');
     const topLen = netTracks.filter((t) => t.layer === 1).reduce((a, t) => a + G.polylineLength(t.points), 0);
     const botLen = netTracks.filter((t) => t.layer === 2).reduce((a, t) => a + G.polylineLength(t.points), 0);
-    const len = topLen + botLen;
+    const innerLen = netTracks.filter((t) => t.layer > 2).reduce((a, t) => a + G.polylineLength(t.points), 0);
+    const len = topLen + botLen + innerLen;
     const ratios = (r.conns || []).map((c) => c.ratio).filter((x) => x !== null);
     const pSt = planCompliance && planCompliance.byNet[net] ? planCompliance.byNet[net] : null;
     return {
@@ -2271,6 +2357,8 @@ export function routeDesign(design, geometry, opts = {}) {
       length_mil: r1(len),
       top_mil: r1(topLen),
       bottom_mil: r1(botLen),
+      ...(fourLayers ? { inner_mil: r1(innerLen) } : {}),
+      ...(info.get(net).planeCost ? { plane: S.planes.get(net) } : {}),
       vias: netVias.length,
       ratio_max: ratios.length ? Math.max(...ratios) : null,
       ripped: ripCount.get(net) || 0,
@@ -2298,7 +2386,7 @@ export function routeDesign(design, geometry, opts = {}) {
     ...(stitch.byCategory || {})
   };
   const stats = {
-    nets_total: orderedAll.length,
+    nets_total: netRows.length,
     nets_routed: netRows.filter((x) => x.status === 'routed').length,
     nets_already: netRows.filter((x) => x.status === 'already').length,
     nets_failed: netRows.filter((x) => x.status === 'failed').length,
@@ -2362,7 +2450,8 @@ export function routeDesign(design, geometry, opts = {}) {
   }
 
   const shouldConnectUnconn = (conn.unconnected || []).filter((n) => shouldConnectNets.includes(n));
-  const finalOk = failures.length === 0 && shouldConnectUnconn.length === 0;
+  // 既有板边间距仍单列在 DRC，铜冲突和工艺违规不能当作布通。
+  const finalOk = failures.length === 0 && shouldConnectUnconn.length === 0 && (!fourLayers || !drc.errors.some(e => e.code !== 'DL-05'));
 
   const outRoutesHash = routesHash(out);
   const elapsed = Date.now() - t0;
@@ -2430,7 +2519,7 @@ export function routeDesign(design, geometry, opts = {}) {
   }
   // 只按清理后是否从零布线和本轮底层地判断；多方案仅默认方案补试一次。
   // 临时冲突路径允许从窄脚探路，但成品必须无重复收窄、无穿脚且电气严格改善。
-  const bottom = fullM?.planes.find(p => p.layer === 2);
+  const bottom = fullM?.planes.find(p => p.layer === groundLayer(d, ctx));
   if (fromScratch && !compiledPlan && !opts.variantIndex && !opts[probeHistory] && negotiation.enabled && finalOk &&
       report.powerPins.checked && bottom?.maxShare != null && bottom.maxShare < 1 - COMPARE_DEFAULTS.planeMaxShareTol) {
     const alt = routeDesign(origDesign, geometry, { ...opts, [probeHistory]: true });

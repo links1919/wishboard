@@ -7,20 +7,21 @@ import { parsePcbDrc, parsePour } from './parse.js';
 import { teardropFills } from './teardrops.js';
 import { clientGate } from '../verify/index.js';
 
-export function verifyPcb(work,design,geometry,copy) {
+// board 是多板工程里要检查的板名，单板工程不用给。
+export function verifyPcb(work,design,geometry,copy,{board}={}) {
   const client = connect({logDir:path.join(work,'logs')});
   if (!client.ok) return {skipped:true,reason:client.reason};
   if (!copy) return check(client,work,design,geometry,false,path.join(work,'project'));
   const project = client.importCopy(copy,path.join(work,'check'));
-  try { return check(client,work,design,geometry,true,project); }
+  try { return check(client,work,design,geometry,true,project,board); }
   finally {
     // 临时检查工程用完就删，客户端还占着时留给系统清理。
     try { fs.rmSync(path.dirname(project),{recursive:true,force:true}); } catch {}
   }
 }
-function check(client,work,design,geometry,copy,project) {
+function check(client,work,design,geometry,copy,project,board) {
   function run(name,args) {
-    const r = client.run(project,name,args);
+    const r = client.run(project,name,args,{board});
     if (!r.ok || !r.value) throw Error(name+'：'+(r.error?.message || r.error || '客户端没有返回结果'));
     return r.value;
   }

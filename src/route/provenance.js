@@ -19,7 +19,7 @@ const r3 = (v) => Math.round(Number(v) * 1000) / 1000;
 export function trackFingerprint(t) {
   const canon = {
     net: t.net ?? null,
-    layer: Number(t.layer) === 2 ? 2 : 1,
+    layer: Number(t.layer) || 1,
     width: r3(t.width || 0),
     points: (t.points || []).map((p) => [r3(p[0]), r3(p[1])])
   };
@@ -204,7 +204,7 @@ export function matchReadbackProvenance(oldDesign, newTracks, newVias) {
   oldTracks.forEach((t, ti) => {
     const src = oldProv.tracks[ti] || 'author';
     const pts = t.points || [];
-    const layer = Number(t.layer) === 2 ? 2 : 1;
+    const layer = Number(t.layer) || 1;
     const width = Number(t.width) || 0;
     const key = `${t.net || ''}|${layer}`;
     if (!oldSegBuckets.has(key)) oldSegBuckets.set(key, []);
@@ -218,7 +218,7 @@ export function matchReadbackProvenance(oldDesign, newTracks, newVias) {
   const trackSources = (newTracks || []).map((t) => {
     const pts = t.points || [];
     if (pts.length < 2) return 'author';
-    const layer = Number(t.layer) === 2 ? 2 : 1;
+    const layer = Number(t.layer) || 1;
     const width = Number(t.width) || 0;
     const bucket = (oldSegBuckets.get(`${t.net || ''}|${layer}`) || []).filter((o) => Math.abs(o.width - width) <= WIDTH_TOL);
     if (!bucket.length) return 'author';

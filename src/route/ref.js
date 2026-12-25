@@ -6,6 +6,7 @@
 //   2. 焊盘：位号.焊盘号，例如 C1.2
 //   3. 走线和过孔：走线 t12，其中第 3 段 t12.3，过孔 v7（1 起全板唯一编号，不带网络名）
 import * as G from '../geom/index.js';
+import { copperLayers } from '../geom/layers.js';
 import { InputError } from '../lint/load.js';
 
 export const DEFAULT_GRID_CELL = 250; // mil
@@ -298,7 +299,7 @@ export function resolvePointRef(spec, ctx, design, { targetPt = null } = {}) {
     const s = spec.trim();
     if (/^v\d+$/.test(s)) {
       const el = parseElementRef(s, design);
-      return { kind: 'via', at: el.via.at.slice(), via: el.via, vi: el.vi, net: el.via.net, layers: [1, 2], label: el.id };
+      return { kind: 'via', at: el.via.at.slice(), via: el.via, vi: el.vi, net: el.via.net, layers: copperLayers(design), label: el.id };
     }
     if (/^t\d+(\.\d+)?$/.test(s)) {
       const el = parseElementRef(s, design);

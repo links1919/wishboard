@@ -1,7 +1,7 @@
 // GND 扇出过孔（WL-RTE-007，也是用户的布线习惯）：信号线和电源线布完、复核通过以后才打，免得过孔占掉通道。
 //   - 每个贴片 GND 焊盘：100 mil 内要有 GND 过孔或接地通孔焊盘；并且要有“自己的”过孔
 //     （同一器件上相邻、同层直连的焊盘算一组，可以共用一组自己的过孔）。分组和二分匹配直接复用 lint 的实现，判定完全一致；
-//   - 缺过孔的组：在焊盘 100 mil 内找一个合法的过孔位置（两层间距、不压焊盘、离同网络焊盘边缘 ≥ 6 mil、不在禁布区），
+//   - 缺过孔的组：在焊盘 100 mil 内找一个合法的过孔位置（各层间距、不压焊盘、离同网络焊盘边缘 ≥ 6 mil、不在禁布区），
 //     由近到远试，用一小段走线连到焊盘（A* 搜索，只在焊盘所在层）；
 //   - 每打一个过孔重新匹配一次，直到每组都分到自己的过孔，或者实在打不下（写进报告）。
 import * as G from '../geom/index.js';
@@ -27,17 +27,20 @@ function contextWith(S) {
 /** 哪些组还缺自己的过孔（与 WL-RTE-007 的第 1、2 项判定相同）。 */
 function needy(S) {
   const ctx = contextWith(S);
-  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true);
+  // 四层板上没铺铜的地（单独的模拟地）已经按普通网络拉了线，不打扇出过孔。
+  const fan = (net) => ctx.isGround(net) && (S.copper.length === 2 || ctx.pourOf(net).length > 0);
+  const gPads = ctx.pads.filter((p) => p.net && fan(p.net) && p.tht !== true);
   if (!gPads.length) return { ctx, list: [] };
-  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net));
-  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true);
-  const cands = gPads.map((p) => gVias.map((v, i) => ({ i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT));
+  const onPlane = x => !S.planes.has(x.net) || S.planeContacts.get(x.net)(...x.at);
+  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net) && onPlane(v));
+  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true && onPlane(p));
+  const cands = gPads.map((p) => gVias.map((v, i) => ({ i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT && (ctx.board.layers === 2 || gVias[x.i].net === p.net)));
   const groups = groundPadGroups(ctx, gPads, LIMIT);
   const gIdx = groups.map((g) => [...new Set(g.flatMap((i) => cands[i].map((x) => x.i)))]);
   const { matched } = matchPadsToVias(gIdx);
   const list = [];
   groups.forEach((g, k) => {
-    const uncovered = g.filter((i) => !cands[i].length && !thtG.some((q) => q !== gPads[i] && G.dist(q.at, gPads[i].at) <= LIMIT));
+    const uncovered = g.filter((i) => !cands[i].length && !thtG.some((q) => q !== gPads[i] && (ctx.board.layers === 2 || q.net === gPads[i].net) && G.dist(q.at, gPads[i].at) <= LIMIT));
     const shared = gIdx[k].length && !matched.has(k);
     if (uncovered.length || shared) list.push({ pads: g.map((i) => gPads[i]), why: uncovered.length ? 'none' : 'shared' });
   });
@@ -58,6 +61,7 @@ function placeFor(S, pad, net, w) {
       const p = [i * g.step, j * g.step];
       const d = G.dist(p, pad.at);
       if (d > r - 1e-9) continue;
+      if (S.planes.has(net) && !S.planeContacts.get(net)(...p)) continue;
       if (!passable(S.via.live[c], code, true)) continue;
       spots.push({ c, p, d });
     }
@@ -68,7 +72,7 @@ function placeFor(S, pad, net, w) {
   if (!padObs) return null;
   const arms = S.arms(S.netCopper(net));
   const sameVias = [...(S.design.pcb.vias || []).filter((v) => v.net === net), ...((S.auto.get(net) && S.auto.get(net).vias) || [])];
-  const minViaPitch = S.via.D + (Number(S.rules.clearance) || 10);
+  const minViaPitch = Math.max(S.via.D + (Number(S.rules.clearance) || 10), S.holePitch());
   let tries = 0;
   for (const s of spots) {
     if (tries >= 40) break;
@@ -76,8 +80,8 @@ function placeFor(S, pad, net, w) {
     if (S.checkVia(net, s.p).length) continue;
     tries += 1;
     const tab = S.width(w).live;
-    if (!passable(tab[(L - 1) * g.N + s.c], code, true)) continue;
-    const sources = S.terminals([padObs], { net, w, wn: S.repair?.widths.has(net) ? null : Math.min(w, Number(S.rules.trackWidth)), layers: [L], role: 'source', neckAll: false, arms });
+    if (!passable(tab[g.off(L) + s.c], code, true)) continue;
+    const sources = S.terminals([padObs], { net, w, wn: S.repair?.widths.has(net) ? null : Math.min(w, Math.max(Number(S.rules.trackWidth), S.rules.minTrack || 0)), layers: [L], role: 'source', neckAll: false, arms });
     if (!sources.length) return null;
     const targets = new Map([[`${L}:${s.c}`, { mask: 0xff, cost: 0, stub: null, island: 0 }]]);
     const [ti, tj] = g.ij(s.c);
@@ -117,7 +121,7 @@ export function fanoutGround(S) {
     tried.set(keyOf(next), (tried.get(keyOf(next)) || 0) + 1);
     const net = next.pads[0].net;
     const dw = declaredWidth(S.design, net);
-    const w = dw?.width || repair?.widths.get(net) || Number(S.rules.trackWidth);
+    const w = Math.max(dw?.width || repair?.widths.get(net) || Number(S.rules.trackWidth), S.rules.minTrack || 0);
     let done = null;
     for (const pad of next.pads) {
       done = placeFor(S, pad, net, w);

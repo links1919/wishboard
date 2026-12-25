@@ -4,12 +4,16 @@ import { sensitiveZones } from '../lint/zones.js';
 //   - 每种线宽两张表：fixed（只有固定障碍）和 live（再加上工具已布的走线和过孔）。拆线时 live 从 fixed 重建；
 //   - 代价场：连接器固定脚附近和本体下方（WL-MECH-004）、功能块外框（块间走线不穿别的块）；板边和底层在搜索时按坐标算。
 import * as G from '../geom/index.js';
-import { buildObstacles, querySegment, shapeBBox, ObstacleIndex } from '../drc-lite/geometry.js';
+import { buildObstacles, holeClearance, querySegment, shapeBBox, ObstacleIndex } from '../drc-lite/geometry.js';
 import { buildContext } from '../lint/context.js';
+import { copperLayers, routingLayers } from '../geom/layers.js';
+import { planeContacts, pouredPlanes } from '../metrics/planes.js';
+import { FOUR_LAYER_COST, viaSize } from './params.js';
 import { Grid, FREE, MULTI, HARD, HARD_GND, rasterize, rasterizeZone, rasterizeZoneVia, markEdges, mark, passable, pointInPoly, pointShapeDist, rasterMargin } from './grid.js';
 import { resolveProvenance, isManualSource } from './provenance.js';
 
-const COPPER = new Set(['pad', 'track', 'via']);
+const COPPER = new Set(['pad', 'track', 'via', 'fill']);
+const SOLID = new Set([...COPPER, 'exit']); // 要让开间距的铜
 export { ZONE_MARGIN } from '../lint/zones.js';
 const TRACK_BAN = ['COPPER', 'TRACK', 'FILL', 'PLANE'];
 const VIA_BAN = ['COPPER', 'VIA'];
@@ -30,6 +34,9 @@ export function dirOf(dx, dy) {
   return -1;
 }
 
+const NECK = 8; // 细脚出线的常用线宽
+const MIN_NECK = 5; // 厂家常规工艺的最小线宽（mil）
+
 export class Space {
   /**
    * @param {object} design 已复制、已去掉要重布的走线
@@ -39,7 +46,7 @@ export class Space {
   constructor(design, geometry, params, opts = {}) {
     this.design = design;
     this.geometry = geometry;
-    this.p = params;
+    this.p = copperLayers(design).length > 2 ? { ...params, cost: { ...FOUR_LAYER_COST, ...params.cost } } : params;
     this.plan = opts.plan || null;
     this.repair = opts.repair;
     const { obstacles, board, rules } = buildObstacles(design, geometry);
@@ -60,8 +67,14 @@ export class Space {
     this.counters = { limitHits: 0 }; // A* 展开数触顶（maxExpansions）的次数，写进报告 stats.expansion_limit_hits
     this.clearance = Number(rules.clearance);
     this.edgeClearance = Number(rules.edgeClearance);
-    this.grid = new Grid({ W: board.W, H: board.H, step: params.grid });
+    this.copper = copperLayers(design); // 过孔贯穿的层，也是间距要查的层
+    if (this.copper.length > 2) this.p.via = viaSize(params.via, rules);
+    this.layers = routingLayers(design); // 自动布线默认能走的层
+    // 手工改线可以指定没开放给自动布线的内层，这时网格要含全部铜层。
+    this.grid = new Grid({ W: board.W, H: board.H, step: params.grid, layers: opts.allLayers ? this.copper : this.layers });
     this.ctx = buildContext({ design, geometry });
+    this.planes = pouredPlanes(design, this.ctx); // 网络 → 整层铺它的内层（双层板为空）
+    this.planeContacts = planeContacts(this.ctx, this.planes, obstacles);
     this.isGround = (n) => this.ctx.isGround(n);
     // 网络编号：1 起
     this.code = new Map();
@@ -81,7 +94,7 @@ export class Space {
     this.neg = null; // PathFinder 协商状态（未启用协商时为 null）
     // 交互检查只查真实铜的空间索引，不需要寻路用的整板代价场。
     if (opts.checkOnly) {
-      this.via = { D: params.via.diameter, drill: params.via.drill };
+      this.via = { D: this.p.via.diameter, drill: this.p.via.drill };
       return;
     }
     this.buildVia();
@@ -96,11 +109,11 @@ export class Space {
    */
   buildZones() {
     this.zones = [];
-    for (const { part: p, rect, own } of sensitiveZones(this.ctx)) {
+    for (const { part: p, rect, own, layers } of sensitiveZones(this.ctx)) {
       if (!rect) continue;
       const pads = p.pads.filter((q) => q.net);
       const shape = { type: 'poly', points: [[rect.x1, rect.y1], [rect.x2, rect.y1], [rect.x2, rect.y2], [rect.x1, rect.y2]] };
-      const obstacle = { id: `zone ${p.id}`, kind: 'zone', net: null, ref: p.id, layers: [1, 2], shape, allowNets: own };
+      const obstacle = { id: `zone ${p.id}`, kind: 'zone', net: null, ref: p.id, layers, shape, allowNets: own };
       this.zones.push({ ref: p.id, rect, shape, own, owners: pads.map((q) => ({ at: q.at, code: this.codeOf(q.net) })), obstacle });
       this.fixedObs.push(obstacle);
     }
@@ -110,6 +123,14 @@ export class Space {
     const s = new Set();
     for (const p of this.ctx.pads) if (p.net) s.add(p.net);
     return [...s];
+  }
+
+  /** 出脚那一段允许收到多窄。板子默认线宽比细脚还宽、或窄不了多少（偏半格就碰邻脚）时要再收窄，否则这些脚永远出不了线。 */
+  neckWidth(net) {
+    const usual = Number(this.rules.trackWidth);
+    const finest = Math.min(...this.ctx.padsOfNet(net).map((x) => Math.min(x.w, x.h)));
+    const width = finest < usual + this.grid.step / 2 ? Math.min(usual, NECK, Math.max(MIN_NECK, Math.floor(finest))) : usual;
+    return Math.max(width, this.rules.minTrack || 0);
   }
 
   codeOf(net) {
@@ -134,7 +155,7 @@ export class Space {
         const choices = this.stubs(x,{net,w,wn:Math.max(wn,narrow),layers,role:'source',supply:true});
         if (!choices.length || choices.some(s => s.d!==choices[0].d)) continue;
         const s = choices[Math.floor(choices.length/2)];
-        const via = layers.length===2 && this.neckVia(s,net,'source',choices.length>1);
+        const via = layers.length>1 && this.neckVia(s,net,'source',choices.length>1);
         const at = via?.P || s.P;
         exits.push({id:'出口 '+s.pad,kind:'exit',net,layers:[s.L],
           shape:{type:'circle',c:at,r:(via ? this.via.D : w)/2}});
@@ -181,23 +202,23 @@ export class Space {
     const key = Math.round(w * 1000) / 1000;
     if (this.widths.has(key)) return this.widths.get(key);
     const g = this.grid;
-    const fixed = new Int16Array(2 * g.N);
+    const fixed = new Int16Array(g.size);
     const slack = Number(this.p.rasterSlack) || 0;
     markEdges(g, fixed, this.edgeClearance + key / 2 - slack, this.board.r || 0);
     for (const o of this.fixedObs) {
       if (o.kind === 'keepout') {
         if (!o.prohibit.some((x) => TRACK_BAN.includes(x))) continue;
         rasterize(g, fixed, o, this.obsCode(o), key / 2 - slack, this.gndCode);
-      } else if (COPPER.has(o.kind) || o.kind==='exit') rasterize(g, fixed, o, this.obsCode(o), this.clearance + key / 2 - slack, this.gndCode);
+      } else if (SOLID.has(o.kind)) rasterize(g, fixed, o, this.obsCode(o), Math.max(this.clearance, o.cut || 0) + key / 2 - slack, this.gndCode);
     }
-    for (const z of this.zones) rasterizeZone(g, fixed, z.shape, z.owners, key / 2 - slack, this.gndCode);
+    for (const z of this.zones) rasterizeZone(g, fixed, z.shape, z.owners, key / 2 - slack, this.gndCode, z.obstacle.layers);
     const entry = { w: key, fixed, live: fixed.slice() };
     this.widths.set(key, entry);
     for (const [net, cu] of this.auto) for (const o of this.copperObs(net, cu)) rasterize(g, entry.live, o, this.codeOf(net), this.clearance + key / 2 - slack, this.gndCode);
     return entry;
   }
 
-  /** 过孔表（一层，N 格）：两层都要放得下，不压焊盘，离同网络焊盘边缘 ≥ sameNetViaToPad，不在禁布区。 */
+  /** 过孔表（一层，N 格）：每个铜层都要放得下，不压焊盘，离同网络焊盘边缘 ≥ sameNetViaToPad，不在禁布区。 */
   buildVia() {
     const g = this.grid;
     const D = this.p.via.diameter;
@@ -213,7 +234,7 @@ export class Space {
         if (o.prohibit.some((x) => VIA_BAN.includes(x))) flat(o, this.obsCode(o), D / 2);
         continue;
       }
-      if (!COPPER.has(o.kind) && o.kind!=='exit') continue;
+      if (!SOLID.has(o.kind)) continue;
       flat(o, this.obsCode(o), this.clearance + D / 2);
       if (o.kind === 'pad') flat(o, MULTI, D / 2 + this.p.sameNetViaToPad);
     }
@@ -301,7 +322,7 @@ export class Space {
         out.push({ id: `auto ${net} track ${ti}.${i - 1}`, kind: 'track', net, auto: true, layers: [t.layer], width: t.width, shape: { type: 'seg', a: t.points[i - 1], b: t.points[i], w: t.width } });
       }
     });
-    cu.vias.forEach((v, vi) => out.push({ id: `auto ${net} via ${vi}`, kind: 'via', net, auto: true, layers: [1, 2], diameter: this.via.D, drill: this.via.drill, shape: { type: 'circle', c: v.at, r: this.via.D / 2 } }));
+    cu.vias.forEach((v, vi) => out.push({ id: `auto ${net} via ${vi}`, kind: 'via', net, auto: true, layers: this.copper, diameter: this.via.D, drill: this.via.drill, shape: { type: 'circle', c: v.at, r: this.via.D / 2 } }));
     return out;
   }
 
@@ -342,7 +363,10 @@ export class Space {
     return [this._fixedIdx, this._autoIdx];
   }
 
-  /** 获取某层的规划角色/走向/单段上限；规划未声明时，层 1 为 signal/any，层 2 默认为 gnd-priority 且沿板子长边方向（防止底层横竖交叉把地平面切成孤岛）。 */
+  /**
+   * 获取某层的规划角色/走向/单段上限；规划未声明时，层 1 为 signal/any，层 2 默认为 gnd-priority 且沿板子长边方向（防止底层横竖交叉把地平面切成孤岛）。
+   * 四层板的底层沿用同样的入口代价：实测换层更少；铺了整层铜的内层也是 gnd-priority。
+   */
   layerConfig(L) {
     if (this.plan && this.plan.layers && this.plan.layers[L] && this.plan.layers[L].declared) {
       return this.plan.layers[L];
@@ -351,7 +375,8 @@ export class Space {
       const longDir = (this.board && this.board.W >= this.board.H) ? 'h' : 'v';
       return { role: 'gnd-priority', direction: longDir, maxRunMil: null, declared: false };
     }
-    return { role: 'signal', direction: 'any', maxRunMil: null, declared: false };
+    const poured = L !== 1 && [...this.planes.values()].some((list) => list.includes(L));
+    return { role: poured ? 'gnd-priority' : 'signal', direction: 'any', maxRunMil: null, declared: false };
   }
 
   /** 网络在某层的规划硬避让矩形列表。 */
@@ -371,11 +396,10 @@ export class Space {
     const corridorRects = segRule && segRule.corridorRects && segRule.corridorRects.length
       ? segRule.corridorRects
       : (netRule ? netRule.corridorRects : []);
-    const ha1 = this.hardAvoidFor(net, 1);
-    const ha2 = this.hardAvoidFor(net, 2);
-    const sa1 = this.plan && !this.isGround(net) ? this.plan.softAvoidForNet(net, 1) : [];
-    const sa2 = this.plan && !this.isGround(net) ? this.plan.softAvoidForNet(net, 2) : [];
-    if (!corridorRects.length && !ha1.length && !ha2.length && !sa1.length && !sa2.length) {
+    const hard = this.copper.map((L) => this.hardAvoidFor(net, L).map((x) => x.rect));
+    const soft = g.layers.map((L) => (this.plan && !this.isGround(net) ? this.plan.softAvoidForNet(net, L).map((x) => x.rect) : []));
+    const any = (lists) => lists.some((x) => x.length);
+    if (!corridorRects.length && !any(hard) && !any(soft)) {
       return { corridorMask: null, softAvoidMask: null, hardAvoidTrack: null, hardAvoidVia: null };
     }
     const skipTag = (this._skipHardAvoidNet === net || this._skipHardAvoidId)
@@ -400,26 +424,20 @@ export class Space {
       fillRects(corridorMask, 0, corridorRects, 0);
     }
     let softAvoidMask = null;
-    if (sa1.length || sa2.length) {
-      softAvoidMask = new Uint8Array(2 * N);
-      if (sa1.length) fillRects(softAvoidMask, 0, sa1.map((x) => x.rect), w / 2);
-      if (sa2.length) fillRects(softAvoidMask, N, sa2.map((x) => x.rect), w / 2);
+    if (any(soft)) {
+      softAvoidMask = new Uint8Array(g.size);
+      soft.forEach((rects, i) => fillRects(softAvoidMask, i * N, rects, w / 2));
     }
     let hardAvoidTrack = null;
     let hardAvoidVia = null;
-    if (ha1.length || ha2.length) {
-      hardAvoidTrack = new Uint8Array(2 * N);
+    if (any(hard)) {
+      hardAvoidTrack = new Uint8Array(g.size);
       hardAvoidVia = new Uint8Array(N);
-      const half = w / 2;
-      const vr = this.via.D / 2;
-      if (ha1.length) {
-        fillRects(hardAvoidTrack, 0, ha1.map((x) => x.rect), half);
-        fillRects(hardAvoidVia, 0, ha1.map((x) => x.rect), vr);
-      }
-      if (ha2.length) {
-        fillRects(hardAvoidTrack, N, ha2.map((x) => x.rect), half);
-        fillRects(hardAvoidVia, 0, ha2.map((x) => x.rect), vr);
-      }
+      hard.forEach((rects, i) => {
+        const L = this.copper[i];
+        if (g.has(L)) fillRects(hardAvoidTrack, g.off(L), rects, w / 2);
+        fillRects(hardAvoidVia, 0, rects, this.via.D / 2);
+      });
     }
 
     const res = { corridorMask, softAvoidMask, hardAvoidTrack, hardAvoidVia };
@@ -444,7 +462,7 @@ export class Space {
     for (const o of this.fixedObs) {
       if (o.kind === 'via' && o.net && !this.isGround(o.net)) this._bumpViaDensity(o.shape.c, 1);
     }
-    this._dedupStamp = new Uint32Array(2 * g.N);
+    this._dedupStamp = new Uint32Array(g.size);
     this._dedupGen = 0;
   }
 
@@ -474,7 +492,7 @@ export class Space {
     this.neg = {
       presentByWidth: new Map(),
       presentVia: new Uint16Array(N),
-      histTrack: new Float32Array(2 * N),
+      histTrack: new Float32Array(this.grid.size),
       histVia: new Float32Array(N),
       active: new Set(),
       pFac,
@@ -491,7 +509,7 @@ export class Space {
     this.width(wKey);
     if (!this.neg) return null;
     if (this.neg.presentByWidth.has(wKey)) return this.neg.presentByWidth.get(wKey);
-    const arr = new Uint16Array(2 * this.grid.N);
+    const arr = new Uint16Array(this.grid.size);
     this.neg.presentByWidth.set(wKey, arr);
     for (const net of this.neg.active) {
       const cu = this.auto.get(net);
@@ -516,8 +534,8 @@ export class Space {
     for (const o of entry.obs) {
       const m = rasterMargin(o.shape,R,g.step);
       for (const L of o.layers) {
-        if (L !== 1 && L !== 2) continue;
-        const off = (L - 1) * g.N;
+        if (!g.has(L)) continue;
+        const off = g.off(L);
         g.forEachNear(o.shape, R + m, (c) => {
           const k = off + c;
           if (stamp[k] !== gen) { stamp[k] = gen; list.push(k); }
@@ -599,8 +617,8 @@ export class Space {
     const stamp = this._dedupStamp;
     const gen = ++this._dedupGen;
     for (const L of layers) {
-      if (L !== 1 && L !== 2) continue;
-      const off = (L - 1) * g.N;
+      if (!g.has(L)) continue;
+      const off = g.off(L);
       g.forEachNear(shape, radius, (c) => {
         const k = off + c;
         if (stamp[k] !== gen) {
@@ -743,11 +761,11 @@ export class Space {
     return bad;
   }
 
-  /** 过孔按真实几何是否合规：两层间距、板边、禁布区、规划硬避让区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */
+  /** 过孔按真实几何是否合规：各层间距、板边、禁布区、规划硬避让区、不压焊盘、离同网络焊盘边缘 ≥ sameNetViaToPad。 */
   checkVia(net, at, extra = null) {
     const D = this.via.D;
     const bad = [];
-    for (const L of [1, 2]) bad.push(...this.check(net, L, at, at, D, extra));
+    for (const L of this.copper) bad.push(...this.check(net, L, at, at, D, extra));
     for (const o of this.padObs) {
       const gap = pointShapeDist(at, o.shape) - D / 2;
       if (gap < -1e-6 || (o.net === net && gap < this.p.sameNetViaToPad - 1e-6)) {
@@ -757,11 +775,41 @@ export class Space {
     return bad;
   }
 
-  /** 一个网络的全部铜（固定 + 工具 + 额外），drc-lite 障碍物格式。 */
+  /** 新孔到同网络的孔 o 至少要隔的圆心距。 */
+  holePitch(o) {
+    return ((o?.drill || this.via.drill) + this.via.drill) / 2 + holeClearance(this.rules);
+  }
+
+  /** 离这些孔太近、不能再打孔的格子，叠加在 mask 上。 */
+  banHoles(vias, mask = null) {
+    if (!vias.length) return mask;
+    const out = mask ? mask.slice() : new Uint8Array(this.grid.N);
+    for (const o of vias) this.grid.forEachNear({ type: 'circle', c: o.shape.c, r: 0 }, this.holePitch(o) - 0.01, (c) => { out[c] = 1; });
+    return out;
+  }
+
+  /** 同网络的铜里孔壁相距太近的两个孔。 */
+  closeHoles(copper) {
+    const vias = copper.filter((o) => o.kind === 'via');
+    for (let i = 0; i < vias.length; i += 1) for (let j = 0; j < i; j += 1) {
+      const a = vias[i]; const b = vias[j];
+      if ((a.auto || b.auto) && G.dist(a.shape.c, b.shape.c) < ((a.drill + b.drill) / 2 + holeClearance(this.rules)) - 0.01) return [a, b];
+    }
+    return null;
+  }
+
+  /** 一个网络的全部铜（固定 + 工具 + 额外），drc-lite 障碍物格式。内层整层铺铜也算一块铜，打到它的孔自然连在一起。 */
   netCopper(net, extra = []) {
     const fixed = this.fixedObs.filter((o) => o.net === net && COPPER.has(o.kind));
     const auto = this.auto.has(net) ? this.copperObs(net, this.auto.get(net)) : [];
-    return [...fixed, ...auto, ...extra];
+    return [...fixed, ...auto, ...extra, ...(this.isGround(net) ? [] : this.planeObs(net))];
+  }
+
+  planeObs(net) {
+    const layers = this.planes.get(net);
+    if (!layers) return [];
+    const { W, H } = this.board;
+    return [{ id: `plane ${net}`, kind: 'plane', net, layers, contact: this.planeContacts.get(net), shape: { type: 'poly', points: [[0, 0], [W, 0], [W, H], [0, H]] } }];
   }
 
   /**
@@ -828,7 +876,7 @@ export class Space {
     const pts = [];
     for (const x of copper) {
       if (x.kind === 'track') pts.push({ p: x.shape.a, layers: x.layers }, { p: x.shape.b, layers: x.layers });
-      else if (x.kind === 'via') pts.push({ p: x.shape.c, layers: [1, 2] });
+      else if (x.kind === 'via') pts.push({ p: x.shape.c, layers: this.copper });
     }
     for (const x of copper) {
       if (x.kind !== 'pad') continue;
@@ -885,7 +933,7 @@ export class Space {
       const ctr = x.center || shapeCenterOf(x.shape);
       for (const L of x.layers) {
         if (!o.layers.includes(L)) continue;
-        const off = (L - 1) * g.N;
+        const off = g.off(L);
         const entryCost = layerEntry(L);
         const inset = Math.max(0.5, o.w / 2);
         const widePts = [];
@@ -914,7 +962,7 @@ export class Space {
     for (const x of vias) {
       for (const L of x.layers) {
         if (!o.layers.includes(L)) continue;
-        const off = (L - 1) * g.N;
+        const off = g.off(L);
         const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
         const c = g.cellAt(x.shape.c, 0.25);
         if (c < 0 || !cellLegal(off, c) || inNarrow(L, x.shape.c)) continue;
@@ -926,7 +974,7 @@ export class Space {
     for (const x of tracks) {
       for (const L of x.layers) {
         if (!o.layers.includes(L)) continue;
-        const off = (L - 1) * g.N;
+        const off = g.off(L);
         const onLayerPads = padRefs.filter((p) => p.layers.includes(L));
         const { a, b } = x.shape;
         const bb = G.rectOfPoints([a, b]);
@@ -961,12 +1009,13 @@ export class Space {
         const wn = supply ? Math.max(o.wn,narrow) : o.wn;
         const stubs = this.stubs(x,{...o,wn,supply});
         for (const s of stubs) push({ L: s.L, c: s.c, mask: s.mask, cost: layerEntry(s.L) + s.len * (1 + this.p.cost.neck), stub: s, at: s.P, isTee: false });
-        if (supply && stubs.length && o.layers.length===2 && !this.plan?.avoid?.length) {
-          const s = stubs[Math.floor(stubs.length/2)], L = 3-s.L;
-          if (!cellLegal((L-1)*g.N,s.c)) continue;
-          // 容不下全宽转弯时，在颈缩末端换层。孔心沿出线方向微调，底层端点必须仍在孔盘内。
+        if (supply && stubs.length && o.layers.length>1 && !this.plan?.avoid?.length) {
+          const s = stubs[Math.floor(stubs.length/2)];
+          const others = o.layers.filter(L => L!==s.L && cellLegal(g.off(L),s.c));
+          if (!others.length) continue;
+          // 容不下全宽转弯时，在颈缩末端换层。孔心沿出线方向微调，另一层的端点必须仍在孔盘内。
           const stub = this.neckVia(s,o.net,o.role,stubs.length>1);
-          if (stub) push({L,c:s.c,mask:255,cost:layerEntry(L)+this.p.cost.via+stub.len*(1+this.p.cost.neck),
+          if (stub) for (const L of others) push({L,c:s.c,mask:255,cost:layerEntry(L)+this.p.cost.via+stub.len*(1+this.p.cost.neck),
             stub,at:s.P,isTee:false});
         }
       }
@@ -996,7 +1045,7 @@ export class Space {
     const inset = Math.max(0.5, o.wn / 2);
     for (const L of x.layers) {
       if (!o.layers.includes(L)) continue;
-      const off = (L - 1) * g.N;
+      const off = g.off(L);
       const padCells = [];
       for (const ins of [inset, 0.5]) {
         for (let j = j1; j <= j2; j += 1) {

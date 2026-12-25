@@ -111,6 +111,18 @@ export const DEFAULTS = Object.freeze({
   })
 });
 
+/** 四层板多出来的两项代价，双层板的参数里没有它们。 */
+export const FOUR_LAYER_COST = Object.freeze({
+  inner: 0.3, // 走内层每 mil 加罚：信号优先走外层；内层铺着整层铜时另付 gndLayerEntry，避免把它切碎
+  plane: 120 // 接到内层整层铜的一个孔折合多少 mil 走线：比它近的同网络焊盘（去耦电容和芯片脚）先短线直连、共用一个孔
+});
+
+/** 四层板的自动过孔和缝合孔都要满足底稿的孔径与环宽下限。 */
+export function viaSize(via, rules) {
+  const drill = Math.max(via.drill, rules.minDrill);
+  return { drill, diameter: Math.max(via.diameter, drill + 2 * rules.minRing) };
+}
+
 /** 合并用户参数（只认识的键）。 */
 export function resolveParams(o = {}) {
   const p = { ...DEFAULTS, cost: { ...DEFAULTS.cost }, via: { ...DEFAULTS.via } };

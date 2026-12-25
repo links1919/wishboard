@@ -11,15 +11,18 @@ import { suggestEdit } from './edit-suggestion.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as G from '../geom/index.js';
+import { copperLayers, layerName } from '../geom/layers.js';
 import { InputError } from '../lint/load.js';
 import { validateWith } from '../schema/index.js';
 import { buildContext } from '../lint/context.js';
 import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { groundPadGroups, matchPadsToVias } from '../lint/routing.js';
+import { linkVia } from '../lint/netgraph.js';
 import { runDrcLite } from '../drc-lite/check.js';
 import { declaredWidth, ipcWidthMil } from '../metrics/widths.js';
 import { sensitiveNetsOf } from '../lint/signal.js';
 import { measureRouting, compactRoutingMetrics, isThermalVia } from '../metrics/routing.js';
+import { planeContacts } from '../metrics/planes.js';
 import { compareRouting } from '../metrics/compare.js';
 import { routesHash } from '../../tools/routes-hash.js';
 import { Space } from './space.js';
@@ -44,25 +47,28 @@ const EPS = 1e-6;
 const TOL = 0.5;
 const byName = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
 const TOOL_TEARDROP_NOTE = '泪滴由任务 04 在客户端生成';
-const tdKey = (td) => `${td.net}|${Number(td.layer) === 2 ? 2 : 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
+const tdKey = (td) => `${td.net}|${Number(td.layer) || 1}|${r1(Number(td.at[0])).toFixed(1)},${r1(Number(td.at[1])).toFixed(1)}`;
 const viaPosKey = (v) => `${v.net}|${r1(Number(v.at[0])).toFixed(1)},${r1(Number(v.at[1])).toFixed(1)}`;
 
 /** 统计每个贴片 GND 焊盘当前是否满足 WL-RTE-007（100 mil 内有地过孔或接地通孔焊盘，且所属组匹配到自己的地过孔）。 */
 function groundPadCoverage(design, geometry) {
   const ctx = buildContext({ design, geometry });
   const LIMIT = 100;
-  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true);
+  const gPads = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht !== true &&
+    (ctx.board.layers === 2 || ctx.pourOf(p.net).length));
   if (!gPads.length) return { covered: new Set(), uncovered: new Set(), ctx };
-  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net));
-  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true);
-  const cands = gPads.map((p) => gVias.map((v, i) => ({ i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT));
+  const contacts = planeContacts(ctx);
+  const onPlane = x => !contacts.has(x.net) || contacts.get(x.net)(...x.at);
+  const gVias = ctx.vias.filter((v) => ctx.isGround(v.net) && onPlane(v));
+  const thtG = ctx.pads.filter((p) => p.net && ctx.isGround(p.net) && p.tht === true && onPlane(p));
+  const cands = gPads.map((p) => gVias.map((v, i) => ({ i, d: G.dist(p.at, v.at) })).filter((x) => x.d <= LIMIT && (ctx.board.layers === 2 || gVias[x.i].net === p.net)));
   const groups = groundPadGroups(ctx, gPads, LIMIT);
   const gIdx = groups.map((g) => [...new Set(g.flatMap((i) => cands[i].map((x) => x.i)))]);
   const { matched } = matchPadsToVias(gIdx);
   const covered = new Set();
   const uncovered = new Set();
   groups.forEach((g, k) => {
-    const missing = new Set(g.filter((i) => !cands[i].length && !thtG.some((q) => q !== gPads[i] && G.dist(q.at, gPads[i].at) <= LIMIT)));
+    const missing = new Set(g.filter((i) => !cands[i].length && !thtG.some((q) => q !== gPads[i] && (ctx.board.layers === 2 || q.net === gPads[i].net) && G.dist(q.at, gPads[i].at) <= LIMIT)));
     const groupMatched = !gIdx[k].length || matched.has(k);
     for (const i of g) {
       const id = `${gPads[i].ref}.${gPads[i].num}`;
@@ -171,6 +177,13 @@ function materializeTrackSlot(slot) {
   return polys.map((points) => ({ ...clone(slot.origTrack), points }));
 }
 
+/** 核对改线里写的层，返回数字；不是本板铜层就报出可选的层。 */
+function checkedLayer(design, layer, where) {
+  const copper = copperLayers(design), L = Number(layer);
+  if (!copper.includes(L)) throw new InputError(`${where} layer 必须是 ${copper.map((x) => `${x}（${layerName(x)}）`).join('、')}之一，收到 ${layer ?? '空'}`);
+  return L;
+}
+
 /** 找出网络中两个焊盘之间最短路径上的槽位段索引和过孔槽位。 */
 function findBetweenElements(slots, ctx, net, padA, padB) {
   const nodes = new Map();
@@ -216,15 +229,9 @@ function findBetweenElements(slots, ctx, net, padA, padB) {
       if (nlist[i].L === nlist[j].L && G.dist(nlist[i].p, nlist[j].p) <= TOL) addEdge(nlist[i].k, nlist[j].k, 0, { kind: 'join' });
     }
   }
+  const copper = copperLayers(ctx.design);
   for (const v of activeVias) {
-    const k1 = addNode(key(1, v.item.at), 1, v.item.at);
-    const k2 = addNode(key(2, v.item.at), 2, v.item.at);
-    addEdge(k1, k2, 0.01, { kind: 'via', slot: v });
-    for (const n of [...nodes.values()]) {
-      if (n.k !== k1 && n.k !== k2 && G.dist(n.p, v.item.at) <= (v.item.diameter || 24) / 2 + TOL) {
-        addEdge(n.k, n.L === 1 ? k1 : k2, 0, { kind: 'join' });
-      }
-    }
+    linkVia({ nodes, key, addNode, addEdge }, copper, v.item.at, (v.item.diameter || 24) / 2 + TOL, 0.01, { kind: 'via', slot: v }, { kind: 'join' });
   }
   const allNodes = [...nodes.values()];
   for (const pd of ctx.pads.filter((p) => p.net === net)) {
@@ -327,7 +334,7 @@ function resolveOrigEndpoint(spec, opNet, origDesign, ctxOrig, trackByOrigId, vi
       if (opNet && slot.item.net !== opNet) {
         return { ok: false, error: { kind: 'wrong_net_ref', obstacle: el.id, net: slot.item.net || null, text: `端点过孔 ${el.id} 属于网络 ${slot.item.net || '无网'}，不属于本条操作的网络 ${opNet}` } };
       }
-      return { ok: true, ref: { kind: 'via', at: slot.item.at.slice(), via: slot.item, net: slot.item.net, layers: [1, 2], label: el.id } };
+      return { ok: true, ref: { kind: 'via', at: slot.item.at.slice(), via: slot.item, net: slot.item.net, layers: copperLayers(origDesign), label: el.id } };
     }
     if (/^t\d+(\.\d+)?$/.test(s)) {
       const el = parseElementRef(s, origDesign);
@@ -466,8 +473,8 @@ function routeEndpointCands(S, info, ref, layers, role, arms) {
     const snapR = Math.max(g.step * 2, 15);
     const { i1, i2, j1, j2 } = g.range(ref.at[0] - snapR, ref.at[1] - snapR, ref.at[0] + snapR, ref.at[1] + snapR);
     const local = [];
-    for (const L of (effLayers.length ? effLayers : layers)) {
-      const off = (L - 1) * g.N;
+    for (const L of effLayers) {
+      const off = g.off(L);
       for (let j = j1; j <= j2; j += 1) {
         for (let i = i1; i <= i2; i += 1) {
           const c = g.cell(i, j);
@@ -491,7 +498,7 @@ function routeEndpointCands(S, info, ref, layers, role, arms) {
 function runRouteOp(S, op, origDesign, ctxOrig, trackByOrigId, viaByOrigId, curDesign, trackIdMap, viaIdMap) {
   const net = op.net;
   const dw = declaredWidth(curDesign, net);
-  const reqW = dw ? dw.width : Number(S.rules.trackWidth);
+  const reqW = Math.max(dw ? dw.width : Number(S.rules.trackWidth), S.rules.minTrack || 0);
   const w = op.width !== undefined ? Number(op.width) : reqW;
   if (w < reqW - EPS) {
     return { ok: false, errors: [{ kind: 'width', text: `网络 ${net} 指定线宽 ${w} mil 低于声明线宽 ${reqW} mil` }] };
@@ -499,13 +506,13 @@ function runRouteOp(S, op, origDesign, ctxOrig, trackByOrigId, viaByOrigId, curD
   const cur = S.ctx.currentOf(net);
   const mA = cur ? cur.mA : 0;
   const need = mA ? Math.ceil(ipcWidthMil(mA / 1000) - 1e-9) : 0;
-  const wn = Math.max(Number(S.rules.trackWidth), need);
+  const wn = Math.max(S.neckWidth(net), need);
   const sens = new Set(sensitiveNetsOf(S.ctx).nets);
   const isSens = sens.has(net);
   const baseVia = mA >= 500 ? S.p.cost.viaHighCurrent : S.p.cost.via;
   const layers = Array.isArray(op.layers) && op.layers.length
-    ? [...new Set(op.layers.map(Number).filter((l) => l === 1 || l === 2))].sort()
-    : (op.layer ? [Number(op.layer)] : [1, 2]);
+    ? S.copper.filter((L) => op.layers.map(Number).includes(L))
+    : (op.layer ? [Number(op.layer)] : S.layers);
   const info = {
     net, w, wn: wn < w ? wn : null, mA,
     sensitive: isSens,
@@ -888,6 +895,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     const op = editsDoc.edits[opIdx];
 
     if (op.op === 'rip') {
+      if (op.layer !== undefined) checkedLayer(design, op.layer, `第 ${opIdx + 1} 条 rip 操作的`);
       const removed = [];
       const opErrors = [];
       const prevFailCount = failures.length;
@@ -1034,7 +1042,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     // draw 和 route 都需要基于当前状态构建 Space 进行几何检查
     let mat = preview ? { design, trackSlotMap: slots.tracks, viaSlotMap: slots.vias,
       trackIdMap: slots.tracks.map(s => s.id), viaIdMap: slots.vias.map(s => s.id) } : materializeDesign(design, slots);
-    let S = preview || new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw' });
+    let S = preview || new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw', allLayers: true });
 
     if (op.op === 'draw') {
       if (!op.net) throw new InputError(`第 ${opIdx + 1} 条 draw 操作缺少 net`);
@@ -1043,18 +1051,19 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
       if (!hasPts && !hasVias) throw new InputError(`第 ${opIdx + 1} 条 draw 操作至少需要 points 或 vias`);
 
       const dw = declaredWidth(mat.design, op.net);
-      const reqW = dw ? dw.width : Number(S.rules.trackWidth);
+      const reqW = Math.max(dw ? dw.width : Number(S.rules.trackWidth), S.rules.minTrack || 0);
       const w = op.width !== undefined ? Number(op.width) : reqW;
       const errors = [];
 
       let resolvedPts = [];
       let layer = op.layer !== undefined ? Number(op.layer) : 1;
       if (hasPts) {
-        if (op.layer !== 1 && op.layer !== 2) throw new InputError(`第 ${opIdx + 1} 条 draw 操作绘制走线时 layer 必须是 1 或 2`);
+        checkedLayer(design, op.layer, `第 ${opIdx + 1} 条 draw 操作绘制走线时`);
         const rawRefs = [];
         for (const ptSpec of op.points) {
           const r = resolveOrigEndpoint(ptSpec, op.net, design, ctxOrig, trackByOrigId, viaByOrigId);
           if (!r.ok) errors.push(r.error);
+          else if (r.ref.layers && !r.ref.layers.includes(layer)) errors.push({ kind: 'wrong_layer_ref', text: `端点 ${r.ref.label} 不在${layerName(layer)}，跨层需要过孔` });
           else rawRefs.push(r.ref);
         }
         if (!errors.length) {
@@ -1063,9 +1072,9 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
           // 线宽校验：不能比声明线宽窄（短焊盘引出收窄除外）
           if (w < reqW - EPS) {
             const totalLen = G.polylineLength(resolvedPts);
-            const nearSmallPad = ctxOrig.pads.some((pd) => pd.net === op.net && Math.min(pd.w, pd.h) < reqW
+            const nearSmallPad = ctxOrig.pads.some((pd) => pd.net === op.net && pd.layers.includes(layer) && Math.min(pd.w, pd.h) < reqW
               && (G.pointInRect(resolvedPts[0], pd.rect, 1) || G.pointInRect(resolvedPts[resolvedPts.length - 1], pd.rect, 1)));
-            if (!nearSmallPad || totalLen > p.neckLength + EPS) {
+            if (w < S.rules.minTrack - EPS || !nearSmallPad || totalLen > p.neckLength + EPS) {
               errors.push({ kind: 'width', required_mil: reqW, actual_mil: w, shortBy_mil: r1(reqW - w), text: `网络 ${op.net} 线宽 ${w} mil 低于声明线宽 ${reqW} mil（差 ${r1(reqW - w)} mil）` });
             }
           }
@@ -1081,6 +1090,9 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
           const at = r.ref.at.map(r3);
           const diameter = vSpec.diameter !== undefined ? Number(vSpec.diameter) : S.via.D;
           const drill = vSpec.drill !== undefined ? Number(vSpec.drill) : S.via.drill;
+          if (!(drill >= S.rules.minDrill - EPS && (diameter - drill) / 2 >= S.rules.minRing - EPS)) {
+            errors.push({ kind: 'via_size', viaIndex: vi + 1, at, text: `过孔孔径不能小于 ${S.rules.minDrill} mil，环宽不能小于 ${S.rules.minRing} mil` });
+          }
           resolvedVias.push({ net: op.net, at, diameter, drill });
         }
       }
@@ -1154,7 +1166,7 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
           for (const vs of chk1.hitVSlots) yieldToolGndVia(vs);
           for (const ts of chk1.hitTSlots) yieldToolGndTrack(ts);
           mat = materializeDesign(design, slots);
-          S = new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw' });
+          S = new Space(mat.design, geometry, p, { checkOnly: op.op === 'draw', allLayers: true });
           const chk2 = checkDrawGeom(S, mat);
           if (chk2.hardErrs.length) errors.push(...chk2.hardErrs);
         }
@@ -1186,13 +1198,14 @@ export function editRoutes(design, geometry, editsDoc, opts = {}) {
     if (op.op === 'route') {
       if (!op.net) throw new InputError(`第 ${opIdx + 1} 条 route 操作缺少 net`);
       if (op.from === undefined || op.to === undefined) throw new InputError(`第 ${opIdx + 1} 条 route 操作必须指定 from 和 to`);
+      for (const L of op.layers || (op.layer !== undefined ? [op.layer] : [])) checkedLayer(design, L, `第 ${opIdx + 1} 条 route 操作的`);
       let rr = runRouteOp(S, op, design, ctxOrig, trackByOrigId, viaByOrigId, mat.design, mat.trackIdMap, mat.viaIdMap);
       // 若被工具生成的地过孔挡住（或被迫多打信号过孔），试在工具地过孔暂时让位的情况下重布，只真正让开撞到的那几个（任务 04e 第 2.4 节）
       const yieldableVias = new Set(slots.vias.filter(isYieldableGndVia));
       if ((!rr.ok || rr.vias.length > 0) && yieldableVias.size > 0) {
         const yieldableTracks = new Set(slots.tracks.filter(isYieldableGndTrack));
         const matNoGnd = materializeDesign(design, slots, { skipViaSlots: yieldableVias, skipTrackSlots: yieldableTracks });
-        const SNoGnd = new Space(matNoGnd.design, geometry, p);
+        const SNoGnd = new Space(matNoGnd.design, geometry, p, { allLayers: true });
         const rr2 = runRouteOp(SNoGnd, op, design, ctxOrig, trackByOrigId, viaByOrigId, matNoGnd.design, matNoGnd.trackIdMap, matNoGnd.viaIdMap);
         if (rr2.ok && (!rr.ok || rr2.vias.length < rr.vias.length)) {
           // 找出在原空间 S 中真正与新路线冲突的工具地过孔/地引线

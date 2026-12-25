@@ -111,7 +111,7 @@ export function formatRoute(report, { wrote = null, reportPath = null } = {}) {
       const ratioStr = row.ratio_max != null ? `，绕远 ${row.ratio_max}` : '';
       const planStr = row.plan_ok === true ? '，规划✓' : row.plan_ok === false ? `，规划✗(${(row.plan_notes || []).join(';')})` : '';
       const lockStr = row.locked ? ' [锁定]' : '';
-      lines.push(`  ${row.net}${lockStr}：${row.status}，顶层 ${topL} / 底层 ${botL} mil，过孔 ${row.vias}${ratioStr}${planStr}`);
+      lines.push(`  ${row.net}${lockStr}：${row.status}，顶层 ${topL} /${row.inner_mil !== undefined ? ` 内层 ${row.inner_mil} /` : ''} 底层 ${botL} mil，过孔 ${row.vias}${ratioStr}${planStr}`);
     }
   }
   if (report.failures.length) {

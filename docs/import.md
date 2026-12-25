@@ -36,7 +36,7 @@ node bin/wish.js import <工程.epro2> --out <目录> [--netlist sch|pcb] [--lab
 - **位号对照**：原理图和 PCB 的同一个器件靠 `Unique ID`（`gge…`）对应；位号不同的（例如原理图 `SW3`、`SW4`、`X1` 在 PCB 里是 `P21`、`P20`、`U3`）列在导入报告的对照表里。`design.json` 用原理图位号，PCB 位号记在 `meta.wishboard.import.refMap`。
 - **封装**用工程内嵌的 `FOOTPRINT` 文档，不按立创编号去官方库重新解析。焊盘：`centerX/Y`、`defaultPad{padType, width, height}`（宽沿 X、高沿 Y）、`padAngle`（旋转，90°/270° 时宽高对调）、`hole`、`layerId`（1 顶层、2 底层、12 多层 = 通孔）。**`relativeAngle` 不参与计算**（用 LQFP-44 和基线 Type-C 的官方 geometry 验证过）。`geometry.json` 只有矩形（外接矩形）；`shape` 字段保留原形状，**圆形焊盘（`ELLIPSE` 且宽 = 高）在 drc-lite 里按外切正 16 边形处理**，椭圆、长圆焊盘仍按外接矩形（偏保守）。
 - **顶层器件**：焊盘板坐标 = 器件坐标 + 旋转(焊盘封装坐标, 角度)，与 `docs/layout.md` 一致。
-- **背面器件**（`COMPONENT.layerId = 2`）：焊盘板坐标 = 器件坐标 + 旋转(−角度)·(−px, py)。导入后在 WishBoard 里表现为：`geometry` 里焊盘沿 x 镜像、层改成 2，`pcb.place` 的角度取 `−原角度`，其余代码（drc-lite、router、lint）不用特殊处理；原始角度和 PCB 位号记在 `meta.wishboard.bottomParts`。（用标准答案的走线端点验证：8 个背面器件的 16 个焊盘全部对上。）
+- **背面器件**（`COMPONENT.layerId = 2`）：焊盘板坐标 = 器件坐标 + 旋转(角度 + 180°)·(−px, py)。导入后在 WishBoard 里表现为：`geometry` 里焊盘沿 x 镜像、层改成 2，`pcb.place` 的角度取 `原角度 + 180°`，其余代码（drc-lite、router、lint）不用特殊处理；原始角度和 PCB 位号记在 `meta.wishboard.bottomParts`。（用四个角度的背面器件与客户端读回的焊盘位置核对。早先写成 −角度，只在 90°、270° 时碰巧相同。）
 - **走线**：每条 `LINE` 是一段；同网络、同层、同线宽首尾相接的线段串成折线，在 ≥ 3 条线汇合的点（T 形接头）和端点处断开。输出确定（按网络、层、起点排序）。
 - **过孔**：有网络的进 `pcb.vias`。**没有网络、孔径 ≥ 1 mm 的是安装孔**，导入成 `MH1…` 器件（`pins: {"1": "NC"}`，一个通孔焊盘，孔径、焊盘直径取自过孔），并写 `meta.layout.mounting`（隔离孔；孔径 2.9–3.5 mm 推断为 M3，2.0–2.6 mm 为 M2）。
 - **铺铜**（`POUR`）：写进 `meta.layout.pours`，范围裁到板框内（EasyEDA 的铺铜轮廓常伸出板框）；同网络同范围的多层合并成 `layers: [1, 2]`。
@@ -61,11 +61,12 @@ node bin/wish.js import <工程.epro2> --out <目录> [--netlist sch|pcb] [--lab
 ## 5. 限制
 
 - **官方 `build.js` 只会把器件放在顶层、只建矩形板框**。导入的设计里的背面器件和圆角板框，要重建回客户端需要额外处理（04c 的任务）：背面器件用 `meta.wishboard.bottomParts` 的原始角度放到背面，圆角用 `meta.layout.board.cornerRadius`。
-- 非矩形板框（多边形、含圆弧）取外接矩形并告警，原始顶点记在 `meta.wishboard.import.outlinePolygon`。
+- 非矩形板框（多边形、含圆弧）的 `design.board` 取外接矩形，原始顶点（圆弧已采样）记在 `meta.wishboard.import.outlinePolygon`；到板边的距离按真实板边算，缺口里算板外。板内开槽和第二个板框只告警、导出时原样保留。
 - **原点平移**：design.json 的原点是板框左下角，工程里是编辑器的原点；平移量记在 `meta.wishboard.import.origin = [ox, oy]`（工程坐标 = design 坐标 + origin）。板高不是 5 mil 整数倍时（例如 40 mm = 1574.803 mil），原来落在 5 mil 网格上的 y 坐标平移后就不在网格上了；所以 WL-DFM-004（坐标落在网格上）看到设计里有 `meta.wishboard.import.origin` 时，按“design 坐标 + origin”（作者原来的坐标）判断网格。
 - **背面器件与间距**：WL-DFM-001（器件间距）不比较“一个只在顶面、一个只在底面”的器件对（通孔器件两面都有，照比较）；导入的板有背面器件，它们和正面器件可以在板上重叠。
-- 只处理两层板（走线层 1、2）；其它层的 `LINE`、丝印、文字（`STRING`）、图片不读。
-- 圆弧只取两个端点；`specialPad`（特殊焊盘形状）按默认形状的外接矩形并告警。
+- 支持两层和四层板，其他层数报错。层数看 `LAYER` 记录的 `use`，层号从记录编号取。四层板的 `design.board.inner` 按内层实际的铺铜和走线推断，内层的走线、铺铜、禁布区都读。只支持贯穿孔。
+- 填充块（`FILL`）、圆弧线和铜层折线写进 `pcb.fills`，参与间距和连通检查，不能在这里移动，导出时原样保留。
+- 丝印、文字（`STRING`）、图片不读。`specialPad`（特殊焊盘形状）按默认形状的外接矩形并告警。
 - 导入报告列出“读了但没用的记录类型”和每种的数量（`import-report.md` 最后一节），方便判断有没有漏读重要内容。
 
 ### 5.1 导入的工程按它自己的规则判
@@ -117,10 +118,10 @@ node bin/wish.js export-epro2 --design work/design.json --geometry work/geometry
 
 只读底稿，在已有目录里排他创建新文件。`--title` 可省，指定时只改 `project2.json` 的 `title`。输出或对应的 `.invalid` 已存在就拒绝，包括硬链接和符号链接。ZIP 使用固定顺序、无时间戳的存储方式，保留原始文件名字节与编码标志；相同输入得到相同字节，文件可能比压缩的底稿大。不要把用户工程或生成的副本放进仓库。
 
-**适用范围**：一个 PCB、两面布线、器件和网表不变的布局布线修改，不是从零建板。传入与新摆放匹配的几何文件（翻面也要按第 3 节调整局部焊盘和层）。原理图位号通过底稿 `Unique ID` 关联 PCB 器件；网络按完整引脚集合一一映射回 PCB 名，不按字符串近似匹配。缺件、无法唯一对应、未知铜网络、板尺寸或原点不符时不写文件。无网络且孔径 ≥ 1 mm 的 VIA 按导入约定视为固定安装孔，允许改位号，不允许移动。
+**适用范围**：两层或四层，器件和网表不变的布局布线修改。多板工程用 `--board` 选板（设计里记着导入时的板名就不用给），只改这一块，其他文档原样保留。传入与新摆放匹配的几何文件（翻面也要按第 3 节调整局部焊盘和层）。原理图位号通过底稿 `Unique ID` 关联 PCB 器件；网络按完整引脚集合一一映射回 PCB 名，不按字符串近似匹配。缺件、无法唯一对应、未知铜网络、板尺寸或原点不符时不写文件。无网络且孔径 ≥ 1 mm 的 VIA 按导入约定视为固定安装孔，允许改位号，不允许移动。
 
-- 坐标加回 `meta.wishboard.import.origin`，字段缺失时使用底稿导入原点。`meta.wishboard.bottomParts` 中的器件按背面写入，工程角度为 `-place[2]` 归一到 `[0,360)`；顶面直接用摆放角度。随器件平移、旋转属性锚点，翻面时镜像局部 x 并交换对应层。
-- 非 PCB 文档保留原字节；板框、安装孔、封装、网络、设计规则、板层和 `POUR` 边界沿用底稿。替换两层走线、普通过孔和 `PROHIBIT` 区域。支持直边多边形或矩形，`POUR` 对应编辑器 `COPPER`，安装孔的辅助避让区不另画。不能识别的底稿区域拒绝替换。
+- 坐标加回 `meta.wishboard.import.origin`，字段缺失时使用底稿导入原点。`meta.wishboard.bottomParts` 中的器件按背面写入，工程角度为 `place[2] + 180` 归一到 `[0,360)`；顶面直接用摆放角度。随器件平移、旋转属性锚点，翻面时镜像局部 x 并交换对应层。
+- 非 PCB 文档保留原字节；板框、安装孔、封装、网络、设计规则、板层和 `POUR` 边界沿用底稿。替换各铜层的走线、普通过孔和 `PROHIBIT` 区域；没改动的内层走线留原记录。支持直边多边形或矩形，`POUR` 对应编辑器 `COPPER`，安装孔的辅助避让区不另画。不能识别的底稿区域拒绝替换。
 - 删除 `POURED`、`TEARDROP`、丝印层独立 `STRING` 和 `IMAGE`，不生成新泪滴。不会自动挪动手绘 `POLY` 或刷新附件缩略图。JSON 报告的 `removed`、`added`、`skippedTeardrops` 是删除、新增、未写入的数量；`unknown` 列出未解释、原样保留的记录类型和数量。例如 `ELE_PLACEHOLDER` 只观察到类型和数值，没有足够依据重编它。
 
 **退出码**：0 表示文件落盘后用 `wish import` 同一入口读回，摆放（位置误差 ≤ 0.01 mil）、角度、面、网络成员、各网络/层/宽度的总长和无向线段端点多重集、逐孔尺寸位置、非 PCB 文档字节均通过比对；`drc-lite` 错误数相同且 `wish route compare` 持平。1 表示读回验证失败，文件隔离为 `<输出>.invalid`（通过硬链接后去掉原名实现不覆盖，需文件系统支持硬链接）。2 表示输入或文件操作错误。

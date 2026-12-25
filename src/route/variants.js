@@ -11,6 +11,7 @@ import { ROUTE_VARIANTS } from './params.js';
 import { routeDesign } from './router.js';
 import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
+import { innerPlaneText } from '../metrics/planes.js';
 import { routesHash } from './provenance.js';
 
 const WORKER_URL = new URL('./variant-worker.js', import.meta.url);
@@ -74,7 +75,7 @@ function summarizeMetricsOneLine(m) {
   const sz = (m.bends.smallSteps || 0) + (m.bends.zigzags || 0);
   const l1Live = p1.liveShare != null ? `${(p1.liveShare * 100).toFixed(1)}%` : '—';
   const l2Max = p2.maxShare != null ? `${(p2.maxShare * 100).toFixed(1)}%` : '—';
-  return `非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}（台阶+锯齿 ${sz}）、斜线超出总长 ${m.diagonals.excess_mil} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})`;
+  return `非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}（台阶+锯齿 ${sz}）、斜线超出总长 ${m.diagonals.excess_mil} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})${innerPlaneText(m)}`;
 }
 
 /**
@@ -341,7 +342,7 @@ export function formatVariantsSummary(variantsReport) {
     const vsBase = it.index === 0 ? '基准' : `${it.vsDefault.verdict_cn}${it.vsDefault.decidedByName ? `(${it.vsDefault.decidedByName})` : ''}`;
     const tag = it.selected ? '★选中' : it.alternative ? '备选' : (it.vsWinner ? it.vsWinner.verdict_cn : '');
     const routed = `${m.connectivity.routed}/${m.connectivity.total}/${m.drc.errors}`;
-    L.push(`  #${it.index + 1} ${it.id} | ${routed} | ${m.vias.nonGnd} | ${m.shortJumpers.count} | ${Math.round(m.length.nonGnd_mil)} | ${m.bends.total}(${sz}) | ${m.diagonals.excess_mil} | ${l1} | ${l2} | ${vsBase} | ${tag}`);
+    L.push(`  #${it.index + 1} ${it.id} | ${routed} | ${m.vias.nonGnd} | ${m.shortJumpers.count} | ${Math.round(m.length.nonGnd_mil)} | ${m.bends.total}(${sz}) | ${m.diagonals.excess_mil} | ${l1} | ${l2} | ${vsBase} | ${tag}${innerPlaneText(m)}`);
   }
   if (variantsReport.alternatives && variantsReport.alternatives.length) {
     L.push(`  备选版（与选中版互为“需要判断”，供 review pick 挑选）：${variantsReport.alternatives.map((a) => `#${a.index + 1} ${a.id}（${a.summary}）`).join('；')}`);

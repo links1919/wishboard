@@ -63,14 +63,16 @@ export function difference(dir, from, to, pictures = false) {
     return { design, items: segments(design.pcb), geometry: loadVersionGeometry(dir, id) };
   }
   const a = load(from), b = load(to);
-  const moved = Object.keys(a.design.pcb.place).filter(ref => JSON.stringify(a.design.pcb.place[ref]) !== JSON.stringify(b.design.pcb.place[ref]));
+  const changed = (start, ref) => JSON.stringify(start.design.pcb.place[ref]) !== JSON.stringify(b.design.pcb.place[ref]) ||
+    !!start.design.meta?.wishboard?.bottomParts?.[ref] !== !!b.design.meta?.wishboard?.bottomParts?.[ref];
+  const moved = Object.keys(a.design.pcb.place).filter(ref => changed(a, ref));
   const before = delta(a,b,moved), after = delta(b,a,moved);
   const result = summary(loadVersionMetrics(dir, from), loadVersionMetrics(dir, to), moved, before, after);
   if (!pictures) return result;
   // 高亮整条链的变化，但定位到当前这一步。
   const parent = review.versions[to].from;
   const start = parent === from ? a : load(parent);
-  const refs = moved.filter(ref => JSON.stringify(start.design.pcb.place[ref]) !== JSON.stringify(b.design.pcb.place[ref]));
+  const refs = moved.filter(ref => changed(start, ref));
   const sides = parent === from ? [before,after] : [delta(start,b,refs),delta(b,start,refs)];
   const points = sides.flatMap(s => s.boxes.length ? s.boxes.flatMap(r => [[r.x1,r.y1],[r.x2,r.y2]]) : s.points);
   const bounds = points.reduce((r,[x,y]) => r ? [Math.min(x,r[0]), Math.min(y,r[1]), Math.max(x,r[2]), Math.max(y,r[3])] : [x,y,x,y], null);

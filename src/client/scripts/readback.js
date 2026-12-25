@@ -16,6 +16,10 @@ try {
   out.boardOutline = outlines.map((p) => plain(p.getState_Polygon().getSource()));
 } catch (e) { out.errors.push(`板框：${err(e)}`); }
 
+try {
+  out.copperLayers = (await eda.pcb_Layer.getAllLayers()).filter((l) => (l.id === 1 || l.id === 2 || (l.id >= 15 && l.id <= 46)) && l.layerStatus !== 0).length;
+} catch (e) { out.errors.push(`层数：${err(e)}`); }
+
 const refOf = {};
 out.components = [];
 try {

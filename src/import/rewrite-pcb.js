@@ -1,5 +1,6 @@
 // .epru 局部编辑：文档头、未改的行、换行符和非 PCB 文档都不重新序列化。
 import { liveRecords, splitHead } from './epru.js';
+import { flipAngle } from '../geom/index.js';
 
 const norm = a => ((a % 360) + 360) % 360;
 const round = n => Math.round(n * 1e6) / 1e6;
@@ -11,7 +12,7 @@ export function streamParts(bytes, r) {
   const doc = r.pcb.doc;
   const lines = text.split(/(?<=\n)/);
   const start = doc.lineIndex + 1;
-  const end = r.project.docs[doc.index + 1]?.lineIndex ?? lines.length;
+  const end = (r.project.allDocs ?? r.project.docs)[doc.index + 1]?.lineIndex ?? lines.length;
   return { before: lines.slice(0, start).join(''), lines: lines.slice(start, end), after: lines.slice(end).join('') };
 }
 
@@ -44,14 +45,15 @@ function placements(r, d, abs) {
     const to = norm(p[2] ?? 0);
     if (!flip && from === to && r.design.pcb.place[ref].slice(0, 2).every((v, i) => v === p[i])) continue;
     const [x, y] = abs(p);
-    moves.set(comp.id, { old: comp, next: { x, y, angle: norm(bottom ? -to : to), layerId: bottom ? 2 : 1 }, flip, from, to });
+    moves.set(comp.id, { old: comp, next: { x, y, angle: bottom ? flipAngle(to) : to, layerId: bottom ? 2 : 1 }, flip, from, to });
   }
   return moves;
 }
 
-export function region(k, abs) {
-  const layers = k.layers === 'all' ? [1, 2] : k.layers;
-  if (!layers?.length || layers.length !== new Set(layers).size || !Array.isArray(layers) || layers.some(l => ![1, 2].includes(l)) ||
+// 盖住全部铜层写成一个多层区域，否则每层一个。
+export function regions(k, abs, copper) {
+  const layers = k.layers === 'all' ? copper : k.layers;
+  if (!layers?.length || layers.length !== new Set(layers).size || !Array.isArray(layers) || layers.some(l => !copper.includes(l)) ||
       !k.prohibit?.length || k.prohibit.some(t => !['POUR', 'TRACK', 'VIA', 'COMPONENT'].includes(t))) {
     throw new Error(`不支持的禁布区层或类型：${k.id}`);
   }
@@ -59,15 +61,15 @@ export function region(k, abs) {
   const points = (k.polygon ?? [[x, y], [u, y], [u, v], [x, v]]).map(abs);
   if (points.length < 3) throw new Error(`禁布区顶点不足：${k.id}`);
   if (points[0].some((n, i) => n !== points.at(-1)[i])) points.push(points[0]);
-  return { layerId: layers.length === 2 ? 12 : layers[0], width: 0.2,
+  return (layers.length === copper.length ? [12] : layers).map(layerId => ({ layerId, width: 0.2,
     prohibitType: k.prohibit.map(t => t === 'POUR' ? 'COPPER' : t),
-    path: [[...points[0], 'L', ...points.slice(1).flat()]], name: null, regionType: 'PROHIBIT' };
+    path: [[...points[0], 'L', ...points.slice(1).flat()]], name: null, regionType: 'PROHIBIT' }));
 }
 
-const known = new Set(('CANVAS LAYER META ACTIVE_LAYER NET RULE_TEMPLATE PRIMITIVE SILK_OPTS PREFERENCE LAYER_PHYS RULE RULE_SELECTOR PANELIZE VIA LINE POLY POUR POURED REGION TEARDROP IMAGE STRING COMPONENT PAD_NET ATTR').split(' '));
-function replaceRecord(type, b, preserveSilk) {
+const known = new Set(('CANVAS LAYER META ACTIVE_LAYER NET RULE_TEMPLATE PRIMITIVE SILK_OPTS PREFERENCE LAYER_PHYS RULE RULE_SELECTOR PANELIZE VIA LINE POLY POUR POURED REGION TEARDROP FILL ARC IMAGE STRING COMPONENT PAD_NET ATTR').split(' '));
+function replaceRecord(type, b, preserveSilk, copper) {
   switch (type) {
-    case 'LINE': return [1, 2].includes(b.layerId ?? 1);
+    case 'LINE': return copper.includes(b.layerId ?? 1);
     case 'VIA': return !!b.netName || b.holeDiameter < 1 / 0.0254;
     case 'REGION': return (b.regionType ?? 'PROHIBIT') === 'PROHIBIT';
     case 'STRING': case 'IMAGE': return !preserveSilk && [3, 4].includes(b.layerId);
@@ -76,8 +78,34 @@ function replaceRecord(type, b, preserveSilk) {
   }
 }
 
+// 内层没改过的线保留原记录，只重写改过的。坐标按导入时的 0.001 mil 取整后比较。
+function innerLines(d, name, abs) {
+  const left = new Map();
+  const key = (net, layer, width, a, b) => JSON.stringify([net, layer, Math.round(width * 1000), [a, b].map(p => p.map(v => Math.round(v * 1000))).sort((p, q) => p[0] - q[0] || p[1] - q[1])]);
+  const take = k => { const n = left.get(k) ?? 0; if (n) left.set(k, n - 1); return n > 0; };
+  for (const t of d.pcb.tracks ?? []) if (t.layer > 2) for (let i = 1; i < t.points.length; i++) {
+    const k = key(name(t.net), t.layer, t.width, abs(t.points[i - 1]), abs(t.points[i]));
+    left.set(k, (left.get(k) ?? 0) + 1);
+  }
+  const kept = new Map();
+  return {
+    keep(b) {
+      if (!(b.layerId > 2)) return false;
+      const k = key(b.netName ?? '', b.layerId, b.width, [b.startX, b.startY], [b.endX, b.endY]);
+      if (!take(k)) return false;
+      kept.set(k, (kept.get(k) ?? 0) + 1);
+      return true;
+    },
+    written(net, layer, width, a, b) {
+      const k = key(net, layer, width, a, b), n = kept.get(k) ?? 0;
+      if (n) kept.set(k, n - 1);
+      return n > 0;
+    }
+  };
+}
+
 export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
-  const doc = r.pcb.doc;
+  const doc = r.pcb.doc, copper = r.pcb.copper;
   const eol = stream.before.endsWith('\r\n') ? '\r\n' : '\n';
   const abs = ([x, y]) => {
     if (![x, y].every(Number.isFinite)) throw new Error('无效坐标');
@@ -85,6 +113,10 @@ export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
   };
   const moves = placements(r, d, abs);
   const removed = {}, added = {};
+  const inner = innerLines(d, name, abs);
+  const spot = (x, y, net) => [Math.round(x * 100), Math.round(y * 100), net].join(',');
+  const unusedInner = new Map(liveRecords(doc, 'VIA').filter(v => v.body.unusedInnerLayers?.length)
+    .map(({ body: b }) => [spot(b.centerX, b.centerY, b.netName), b.unusedInnerLayers]));
   const unknown = Object.entries(doc.stats.byType).filter(([type]) => !known.has(type));
   let ticket = 0, id = 0;
   const kept = [];
@@ -98,7 +130,7 @@ export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
     const latest = rec.lineIndex === doc.lineIndex + 1 + i;
     const b = rec.body;
     // 彻底移除被替换对象的所有历史版本，否则旧版本会复活。原有墓碑不动。
-    if (b && replaceRecord(h.type, b, preserveSilk)) {
+    if (b && replaceRecord(h.type, b, preserveSilk, copper) && !(latest && h.type === 'LINE' && inner.keep(b))) {
       if (latest) removed[h.type] = (removed[h.type] ?? 0) + 1;
       continue;
     }
@@ -120,11 +152,11 @@ export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
     return nets.get(net);
   }
   for (const { net, layer, width, points } of d.pcb.tracks ?? []) {
-    if (![1, 2].includes(layer) || !Number.isFinite(width) || width <= 0 || points.length < 2) throw new Error(`走线无效：${net}`);
+    if (!copper.includes(layer) || !Number.isFinite(width) || width <= 0 || points.length < 2) throw new Error(`走线无效：${net}`);
     let [startX, startY] = abs(points[0]);
     for (const point of points.slice(1)) {
       const [endX, endY] = abs(point);
-      append('LINE', { netName: name(net), layerId: layer, startX, startY, endX, endY, width });
+      if (!inner.written(name(net), layer, width, [startX, startY], [endX, endY])) append('LINE', { netName: name(net), layerId: layer, startX, startY, endX, endY, width });
       startX = endX; startY = endY;
     }
   }
@@ -134,9 +166,9 @@ export function rewritePcb(stream, r, d, nets, origin, preserveSilk) {
     }
     const [centerX, centerY] = abs(v.at);
     append('VIA', { netName: name(v.net), ruleName: '', centerX, centerY, holeDiameter: v.drill,
-      viaDiameter: v.diameter, viaType: 'NORMAL', topSolderExpansion: null, bottomSolderExpansion: null, unusedInnerLayers: [] });
+      viaDiameter: v.diameter, viaType: 'NORMAL', topSolderExpansion: null, bottomSolderExpansion: null, unusedInnerLayers: unusedInner.get(spot(centerX, centerY, name(v.net))) ?? [] });
   }
-  for (const k of d.meta?.layout?.keepouts ?? []) if (k.kind !== 'mounting') append('REGION', region(k, abs));
+  for (const k of d.meta?.layout?.keepouts ?? []) if (k.kind !== 'mounting') for (const b of regions(k, abs, copper)) append('REGION', b);
   return { text: stream.before + kept.join('') + stream.after,
     report: { removed, added, unknown, pours: liveRecords(doc, 'POUR').length,
       skippedTeardrops: d.meta?.layout?.teardrops?.length ?? 0, flipped: [...moves.values()].filter(m => m.flip).length } };

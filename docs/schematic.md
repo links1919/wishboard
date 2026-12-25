@@ -76,9 +76,21 @@ wish sch show B/sch/v3.epro2 [--ref U1]         # 引脚坐标、朝向、网络
 wish sch view B/sch/v3.epro2 --before B/sch/v2.epro2 --out B/对比   # 绿新增 橙改动 红虚线删除
 wish sch check B/sch/v3.epro2                   # 错误必须改，提醒自己判断
 wish part common 10k ; wish part search TP4056 ; wish part get C16581 ; wish part show C16581
+wish part fetch --common [--word 词]              # 常用件批量下到本机
+wish part stock C16581,C2286 --need 20          # 嘉立创贴片库库存
 ```
 
 不在看板里、只想处理文件时，用 `wish sch new` 和 `wish sch edit 原图.epro2 --file 改图.json --out 新图.epro2`，永远写新文件。
+
+## 常用件
+
+`wish part common` 不带词只列类别和数量；带词过滤，多个词都要中，可以用俗名：`0603 电阻 10k`、`0805电容 100nF`、`排针 40P`、`黑色排针`、`弯针排针 4P`、`排母 8P`、`XH2.54排座 4P`、`gh1.25 立贴`、`Qwiic`。常用表包括 0603/0805 的电阻（1%）、电容（说明里写了耐压和 C0G/X7R/X5R）、LED，2.54 排针排母，XH2.54、GH1.25、PH2.0、SH1.0 座，以及常见的保护、电感、开关、电源、接口和传感器。同值同封装时基础库的排在前面。
+
+选件后用 `wish part stock C编号,… --need 数量` 核库存，数量按打样块数乘每块用量算；`wish part search` 的结果也带库存。库存来自网页用的非公开接口，查不到时写“库存未知”，不代表有货。
+
+XH2.54 只是习惯叫法，XH 实际间距 2.50 mm，不要和 2.54 排针、排母对插或混用封装。GH1.25、PH2.0、SH1.0 的间距就是名字里的数。
+
+第一次用某件要开客户端下载符号和封装。可以一次下好：`wish part fetch --common`（约每件几秒；本机已有的跳过，中断了重跑接着下，失败的会列出来）。下好的文件在 `WISHBOARD_HOME/器件库`，只留在本机。
 
 ## 文件
 

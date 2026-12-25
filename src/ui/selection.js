@@ -1,5 +1,6 @@
 // 服务端的选区只引用当前复查快照。浏览器只传手势，不接收它声称的网络、锁定状态或坐标清单。
 import * as G from '../geom/index.js';
+import { copperLayers, layerName } from '../geom/layers.js';
 import { buildContext } from '../lint/context.js';
 import { resolveBlockTrackOwners } from '../route/edit.js';
 import { cellsOfRect } from '../route/ref.js';
@@ -17,7 +18,7 @@ function describe(item) {
   if (item.kind === 'part') return `器件 ${item.id}`;
   if (item.kind === 'pad') return `焊盘 ${item.id}，${net}`;
   if (item.kind === 'via') return `过孔 ${item.id}，${net}，孔径 ${item.drill} mil`;
-  return `${net}，${item.layer === 2 ? '底层' : '顶层'}，长 ${G.round(item.length_mil, 1)} mil（${(item.length_mil * 0.0254).toFixed(1)} mm）`;
+  return `${net}，${layerName(item.layer || 1)}，长 ${G.round(item.length_mil, 1)} mil（${(item.length_mil * 0.0254).toFixed(1)} mm）`;
 }
 
 export function makePicker(design, geometry) {
@@ -75,7 +76,7 @@ export function makePicker(design, geometry) {
   const index = new Map([...all, ...segments].map(i => [identity(i), i]));
   return function pick(action, previous = {}) {
     const { type, coords, radius, layer = 0, ground = true } = action;
-    if (![0, 1, 2].includes(layer) || typeof ground !== 'boolean') throw Error('图层无效');
+    if (layer !== 0 && !copperLayers(design).includes(layer) || typeof ground !== 'boolean') throw Error('图层无效');
     const before = previous.items || [];
     let items = before, rect = previous.rect || null, cycle = null, scope = '', hit = false;
     if (type === 'restore') {

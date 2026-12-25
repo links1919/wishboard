@@ -20,6 +20,9 @@ export function normAngle(deg) {
   return ((Number(deg) % 360) + 360) % 360;
 }
 
+/** 背面器件：嘉立创记录的角度 ↔ pcb.place 的角度（焊盘先沿 x 镜像再旋转），两个方向算法相同。四个角度都用客户端读回的焊盘核对过。 */
+export const flipAngle = (deg) => normAngle((deg || 0) + 180);
+
 /** 绕原点逆时针旋转 deg 度；90 的整数倍时给出精确值。 */
 export function rotate(x, y, deg) {
   const d = normAngle(deg || 0);
@@ -280,6 +283,12 @@ export function circleHitsRect(c, r, rc) {
  * 圆角板框（cr > 0）时，矩形的角落在圆角区内会多出一个 corner 项（到圆弧的距离），其余情况与直角板框完全相同。
  */
 export function edgeDistances(r, W, H, cr = 0) {
+  if (typeof cr === 'object') {
+    const d = cr.sides(r, W, H), c = rectCornerDistance(r, W, H, cr);
+    // 伸出某条边的接口已按那条边记负数，只有斜边、圆弧更近时才另记
+    if (Math.min(d.left, d.right, d.bottom, d.top) >= 0 && c < Math.min(d.left, d.right, d.bottom, d.top)) d.corner = c;
+    return d;
+  }
   const d = { left: r.x1, right: W - r.x2, bottom: r.y1, top: H - r.y2 };
   if (cr > 0) {
     const c = rectCornerDistance(r, W, H, cr);

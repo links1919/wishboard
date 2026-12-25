@@ -15,8 +15,9 @@ import * as G from '../geom/index.js';
 import { buildContext } from '../lint/context.js';
 import { buildObstacles, ObstacleIndex, querySegment, shapeBBox } from '../drc-lite/geometry.js';
 import { pointShapeDist } from './grid.js';
-import { DEFAULTS } from './params.js';
+import { DEFAULTS, viaSize } from './params.js';
 import { groundGroups } from './ground.js';
+import { copperLayers, routingLayers } from '../geom/layers.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const POUR_PROHIBIT = ['POUR', 'COPPER', 'PLANE', 'FILL'];
@@ -152,7 +153,8 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   const ctx = buildContext({ design, geometry });
   const groundEntry = Object.entries(design.powers || {}).find(([, d]) => d === 'down');
   const pourGround = (ctx.layout.pours || []).find((p) => ctx.isGround(p.net));
-  const gndNet = groundEntry ? groundEntry[0] : (pourGround ? pourGround.net : null);
+  const four = copperLayers(design).length > 2;
+  const gndNet = four ? pourGround?.net : groundEntry ? groundEntry[0] : (pourGround ? pourGround.net : null);
   const emptyRes = {
     added: 0, addedVias: [],
     byCategory: { dead_copper: 0, crystal_guard: 0, return_via: 0, gnd_pad: 0, grid_fill: 0 },
@@ -171,8 +173,9 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   const W = board.W; const H = board.H; const r = board.r || 0;
   const clearance = Number(rules.clearance);
   const edgeClearance = Number(rules.edgeClearance);
-  const D = Number(opts.viaDiameter) || DEFAULTS.via.diameter;
-  const drill = Number(opts.viaDrill) || DEFAULTS.via.drill;
+  const spec = { diameter: Number(opts.viaDiameter) || DEFAULTS.via.diameter, drill: Number(opts.viaDrill) || DEFAULTS.via.drill };
+  const { diameter: D, drill } = four ? viaSize(spec, rules) : spec;
+  const pours = ctx.pourOf(gndNet);
   const sameNetViaToPad = Number(opts.sameNetViaToPad ?? DEFAULTS.sameNetViaToPad);
   const fineStep = Number(opts.fineGrid) || 25;
   const returnRadius = Number(opts.returnRadius) || 100;
@@ -182,8 +185,9 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   const deadViaSpacing = Number(opts.deadViaSpacing) || Math.max(32, D + clearance + 2);
   const minViaSpacingSource = `常规 ≥ ${minViaSpacing} mil（盘径 ${D} + 2×间距 ${2 * clearance}，防止过孔扎堆打碎地铜）；孤立死铜岛兜底 ≥ ${deadViaSpacing} mil（高于 drc-lite 最小间距 D + clearance = ${D + clearance} mil）`;
 
-  const pour1 = buildPourGrid(1, obsData, ctx.isGround, 10);
-  const pour2 = buildPourGrid(2, obsData, ctx.isGround, 10);
+  const sameGround = four ? n => n === gndNet : ctx.isGround;
+  const pour1 = buildPourGrid(1, obsData, sameGround, 10);
+  const pour2 = buildPourGrid(2, obsData, sameGround, 10);
 
   const holes = ((design.meta && design.meta.wishboard && design.meta.wishboard.floorplan && design.meta.wishboard.floorplan.holes) || []);
   const pourKeepouts = obsData.obstacles.filter((o) => o.kind === 'keepout' && !o.keepGround && o.prohibit.some((p) => POUR_PROHIBIT.includes(p)));
@@ -194,7 +198,7 @@ export function stitchGroundVias(design, geometry, opts = {}) {
 
   // 已有 GND 过孔位置表（包含本轮新加的）
   const gndVias = (design.pcb.vias || [])
-    .filter((v) => ctx.isGround(v.net) && Array.isArray(v.at))
+    .filter((v) => sameGround(v.net) && Array.isArray(v.at))
     .map((v) => [Number(v.at[0]), Number(v.at[1])]);
 
   const byCategory = { dead_copper: 0, crystal_guard: 0, return_via: 0, gnd_pad: 0, grid_fill: 0 };
@@ -217,6 +221,8 @@ export function stitchGroundVias(design, geometry, opts = {}) {
     if (c1 < 0 || c2 < 0 || !pour1.pourable[c1] || !pour2.pourable[c2]) return false;
 
     const pt = [rx, ry];
+    if (four && new Set(pours.filter(p => G.pointInRect(pt, p.rect) &&
+      (!p.polygon || pointShapeDist(pt, { type: 'poly', points: p.polygon }) === 0)).flatMap(p => p.layers)).size < 2) return false;
     // 2. 与已有 GND 过孔保持足够间距
     const sp2 = (spacing - 1e-6) * (spacing - 1e-6);
     for (let i = 0; i < gndVias.length; i += 1) {
@@ -238,8 +244,8 @@ export function stitchGroundVias(design, geometry, opts = {}) {
       if (ctx.isGround(pd.net) && gap < sameNetViaToPad - 1e-6) return false;
     }
 
-    // 5. drc-lite 真实几何复核（两层对所有非地走线、焊盘、过孔、禁布区间距 ≥ clearance）
-    for (const L of [1, 2]) {
+    // 5. drc-lite 真实几何复核（每层对所有非地走线、焊盘、过孔、禁布区间距 ≥ clearance）
+    for (const L of copperLayers(design)) {
       if (querySegment(obsIdx, { layer: L, net: gndNet, a: pt, b: pt, width: D }, clearance, { board, edgeClearance, isGround: ctx.isGround }).length) {
         return false;
       }
@@ -480,7 +486,7 @@ export function stitchGroundVias(design, geometry, opts = {}) {
 
   // ================================================================ 优先级 4：100 mil 内没有地过孔的地焊盘（WL-RTE-007 口径）
   const gndPads = (ctx.pads || [])
-    .filter((p) => ctx.isGround(p.net) && p.layers.length === 1)
+    .filter((p) => sameGround(p.net) && p.layers.length === 1)
     .sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]);
   for (const gp of gndPads) {
     // 终审时，隔着异网铜的近孔不能给小岛接地。按直通铜带找同侧孔位，
@@ -529,8 +535,8 @@ export function stitchGroundVias(design, geometry, opts = {}) {
   }
 
   if (opts.pourRules && pourGround?.net === gndNet) {
-    const {groups,layers} = groundGroups(design,geometry,pourGround,opts.pourRules);
-    const main = groups[0];
+    const {groups,layers} = groundGroups(design,geometry,four ? pours : pourGround,opts.pourRules);
+    const main = groups[0], usable = routingLayers(design);
     for (const island of groups.slice(1)) {
       // 只有孔位两面分别落在目标岛和主地上，才算能补通。
       let bridged = false;
@@ -545,12 +551,13 @@ export function stitchGroundVias(design, geometry, opts = {}) {
       const pairs = island.items.flatMap(a=>main.items.filter(b=>b.kind==='via')
         .map(b=>({a,b,d:G.dist(a.at,b.at)}))).filter(p=>p.d<=150).sort((a,b)=>a.d-b.d);
       link: for (const {a,b} of pairs) for (const layer of a.layers) {
+        if (!usable.includes(layer)) continue;
         const [x,y] = a.at, [u,v] = b.at;
         const d = Math.min(Math.abs(x-u),Math.abs(y-v));
         const dx = Math.sign(u-x)*d, dy = Math.sign(v-y)*d;
         for (const mid of [[x+dx,y+dy],[u-dx,v-dy]]) {
           const points = G.dist(a.at,mid)<0.01 || G.dist(mid,b.at)<0.01 ? [a.at,b.at] : [a.at,mid,b.at];
-          const width = rules.trackWidth || 10;
+          const width = Math.max(rules.trackWidth || 10, rules.minTrack || 0);
           if (points.slice(1).some((end,i)=>querySegment(obsIdx,{layer,net:gndNet,a:points[i],b:end,width},
             clearance,{board,edgeClearance,isGround:ctx.isGround}).length)) continue;
           design.pcb.tracks.push({net:gndNet,layer,width,points});

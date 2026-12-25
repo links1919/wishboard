@@ -213,7 +213,7 @@ export function importBoard(filename, bytes, name, board, source) {
   let result;
   try { result = importProject(bytes, { board, maxOutputLength: 128 * 1024 ** 2 }); }
   catch (err) {
-    if (err instanceof ImportError && err.code !== 'IMP-E01') throw Error('无法导入：' + err.message);
+    if (err instanceof ImportError && err.code !== 'IMP-E01') throw Object.assign(Error('无法导入：' + err.message), { boards: err.boards });
     throw Error('工程损坏、过大或格式不对，请从嘉立创 EDA 专业版重新导出 .epro2');
   }
   if (!result.ok) throw Error('原理图与 PCB 的连接不一致，请先在嘉立创 EDA 中同步再导入');

@@ -37,7 +37,7 @@
               "layers": {
                 "oneOf": [
                   { "const": "all" },
-                  { "type": "array", "items": { "enum": [1, 2] } }
+                  { "type": "array", "items": { "enum": [1, 2, 15, 16] } }
                 ]
               },
               "prohibit": {
@@ -57,7 +57,7 @@
       "properties": {
         "bottomParts": {
           "type": "object",
-          "description": "背面器件：位号 → 记录。pcb.place 里的角度是 −原角度，geometry 里的焊盘已沿 x 镜像、层为 2；原始角度和 PCB 里的位号记在这里，供客户端按“放到背面”重建。",
+          "description": "背面器件：位号 → 记录。pcb.place 里的角度是 原角度 + 180°，geometry 里的焊盘已沿 x 镜像、层为 2；原始角度和 PCB 里的位号记在这里，供客户端按“放到背面”重建。",
           "additionalProperties": {
             "type": "object",
             "required": ["side", "angle"],

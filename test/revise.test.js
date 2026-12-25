@@ -18,8 +18,9 @@ import { currentBoard } from '../src/stages/current.js';
 import { updateNets, choose } from '../src/stages/nets.js';
 import { pass, progress } from '../src/stages/progress.js';
 import { setLock } from '../src/stages/trunks.js';
+import { resize } from '../src/stages/size.js';
 import { main } from '../src/cli/main.js';
-import { placeRoutes } from '../src/route/review.js';
+import { placeRoutes, initReviewFromRouted } from '../src/route/review.js';
 import { revise, refreshRoutes, ROUTES } from '../src/stages/revise.js';
 
 const edit = (bytes,fn) => writeZip(readZipEntries(bytes).map(e=>[e.rawName,e.name.endsWith('.epru') ? Buffer.from(fn(e.data().toString())) : e.data(),e.utf8]));
@@ -32,20 +33,27 @@ const r9 = rec('COMPONENT','s_r9',{partId:'part1',x:900,y:-100,rotation:0,isMirr
   [['w91',870,'SIG'],['w92',930,'GND']].map(([id,x,net])=>rec('WIRE',id,{})+rec('LINE',id+'l',{lineGroup:id,startX:x,startY:-100,endX:x,endY:-60})+rec('ATTR',id+'n',{parentId:id,key:'NET',value:net})).join('');
 const blank = buildFixture({blank:true});
 
-async function board(t,bytes=blank) {
+async function board(t,bytes=blank,size) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wish-revise-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   fromSchematic(dir,importProject(bytes).project,'小板');
   fs.writeFileSync(path.join(dir,'original.epro2'),bytes);
   recordSource(dir,path.join(dir,'original.epro2'),bytes);
   updateNets(dir,{VCC:{角色:'电源',线宽:15,理由:'主电源'}},'作者');
+  if (size) resize(dir,size);
   const loose = get(dir,'电路要点.json').未处理;
   if (loose.待定.length) choose(dir,Object.fromEntries(loose.待定.map(r=>[r,'独立'])));
   fs.writeFileSync(path.join(dir,'placement.json'),JSON.stringify(baseline(load(dir)).map(r=>r.ref==='R1' ? {...r,locked:true} : r)));
   for (let i=0;i<3;i++) pass(dir,'作者');
   const data = load(dir), {design,geometry} = assemble(data,get(dir,'placement.json'));
-  await placeRoutes({dir:path.join(dir,'review'),design,geometry,variants:1,tool:true,png:false,nets:new Set(data.nets.map(n=>n.网络))});
-  pass(dir,'作者');
+  if (size) {
+    // 四层板只看改图，放一根现成的内层线，不自动布线
+    design.pcb.tracks = [{net:'SIGNAL',layer:16,width:10,points:[[1000,1500],[1200,1500]]}];
+    initReviewFromRouted({reviewDir:path.join(dir,'review'),designObj:design,geometryObj:geometry});
+  } else {
+    await placeRoutes({dir:path.join(dir,'review'),design,geometry,variants:1,tool:true,png:false,nets:new Set(data.nets.map(n=>n.网络))});
+    pass(dir,'作者');
+  }
   fs.writeFileSync(path.join(dir,'笔记.md'),'# 板子笔记\n\n- 用户：排针靠左\n');
   // 原理图页面的版本和消息，换板子时不能动
   fs.mkdirSync(path.join(dir,'sch'));
@@ -78,6 +86,19 @@ test('换值：摆放、走线、确认都保留，停在第 4 步并带上布�
   const r = exportEpro2({base:fs.readFileSync(path.join(dir,'original.epro2')),...now,out,initializeBlank:true,preserveSilk:true});
   assert.ok(r.ok,r.error);
   assert.ok(importProject(out).cmp.ok);
+});
+
+test('四层板改原理图：层数和内层铺铜不变，写回的工程仍是四层', {skip:!!findSkill().notFound}, async t=>{
+  const dir = await board(t,blank,{layers:4,inner:{16:{net:'VCC',tracks:true}}}), file = get(dir,'板子.json');
+  assert.deepEqual([file.层数,file.内层[15].网络,file.内层[16].网络],[4,'GND','VCC']);
+  revise(dir,edit(blank,s=>s.replace('"value":"10k"','"value":"22k"')));
+  const now = currentBoard(dir), out = path.join(dir,'交付.epro2');
+  assert.deepEqual([get(dir,'板子.json').内层,now.design.board.layers],[file.内层,4]);
+  assert.deepEqual(now.design.meta.layout.pours.map(p=>[p.net,p.layers]),[['GND',[1,15,2]],['VCC',[16]]]);
+  assert.deepEqual(now.design.pcb.tracks.map(t=>t.layer),[16]);
+  const r = exportEpro2({base:fs.readFileSync(path.join(dir,'original.epro2')),...now,out,initializeBlank:true,preserveSilk:true});
+  assert.ok(r.ok,r.error);
+  assert.deepEqual(importProject(out).design.board.inner,now.design.board.inner);
 });
 
 test('加件并整条重布：旧位置不动，新小件留空停在第 3 步，受影响的锁写进报告', async t=>{

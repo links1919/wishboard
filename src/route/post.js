@@ -101,7 +101,7 @@ function octiLinks(a, b) {
 function hitsAvoidTrack(S, avoidTrack, L, a, b) {
   if (!avoidTrack || !avoidTrack.size) return false;
   const g = S.grid;
-  const off = (L - 1) * g.N;
+  const off = g.off(L);
   const len = G.dist(a, b);
   const steps = Math.max(1, Math.ceil(len / (g.step * 0.5)));
   for (let k = 0; k <= steps; k += 1) {
@@ -666,6 +666,13 @@ export function simplifyBends(S, pts0, o) {
   return pts;
 }
 
+/** 同网络已有走线按层分开，后处理用它避开同层交叉。 */
+export function segsByLayer(copper) {
+  const out = {};
+  for (const o of copper) if (o.kind === 'track') (out[o.layers[0]] ||= []).push([o.shape.a, o.shape.b]);
+  return out;
+}
+
 /**
  * 把一次搜索的结果变成铜：同层的连续一段是一条走线，换层处是过孔，收窄引出段单独一条。
  * @returns {{tracks: object[], vias: object[], necks: object[], diagExceptions: object[], length: number, start: number[], end: number[]}}
@@ -730,7 +737,7 @@ export function buildPieces(S, P, res, opts = {}) {
   // 正交化（第 3.1 节）与少弯拉直（03g 第 3.3 节）：仅在 strict 模式下执行（协商模式收敛后再统一执行）
   const diagExceptions = [];
   if (P.mode !== 'soft' && P.mode !== 'diag' && !negMode) {
-    const sameNetByLayer = opts.sameNetByLayer || { 1: [], 2: [] };
+    const sameNetByLayer = opts.sameNetByLayer || {};
     const penOf = cellPenalties(S, P);
     const findPadObs = (label) => {
       if (!label) return null;

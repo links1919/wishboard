@@ -1,8 +1,25 @@
 // 同一网络的铜连接图：走线顶点、T 形分叉点、过孔和焊盘中心。用于计算“沿走线”的路径长度。
-// 只看 design.json 中的 pcb.tracks 和 pcb.vias；铺铜和客户端布线不在其中。
+// 根据走线和通孔建图，接内层铺铜的孔和插件脚按铜岛分组。
 import * as G from '../geom/index.js';
+import { copperLayers } from '../geom/layers.js';
+import { groundGroups, pourRules } from '../route/ground.js';
+import { pouredPlanes } from '../metrics/planes.js';
 
 const TOL = 0.5; // mil：端点落在另一条线段上、或过孔与走线顶点重合的容差
+
+/**
+ * 把一个过孔画进连接图：它穿过的每两层之间一条边，换一次层只经过一条边；孔盘范围内的线端接到同层的孔心。
+ * @returns {string[]} 各层孔心节点
+ */
+export function linkVia({ nodes, key, addNode, addEdge }, layers, at, reach, length, viaMeta = null, joinMeta = null) {
+  const ks = layers.map((L) => addNode(key(L, at), L, at));
+  for (let i = 0; i < ks.length; i += 1) for (let j = i + 1; j < ks.length; j += 1) addEdge(ks[i], ks[j], length, viaMeta);
+  for (const n of [...nodes.values()]) {
+    const own = ks[layers.indexOf(n.layer ?? n.L)];
+    if (own && !ks.includes(n.k) && G.dist(n.p, at) <= reach) addEdge(n.k, own, 0, joinMeta);
+  }
+  return ks;
+}
 
 export function netGraph(ctx, net) {
   const nodes = new Map();
@@ -48,13 +65,19 @@ export function netGraph(ctx, net) {
     }
   }
 
-  // 过孔连接两层
+  // 过孔连接各层；网络有内层整层铜时，同一铜岛的过孔和插件脚以直线距离估算
+  const layers = copperLayers(ctx.design);
+  const [plane] = pouredPlanes(ctx.design, ctx).get(net) || [];
+  const onPlane = new Map();
   for (const v of vias) {
-    const k1 = addNode(key(1, v.at), 1, v.at);
-    const k2 = addNode(key(2, v.at), 2, v.at);
-    addEdge(k1, k2, 0);
-    for (const n of [...nodes.values()]) {
-      if (n.k !== k1 && n.k !== k2 && G.dist(n.p, v.at) <= TOL) addEdge(n.k, n.layer === 1 ? k1 : k2, 0);
+    const ks = linkVia({ nodes, key, addNode, addEdge }, layers, v.at, layers.length > 2 ? v.diameter / 2 + 0.01 : TOL, 0);
+    if (plane) onPlane.set(`via ${v.index}`, ks[layers.indexOf(plane)]);
+  }
+  if (plane) {
+    for (const p of ctx.pads) if (p.net === net && p.layers.includes(plane)) onPlane.set(`pad ${p.ref}.${p.num}`, addNode(key(plane, p.at), plane, p.at));
+    for (const { items } of groundGroups(ctx.design, ctx.geometry, ctx.pourOf(net), pourRules()).groups) {
+      const keys = items.map((o) => onPlane.get(o.id)).filter(Boolean);
+      keys.forEach((a, i) => { for (const b of keys.slice(0, i)) addEdge(a, b, G.dist(nodes.get(a).p, nodes.get(b).p)); });
     }
   }
 

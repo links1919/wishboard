@@ -1,11 +1,12 @@
 // 拥挤图估算：把板子划成粗网格（默认 100 mil），统计每格经过的走线数与可容纳数之比。
 import * as G from '../geom/index.js';
+import { copperLayers, routingLayers } from '../geom/layers.js';
 
 export const DEFAULT_CONGESTION_CELL = 100; // mil（WishBoard 默认值，待校准）
 
 /**
  * 计算板子各粗网格的拥挤度。
- * 每格按经过的不同走线数（同一条走线在一格内分多段只计 1 次）除以该格单层/双层可容纳走线数。
+ * 每格按经过的不同走线数（同一条走线在一格内分多段只计 1 次）除以该格各可走层加起来能容纳的走线数。
  * @param {object} ctx buildContext({ design, geometry })
  * @param {{ cellSize?: number }} [opts]
  */
@@ -18,7 +19,9 @@ export function congestionMap(ctx, opts = {}) {
   const trackW = Number(ctx.pcbRules.trackWidth) || 10;
   const clr = Number(ctx.pcbRules.clearance) || 10;
   const pitch = Math.max(1, trackW + clr);
-  const layers = Number(ctx.board.layers) || 2;
+  // 铺成整层铜、不走信号的内层不算容量；手画在上面的线仍计数。
+  const copper = copperLayers(ctx.board);
+  const layers = routingLayers(ctx.design ?? ctx.board).length;
   const capacityPerLayer = Math.max(1, Math.floor(cellSize / pitch));
   const capacityTotal = capacityPerLayer * layers;
 
@@ -30,8 +33,7 @@ export function congestionMap(ctx, opts = {}) {
     y1: G.round(row * cellSize, 2),
     x2: G.round(Math.min(W, (col + 1) * cellSize), 2),
     y2: G.round(Math.min(H, (row + 1) * cellSize), 2),
-    l1: new Set(),
-    l2: new Set()
+    used: new Map(copper.map((L) => [L, new Set()]))
   })));
 
   for (const s of ctx.segments || []) {
@@ -49,8 +51,7 @@ export function congestionMap(ctx, opts = {}) {
         const cell = grid[r][c];
         const rect = { x1: cell.x1, y1: cell.y1, x2: cell.x2, y2: cell.y2 };
         if (G.segRectDist(s.a, s.b, rect) <= half + 1e-6) {
-          if (s.layer === 2) cell.l2.add(s.ti);
-          else cell.l1.add(s.ti);
+          (cell.used.get(s.layer) || cell.used.get(1)).add(s.ti);
         }
       }
     }
@@ -62,14 +63,15 @@ export function congestionMap(ctx, opts = {}) {
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const cell = grid[r][c];
-      const countL1 = cell.l1.size;
-      const countL2 = cell.l2.size;
-      const count = countL1 + countL2;
+      const countL1 = cell.used.get(1).size;
+      const countL2 = cell.used.get(2).size;
+      const counts = copper.map((L) => cell.used.get(L).size);
+      const count = counts.reduce((a, n) => a + n, 0);
       const ratio = G.round(count / capacityTotal, 3);
       const ratioL1 = G.round(countL1 / capacityPerLayer, 3);
       const ratioL2 = G.round(countL2 / capacityPerLayer, 3);
       if (ratio > maxRatio) maxRatio = ratio;
-      if (Math.max(ratioL1, ratioL2) > maxLayerRatio) maxLayerRatio = Math.max(ratioL1, ratioL2);
+      maxLayerRatio = Math.max(maxLayerRatio, ...counts.map((n) => G.round(n / capacityPerLayer, 3)));
       cells.push({
         col: c,
         row: r,
@@ -77,6 +79,7 @@ export function congestionMap(ctx, opts = {}) {
         count,
         countL1,
         countL2,
+        ...(copper.length > 2 ? { countInner: count - countL1 - countL2 } : {}),
         capacity: capacityTotal,
         capacityPerLayer,
         ratio,

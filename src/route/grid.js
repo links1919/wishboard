@@ -1,5 +1,6 @@
-// 布线网格：把板子按 step（默认 5 mil）划成格子，每个格子分顶层、底层。
-// 每种线宽一张“能不能走”的表（Int16Array，下标 = 层 × 格子数 + 格子）：
+// 布线网格：把板子按 step（默认 5 mil）划成格子，每个可走的铜层一份。
+// 每种线宽一张“能不能走”的表（Int16Array，下标 = 层序 × 格子数 + 格子）。对外一律用嘉立创层号（1、15、16、2），
+// 层号和层序只在 Grid 的 off()、has()、layers 里换算：
 //   0（FREE）     谁都能走；
 //   n ≥ 1         只有网络 n 能走（离网络 n 的铜太近，对网络 n 自己不算障碍）；
 //   MULTI（-1）   离两个以上网络的铜（或不接网络的焊盘）太近，谁都不能走；诊断搜索里可以“穿过”；
@@ -51,13 +52,19 @@ export function rasterMargin(shape,R,step) {
 }
 
 export class Grid {
-  /** @param {{W: number, H: number, step: number}} o */
-  constructor({ W, H, step }) {
-    this.W = W; this.H = H; this.step = step;
+  /** @param {{W: number, H: number, step: number, layers?: number[]}} o layers 是网格里有的铜层，从上到下 */
+  constructor({ W, H, step, layers = [1, 2] }) {
+    this.W = W; this.H = H; this.step = step; this.layers = layers;
     this.nx = Math.floor(W / step + 1e-9) + 1;
     this.ny = Math.floor(H / step + 1e-9) + 1;
     this.N = this.nx * this.ny;
+    this.size = layers.length * this.N;
+    this._off = new Map(layers.map((L, i) => [L, i * this.N]));
   }
+
+  has(L) { return this._off.has(L); }
+  /** 某层在表里的起点。 */
+  off(L) { return this._off.get(L); }
 
   xy(c) { return [(c % this.nx) * this.step, Math.floor(c / this.nx) * this.step]; }
   ij(c) { return [c % this.nx, Math.floor(c / this.nx)]; }
@@ -121,7 +128,7 @@ export function passable(v, n, ground) {
 }
 
 /**
- * 把一个障碍物画进一张线宽表（两层，Int16Array 长 2N）。
+ * 把一个障碍物画进一张线宽表（各层依次排列，Int16Array 长 g.size）。网格里没有的层跳过。
  * @param {Grid} g
  * @param {Int16Array} map
  * @param {object} o 障碍物：{ kind, layers, net 的编号 code, shape, keepGround }
@@ -130,8 +137,8 @@ export function passable(v, n, ground) {
 export function rasterize(g, map, o, code, R, gnd = 0) {
   const m = rasterMargin(o.shape,R,g.step);
   for (const L of o.layers) {
-    if (L !== 1 && L !== 2) continue;
-    const off = (L - 1) * g.N;
+    if (!g.has(L)) continue;
+    const off = g.off(L);
     g.forEachNear(o.shape, R + m, (c) => mark(map, off + c, code, gnd));
   }
 }
@@ -149,13 +156,12 @@ function zoneCode(g, c, owners) {
   return code;
 }
 
-/** 线宽表：把禁走线区画进两层。R 是格子中心到区的最小距离（线半宽）。 */
-export function rasterizeZone(g, map, shape, owners, R, gnd = 0) {
+/** 线宽表：把禁走线区画进它影响的层。R 是格子中心到区的最小距离（线半宽）。 */
+export function rasterizeZone(g, map, shape, owners, R, gnd = 0, layers = g.layers) {
   const m = diagMargin(Math.max(R, 1), g.step) + 0.01;
   g.forEachNear(shape, R + m, (c) => {
     const code = zoneCode(g, c, owners);
-    mark(map, c, code, gnd);
-    mark(map, g.N + c, code, gnd);
+    for (const L of layers) if (g.has(L)) mark(map, g.off(L) + c, code, gnd);
   });
 }
 
@@ -164,15 +170,14 @@ export function rasterizeZoneVia(g, map, shape, owners, R, gnd = 0) {
   g.forEachNear(shape, R + 0.01, (c) => mark(map, c, zoneCode(g, c, owners), gnd));
 }
 
-/** 板边：格子中心到四条板边的最小距离 < lim 的格子记为 HARD（两层）。 */
+/** 板边：格子中心到四条板边的最小距离 < lim 的格子记为 HARD（每一层）。 */
 export function markEdges(g, map, lim, r = 0) {
   for (let j = 0; j < g.ny; j += 1) {
     const y = j * g.step;
     for (let i = 0; i < g.nx; i += 1) {
       const x = i * g.step;
       if (G.pointEdgeDist(x, y, g.W, g.H, r) < lim - 1e-9) {
-        const c = j * g.nx + i;
-        map[c] = HARD; map[g.N + c] = HARD;
+        for (let k = j * g.nx + i; k < g.size; k += g.N) map[k] = HARD;
       }
     }
   }

@@ -112,7 +112,7 @@ test('export-epro2 翻面：顶底层互换、四个方向、ATTR 锚点和层�
     const q = importProject(result.bytes);
     assert.deepEqual(q.design.pcb.place, d.pcb.place);
     assert.equal(q.refmap.schToPcb.get('J1').designator, 'P1');
-    assert.equal(q.refmap.schToPcb.get('R1').angle, (360 - angle) % 360);
+    assert.equal(q.refmap.schToPcb.get('R1').angle, (angle + 180) % 360);
     assert.equal(q.refmap.schToPcb.get('R2').side, 'top');
     const attr = liveRecords(q.pcb.doc, 'ATTR').find(r => r.body.value === 'R2').body;
     assert.deepEqual([attr.layerId, attr.angle], [3, angle]);

@@ -3,6 +3,7 @@
 //   - 通孔焊盘的钻孔数据（官方 --geometry 对库器件不输出钻孔，工程文件里有）。
 // 不需要客户端：输入是录制好的回读结果（test/fixtures/client/）。
 import { refOwners } from './geomcmp.js';
+import { copperLayers } from '../geom/layers.js';
 
 const key = (p) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -67,8 +68,9 @@ export function chainSegments(lines) {
  * @returns {{tracks: Array, vias: Array, arcs: number, segments: number, nets: string[]}}
  */
 export function toDesignCopper(rb) {
-  const lines = (rb.lines || []).filter((l) => l.layer === 1 || l.layer === 2);
-  const arcs = (rb.arcs || []).filter((a) => a.layer === 1 || a.layer === 2);
+  const copper = copperLayers({ layers: rb.copperLayers });
+  const lines = (rb.lines || []).filter((l) => copper.includes(l.layer));
+  const arcs = (rb.arcs || []).filter((a) => copper.includes(a.layer));
   // 圆弧按弦近似成直线段（只用于 lint、drc-lite 的回读检查；数量单独报告）
   const segs = [...lines, ...arcs.map((a) => ({ ...a, arc: true }))];
   const tracks = chainSegments(segs).map((t) => ({ net: t.net, layer: t.layer, width: t.width, points: t.points }));

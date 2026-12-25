@@ -3,8 +3,10 @@
 //
 // 这是预检：几何是近似的，不替代官方 DRC（D001～D014）和客户端 DRC，最终以官方结果为准。
 // 它不属于布局质量规则，不写进 rules.json。
+import { copperLayers } from '../geom/layers.js';
+import { groundGroups, pourRules } from '../route/ground.js';
 import * as G from '../geom/index.js';
-import { buildObstacles, shapeBBox, shapeDistance, edgeDistance, shareLayer } from './geometry.js';
+import { buildObstacles, holeClearance, shapeBBox, pointInPoly, shapeDistance, edgeDistance, shareLayer } from './geometry.js';
 
 export const DISCLAIMER = '预检，几何是近似的（走线 = 线段 + 半线宽，焊盘 = 旋转矩形，过孔 = 圆），不替代官方 DRC（D001～D014）和客户端 DRC，最终以官方结果为准。';
 
@@ -15,7 +17,10 @@ export const CODES = {
   'DL-04': '过孔与其他铜间距不足',
   'DL-05': '铜到板边距离不足',
   'DL-06': '铜进入禁布区',
-  'DL-07': '过孔孔径或环宽不足'
+  'DL-07': '过孔孔径或环宽不足',
+  'DL-08': '同网络过孔的孔间距不足',
+  'DL-09': '走线宽度不足',
+  'DL-10': '走线不在本板铜层上'
 };
 
 const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -29,7 +34,7 @@ const where = (o) => {
 const label = (o) => `${o.id}${o.net ? `（${o.net}）` : o.kind === 'pad' ? '（不接）' : ''}`;
 
 function pairCode(a, b) {
-  const k = [a.kind, b.kind].sort().join('-');
+  const k = [a.kind, b.kind].map((x) => (x === 'fill' ? 'track' : x)).sort().join('-');
   if (a.kind === 'via' || b.kind === 'via') return 'DL-04';
   if (k === 'track-track') return 'DL-01';
   if (k === 'pad-track') return 'DL-02';
@@ -37,7 +42,8 @@ function pairCode(a, b) {
 }
 
 // 布线 DRC 和摆放检查共用筛选、几何距离和浮点容差；调用方决定如何展示错误。
-export function checkCopperPairs(copper, clearance, report) {
+// trackClearance：嘉立创允许走线之间比走线到焊盘、过孔更近，四层板导入时单独带来；没有就都按 clearance。
+export function checkCopperPairs(copper, clearance, report, trackClearance = clearance) {
   const boxes = copper.map((o) => shapeBBox(o.shape));
   const clr = Number(clearance);
   let pairs = 0;
@@ -50,11 +56,13 @@ export function checkCopperPairs(copper, clearance, report) {
       if (a.net && a.net === b.net) continue;
       if (!shareLayer(a, b)) continue;
       const bb = boxes[j];
-      if (bb.x1 > ba.x2 + clr || bb.x2 < ba.x1 - clr || bb.y1 > ba.y2 + clr || bb.y2 < ba.y1 - clr) continue;
+      const lim = a.kind === 'track' || b.kind === 'track' ? Math.max(clr, a.cut || 0, b.cut || 0) : clr;
+      if (bb.x1 > ba.x2 + lim || bb.x2 < ba.x1 - lim || bb.y1 > ba.y2 + lim || bb.y2 < ba.y1 - lim) continue;
       if (a.kind === 'pad' && b.kind === 'pad' && a.ref === b.ref) { samePartSkipped += 1; continue; }
       pairs += 1;
       const d = shapeDistance(a.shape, b.shape);
-      if (d < clr - 1e-6) report(a, b, d, clr);
+      const need = a.kind === 'track' && b.kind === 'track' ? trackClearance : lim;
+      if (d < need - 1e-6) report(a, b, d, need);
     }
   }
   return { pairs, samePartSkipped };
@@ -78,10 +86,11 @@ export function runDrcLite(design, geometry, opt = {}) {
     const [x, y] = where(a);
     errors.push({ code, title: CODES[code], a: label(a), b: label(b), distance: Math.round(d * 100) / 100, threshold: clr, at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10],
       text: `${label(a)} 与 ${label(b)} 间距 ${d <= 0 ? '0（重叠）' : `${f1(d)} mil`} < ${clr} mil` });
-  });
+  }, rules.trackClearance);
   // 铜到板边
   if (board.W > 0 && board.H > 0) {
     for (const o of copper) {
+      if (o.cut) continue; // 器件自带的孔不是铜
       const d = edgeDistance(o.shape, board.W, board.H, board.r || 0);
       if (d < Number(rules.edgeClearance) - 1e-6) {
         errors.push({ code: 'DL-05', title: CODES['DL-05'], a: label(o), b: '板框', distance: Math.round(d * 100) / 100, threshold: rules.edgeClearance, at: where(o).map((v) => Math.round(v * 10) / 10),
@@ -104,8 +113,30 @@ export function runDrcLite(design, geometry, opt = {}) {
       }
     }
   }
+  // 同网络的孔打得太近（铜间距不查同网络，钻孔仍会破孔）
+  const vias = copper.filter((o) => o.kind === 'via');
+  const holeGap = holeClearance(rules);
+  vias.forEach((a, i) => {
+    for (const b of vias.slice(i + 1)) {
+      if (!a.net || a.net !== b.net) continue;
+      const d = G.dist(a.shape.c, b.shape.c) - (a.drill + b.drill) / 2;
+      if (d < holeGap - 0.01) errors.push({ code: 'DL-08', title: CODES['DL-08'], a: label(a), b: label(b), distance: Math.round(d * 100) / 100, threshold: holeGap, at: a.shape.c,
+        text: `${label(a)} 与 ${label(b)} 孔边相距 ${d <= 0 ? '0（重叠）' : `${f1(d)} mil`} < ${holeGap} mil` });
+    }
+  });
+  const layers = copperLayers(design);
+  let lastTrack;
+  if (layers.length > 2) for (const o of copper) {
+    if (o.kind !== 'track' || o.track === lastTrack) continue;
+    lastTrack = o.track;
+    const layer = o.layers[0];
+    if (!layers.includes(layer)) errors.push({ code: 'DL-10', title: CODES['DL-10'], a: label(o), b: '', at: where(o),
+      text: `${label(o)} 的层号 ${layer} 不在本板铜层中` });
+    if (o.width < rules.minTrack - 1e-6) errors.push({ code: 'DL-09', title: CODES['DL-09'], a: label(o), b: '', at: where(o),
+      text: `${label(o)} 线宽 ${o.width} mil 低于下限 ${rules.minTrack} mil` });
+  }
   // 过孔尺寸
-  for (const v of copper.filter((o) => o.kind === 'via')) {
+  for (const v of vias) {
     const ring = (v.diameter - v.drill) / 2;
     if (v.drill < Number(rules.minDrill) - 1e-6 || ring < Number(rules.minRing) - 1e-6) {
       errors.push({ code: 'DL-07', title: CODES['DL-07'], a: label(v), b: '', distance: null, threshold: null, at: v.shape.c,
@@ -122,13 +153,14 @@ export function runDrcLite(design, geometry, opt = {}) {
 // ---------------------------------------------------------------- 连通性
 
 /**
- * 网络连通性：同网络、同层、铜相接触的焊盘、走线、过孔连成一组（过孔和通孔焊盘连通两层）。
- * meta.layout.pours 声明的铺铜（例如两面 GND）把落在铺铜范围、层相同的同网络铜连成一组——铺铜由客户端生成（任务 04），
- * 这里按“声明的铺铜能覆盖到这些焊盘和过孔”近似，实际是否连通（孤岛、热焊盘）以客户端结果为准。
+ * 网络连通性：同网络、同层、铜相接触的焊盘、走线、过孔连成一组（过孔和通孔焊盘连通全部铜层）。
+ * 双层沿用铺铜范围近似。四层按层计算避让和铜岛，热焊盘和窄缝仍以客户端结果为准。
  * @returns {{nets: Array<{net, pads, groups, connected, islands: string[][]}>, unconnected: string[], notes: string[]}}
  */
-export function connectivity(design, geometry) {
-  const { obstacles, notes } = buildObstacles(design, geometry);
+export function connectivity(design, geometry, rules = pourRules()) {
+  const data = buildObstacles(design, geometry);
+  const { obstacles, notes } = data;
+  const four = copperLayers(design).length > 2;
   const copper = obstacles.filter((o) => o.kind !== 'keepout' && o.net);
   const parent = copper.map((_, i) => i);
   const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
@@ -137,6 +169,16 @@ export function connectivity(design, geometry) {
   copper.forEach((o, i) => { if (!byNet.has(o.net)) byNet.set(o.net, []); byNet.get(o.net).push(i); });
   const pours = ((design.meta && design.meta.layout && design.meta.layout.pours) || []).filter((p) => p && p.net && Array.isArray(p.outline));
   for (const [net, idx] of byNet) {
+    const own = pours.filter((q) => q.net === net);
+    // 四层板按每层实际铜岛合并，跨层必须经过通孔。idx 与 groundGroups 的同网铜顺序一致。
+    if (four && own.length) {
+      if (idx.filter((i) => copper[i].kind === 'pad').length >= 2) {
+        for (const { items } of groundGroups(design, geometry, own, rules, data).groups) {
+          for (const o of items) union(idx[items[0].index], idx[o.index]);
+        }
+      }
+      continue;
+    }
     for (let x = 0; x < idx.length; x += 1) {
       for (let y = x + 1; y < idx.length; y += 1) {
         const a = copper[idx[x]]; const b = copper[idx[y]];
@@ -144,10 +186,11 @@ export function connectivity(design, geometry) {
         if (shapeDistance(a.shape, b.shape) <= 0.01) union(idx[x], idx[y]);
       }
     }
-    for (const p of pours.filter((q) => q.net === net)) {
+    for (const p of own) {
       const r = G.rect(...p.outline.map(Number));
       const layers = Array.isArray(p.layers) ? p.layers.map(Number) : [Number(p.layer) || 1];
-      const inside = idx.filter((i) => copper[i].layers.some((l) => layers.includes(l)) && G.rectInRect(shapeBBox(copper[i].shape), r, 0.01));
+      const inside = idx.filter((i) => copper[i].layers.some((l) => layers.includes(l)) && G.rectInRect(shapeBBox(copper[i].shape), r, 0.01) &&
+        (!p.polygon || pointInPoly(where(copper[i]), p.polygon)));
       for (let k = 1; k < inside.length; k += 1) union(inside[0], inside[k]);
     }
   }

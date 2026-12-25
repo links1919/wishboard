@@ -14,16 +14,17 @@ const near = (a, b) => Math.abs(a - b) <= 0.010000001;
 const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.010000001;
 const connected = net => net && net !== 'NC';
 
-function read(bytes,blankDesign,dir) {
+// 多板工程只改 board 那一块，其余文档原样保留。
+function read(bytes,board,blankDesign,dir) {
   let r;
-  try { r = importProject(bytes, { netlist: 'pcb', allowNetlistDiff: true }); }
+  try { r = importProject(bytes, { board, netlist: 'pcb', allowNetlistDiff: true }); }
   catch (e) {
-    if (e.code === 'IMP-E05') throw new Error('export-epro2 暂不支持多板工程，请使用单板底稿');
+    if (e.code === 'IMP-E05' && board === undefined) throw new Error('不知道要写回哪块板，暂不支持多板工程；请用 --board 指定板名');
     throw e;
   }
   check(!r.project.parseErrors.length, r.project.parseErrors[0]);
   if (blankDesign && !r.pcb?.comps.length && r.project.docs.filter(d=>d.docType==='PCB').length<=1)
-    return read(populateBlank(bytes,r,blankDesign,dir));
+    return read(populateBlank(bytes,r,blankDesign,dir),board);
   check(r.pcb && r.project.docs.filter(d => d.docType === 'PCB').length === 1, '需要恰好一个 PCB 文档');
   const stream = readZipEntries(bytes).find(e => e.name === r.project.epruName);
   return { bytes, r, stream: streamParts(stream.data(), r) };
@@ -98,6 +99,7 @@ function copper(pcb) {
 
 function verifyCopper(d, actual) {
   const a = copper(d.pcb), b = copper(actual.pcb);
+  if (actual.board.inner) check(isDeepStrictEqual(d.pcb.fills ?? [], actual.pcb.fills ?? []), '底稿固定铜（填充块或圆弧线）读回不符');
   check(isDeepStrictEqual(a.vias, b.vias), '读回过孔不符');
   check(a.groups.size === b.groups.size, '走线分组数量不符');
   for (const [key, group] of a.groups) {
@@ -111,20 +113,25 @@ function restoreNames({ design: d, geometry }, nets) {
   const reverse = new Map([...nets].map(([a, b]) => [b, a]));
   const rename = n => reverse.get(n) ?? n;
   for (const p of d.parts) for (const pin of Object.keys(p.pins)) p.pins[pin] = rename(p.pins[pin]);
-  for (const item of [...d.pcb.tracks, ...d.pcb.vias, ...(d.meta.layout.pours ?? []), ...geometry.footprints.flatMap(f => f.pads)]) {
+  for (const item of [...d.pcb.tracks, ...d.pcb.vias, ...Object.values(d.board.inner ?? {}), ...(d.pcb.fills ?? []), ...(d.meta.layout.pours ?? []), ...geometry.footprints.flatMap(f => f.pads)]) {
     if (item.net) item.net = rename(item.net);
   }
   d.powers = Object.fromEntries(Object.entries(d.powers ?? {}).map(([n, v]) => [rename(n), v]));
 }
 
-export function buildEpro2(input, design, geometry, title, {preserveSilk,blankDir} = {}) {
-  const { bytes:base, r, stream } = read(input,blankDir && design,blankDir);
+export function buildEpro2(input, design, geometry, title, {preserveSilk,blankDir,board = design?.meta?.wishboard?.import?.source?.board} = {}) {
+  const { bytes:base, r, stream } = read(input,board,blankDir && design,blankDir);
   const origin = design.meta?.wishboard?.import?.origin ?? r.info.origin;
   check(samePoint(origin, r.info.origin) && ['width', 'height', 'layers'].every(k => near(design.board[k], r.design.board[k])), '板框尺寸、层数或原点与底稿不符');
   checkParts(r, design, false);
   check(r.pcb.regions.every(k => k.regionType === 'PROHIBIT') && r.pcb.regions.length === r.info.keepouts.length,
     '底稿包含无法无损识别的区域，拒绝替换');
   const nets = matchNets(r, design);
+  if (r.design.board.inner && !blankDir) {
+    const pours = (d, map) => (d.meta?.layout?.pours ?? []).flatMap(p => (p.layers ?? [p.layer]).map(layer =>
+      JSON.stringify([map?.get(p.net) ?? p.net, layer, p.outline, p.polygon]))).sort();
+    check(isDeepStrictEqual(pours(design, nets), pours(r.design)), '铺铜与底稿不符，不能改写铺铜边界或网络');
+  }
   const { text, report } = rewritePcb(stream, r, design, nets, origin, preserveSilk);
   let titled = false;
   const entries = readZipEntries(base, { directories: true }).map(e => {
@@ -137,7 +144,7 @@ export function buildEpro2(input, design, geometry, title, {preserveSilk,blankDi
   });
   check(title === undefined || titled, '底稿没有 project2.json，无法改名');
   function verify(bytes) {
-    const { r: actual, stream: back } = read(bytes);
+    const { r: actual, stream: back } = read(bytes,board);
     check(stream.before === back.before && stream.after === back.after, '非 PCB 文档字节不符');
     checkParts(actual, design, true);
     check(isDeepStrictEqual(actual.info.mountingHoles, r.info.mountingHoles), '安装孔读回不符');
@@ -155,18 +162,18 @@ export function buildEpro2(input, design, geometry, title, {preserveSilk,blankDi
     }
     return { ...report, components: actual.refmap.rows.length, holes: actual.info.mountingHoles.length,
       nets: nets.size, renamed: [...nets].filter(([a, b]) => a !== b).length, groups,
-      otherDocs: actual.project.docs.length - 1, drcLite: b.drc.errors, compare: cmp.verdict_cn, connectivity: b.connectivity.ratio };
+      otherDocs: (actual.project.allDocs ?? actual.project.docs).length - 1, drcLite: b.drc.errors, compare: cmp.verdict_cn, connectivity: b.connectivity.ratio };
   }
   return { bytes: writeZip(entries), verify };
 }
 
-export function exportEpro2({ base, design, geometry, out, title, preserveSilk, initializeBlank }) {
+export function exportEpro2({ base, design, geometry, out, title, preserveSilk, initializeBlank, board }) {
   const invalid = `${out}.invalid`;
   const target = path.resolve(out);
   check(!target.slice(path.parse(target).root.length).includes(':'), '不允许输出到备用数据流');
   for (const file of [out, invalid]) check(!fs.lstatSync(file, { throwIfNoEntry: false }), `拒绝覆盖：${file}`);
   const built = buildEpro2(Buffer.isBuffer(base) ? base : fs.readFileSync(base), design, geometry, title,
-    {preserveSilk,blankDir:initializeBlank && path.dirname(out)});
+    {preserveSilk,board,blankDir:initializeBlank && path.dirname(out)});
   // 排他创建是最终保障，不能只比较路径字符串；包括相对路径、链接和并发创建。
   const fd = fs.openSync(out, 'wx');
   try {

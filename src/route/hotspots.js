@@ -3,11 +3,12 @@ import { describePin } from '../lint/power-pins.js';
 // 按四级优先级（1 能不能用 → 2 电气 → 3 整齐 → 4 代价）列出板上最该改的位置，
 // 同一处的多个问题合并成一条；只指出问题与数字，不替模型决定怎么改。
 import * as G from '../geom/index.js';
+import { layerName } from '../geom/layers.js';
 import { buildContext } from '../lint/context.js';
 import { buildObstacles, shapeBBox } from '../drc-lite/geometry.js';
 import { pointShapeDist } from './grid.js';
 import { measureRouting } from '../metrics/routing.js';
-import { groundPlanes } from '../metrics/planes.js';
+import { groundPlanes, planeRegion } from '../metrics/planes.js';
 import { trackId, viaId, cellOfPoint } from './ref.js';
 import { resolveProvenance, routesHash } from './provenance.js';
 import { editRoutes } from './edit.js';
@@ -139,10 +140,14 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
   const stride = cols + 2;
   const pos = (i) => (i - 0.5) * step;
 
-  for (const layer of [1, 2]) {
-    const base = basePlanes.find((p) => p.layer === layer);
-    if (!base || base.maxShare == null) continue;
-    if (layer === 1) {
+  for (const base of basePlanes) {
+    const { layer, net } = base;
+    const region = planeRegion(ctx, layer, net);
+    if (base.maxShare == null) continue;
+    // 四层板的主平面在内层，底层和顶层一样只看死铜。
+    const outer = layer === 1 || (layer === 2 && basePlanes.some((p) => p.layer > 2));
+    const own = net ? (n) => n === net : ctx.isGround;
+    if (outer) {
       // 顶层无死铜则不报
       if ((base.deadCount || 0) === 0 && (base.deadArea_mil2 || 0) === 0) continue;
     } else {
@@ -154,15 +159,15 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
     const cells = new Uint8Array(stride * (rows + 2)).fill(1);
     for (let y = 1; y <= rows; y += 1) {
       for (let x = 1; x <= cols; x += 1) {
-        if (G.pointEdgeDist(pos(x), pos(y), W, H, r) >= rules.edgeClearance) cells[y * stride + x] = 0;
+        if ((!region || region(pos(x), pos(y))) && G.pointEdgeDist(pos(x), pos(y), W, H, r) >= rules.edgeClearance) cells[y * stride + x] = 0;
       }
     }
     for (const o of obstacles) {
       if (!o.layers.includes(layer)) continue;
-      const ground = ctx.isGround(o.net);
+      const ground = own(o.net);
       const ko = o.kind === 'keepout';
       if (ground && o.kind === 'track') continue;
-      if (ko && (o.keepGround || !o.prohibit.some((p) => ['POUR', 'COPPER', 'PLANE', 'FILL'].includes(p)))) continue;
+      if (ko && ((o.keepGround && (!net || ctx.isGround(net))) || !o.prohibit.some((p) => ['POUR', 'COPPER', 'PLANE', 'FILL'].includes(p)))) continue;
       const margin = ground || ko ? 0 : rules.clearance;
       const b = G.expandRect(shapeBBox(o.shape), margin);
       for (let y = Math.max(1, Math.ceil(b.y1 / step + 0.5)); y <= rows && pos(y) <= b.y2; y += 1) {
@@ -194,14 +199,14 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
       for (const k of queue) islandId[k] = nextId;
     }
     if (nextId < 1) continue;
-    const onlyDeadCheck = layer === 1 || base.maxShare >= BOTTOM_GROUND_MIN_SHARE - 1e-9;
+    const onlyDeadCheck = outer || base.maxShare >= BOTTOM_GROUND_MIN_SHARE - 1e-9;
 
     // 筛选候选走线：
     //   - 仅查死铜时（顶层，或底层最大占比已达标但有死铜）：只测邻域触及至少 1 块死铜岛的非地走线
     //   - 底层最大占比 < 99% 时：测邻域触及 ≥ 2 个不同地铜岛或触及死铜岛的非地走线
     const candidates = [];
     for (const t of ctx.tracks) {
-      if (t.layer !== layer || ctx.isGround(t.net)) continue;
+      if (t.layer !== layer || own(t.net)) continue;
       const margin = rules.clearance + (Number(t.width) || 10) / 2 + step * 1.5;
       const b = G.expandRect(trackBBox(t), margin);
       const touched = new Set();
@@ -231,13 +236,14 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
       const deltaShare = G.round(after.maxShare - base.maxShare, 5);
       const deltaIslands = base.islands - after.islands;
 
-      if (layer === 1) {
+      if (outer) {
         // 顶层仅报“去掉后能让接地铜占比提高 ≥ 0.5 个百分点”的走线（任务 04e 审核意见第 1 节）
         if (deltaLiveShare >= TOP_PLANE_CUT_MIN_DELTA_LIVE_SHARE - 1e-9) {
           cuts.push({
             ti: t.index,
             track: t,
             layer,
+            outer,
             deltaDead,
             deltaDeadArea,
             baseDeadCount: base.deadCount,
@@ -263,6 +269,7 @@ function findPlaneCuttingTracks(ctx, obsData, basePlanes) {
             ti: t.index,
             track: t,
             layer,
+            outer,
             deltaDead,
             deltaDeadArea,
             baseDeadCount: base.deadCount,
@@ -662,7 +669,8 @@ export function findHotspots(design, geometry, opts = {}) {
     for (const c of planeCuts) {
       const el = trackElem(c.ti);
       const t = design.pcb.tracks[c.ti];
-      if (c.layer === 1) {
+      const on = layerName(c.layer);
+      if (c.outer) {
         const deadPart = c.deltaDead > 0
           ? `死铜 -${c.deltaDead} 块（-${Math.round(c.deltaDeadArea)} mil²）`
           : `死铜面积 -${Math.round(c.deltaDeadArea)} mil²`;
@@ -673,32 +681,32 @@ export function findHotspots(design, geometry, opts = {}) {
           tier: 3,
           score: 10 + c.deltaLiveShare * 50,
           kind: 'plane_cut',
-          title: '顶层走线造成大片死铜',
+          title: `${on}走线造成大片死铜`,
           metric: `去掉后接地铜占比 +${dLivePct}%（${c.baseLiveSharePct}% → ${c.afterLiveSharePct}%，${deadPart}）`,
           value: dLivePct,
-          detail: `${el.id}（${t.net}，顶层）造成顶层死铜：去掉后接地铜占比提高 ${dLivePct} 个百分点（${c.baseLiveSharePct}% → ${c.afterLiveSharePct}%，${deadPart}）`,
+          detail: `${el.id}（${t.net}，${on}）造成${on}死铜：去掉后接地铜占比提高 ${dLivePct} 个百分点（${c.baseLiveSharePct}% → ${c.afterLiveSharePct}%，${deadPart}）`,
           elements: [el],
           at: trackMidpoint(t),
           rect: trackBBox(t),
           net: t.net,
-          layer: 1
+          layer: c.layer
         });
       } else {
         pushItem({
           mergeKey: `elem:${el.id}`,
           score: 1000 + c.deltaShare * 100000 + c.deltaDead * 200 + c.deltaIslands * 20,
           kind: 'plane_cut',
-          title: '切断底层地平面',
+          title: c.layer === 2 ? '切断底层地平面' : `切断${on}整层铜`,
           metric: c.deltaShare > 0.0005
-            ? `去掉后底层最大占比 +${c.deltaSharePct}%（${c.baseSharePct}% → ${c.afterSharePct}%）`
-            : `去掉后底层死铜 -${c.deltaDead} 块（-${Math.round(c.deltaDeadArea)} mil²）`,
+            ? `去掉后${on}最大占比 +${c.deltaSharePct}%（${c.baseSharePct}% → ${c.afterSharePct}%）`
+            : `去掉后${on}死铜 -${c.deltaDead} 块（-${Math.round(c.deltaDeadArea)} mil²）`,
           value: c.deltaShare > 0.0005 ? c.deltaSharePct : c.deltaDead,
-          detail: `${el.id}（${t.net}，底层）破坏底层地平面完整：去掉后最大一块占比从 ${c.baseSharePct}% 升至 ${c.afterSharePct}%（+${c.deltaSharePct}%${c.deltaIslands > 0 ? `，岛数 -${c.deltaIslands}` : ''}${c.deltaDead > 0 ? `，死铜 -${c.deltaDead}` : ''}）`,
+          detail: `${el.id}（${t.net}，${on}）破坏${on}${c.layer === 2 ? '地平面' : '整层铜'}完整：去掉后最大一块占比从 ${c.baseSharePct}% 升至 ${c.afterSharePct}%（+${c.deltaSharePct}%${c.deltaIslands > 0 ? `，岛数 -${c.deltaIslands}` : ''}${c.deltaDead > 0 ? `，死铜 -${c.deltaDead}` : ''}）`,
           elements: [el],
           at: trackMidpoint(t),
           rect: trackBBox(t),
           net: t.net,
-          layer: 2
+          layer: c.layer
         });
       }
     }

@@ -3,8 +3,10 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { findSkill } from '../verify/official.js';
-import { cornerRadiusOf } from '../geom/index.js';
-import { region } from '../import/rewrite-pcb.js';
+import { cornerRadiusOf, flipAngle } from '../geom/index.js';
+import { copperLayers } from '../geom/layers.js';
+import { regions } from '../import/rewrite-pcb.js';
+import { setCopperLayers } from '../import/stackup.js';
 
 export function outline(d) {
   const {width:w,height:h} = d.board, r = cornerRadiusOf(d);
@@ -15,14 +17,29 @@ export function outline(d) {
     'L',r,h,'ARC',90,0,h-r,'L',0,r,'ARC',90,r,0];
 }
 
+// 背面器件的几何已经按板上看到的样子左右翻过；封装要写翻之前的，客户端放到背面时会自己翻。
+export function libraryPads(pads,bottom) {
+  return pads.map(p => bottom
+    ? {...p,x:p.at[0] ? -p.at[0] : 0,y:p.at[1],angle:p.angle ? -p.angle : 0,layer:p.layer === 2 ? 1 : p.layer === 1 ? 2 : p.layer}
+    : {...p,x:p.at[0],y:p.at[1]});
+}
+
+// 长圆孔写错时客户端会丢掉整个器件。relativeAngle 是孔相对焊盘的转角，让孔的长边顺着焊盘的长边。
+export function holeBody(pad) {
+  const out = pad.plated === false ? {plated:false} : {}, h = pad.hole;
+  if (h?.type !== 'SLOT') return out;
+  const along = h.width >= h.height === pad.width >= pad.height;
+  return {...out,hole:{holeType:'SLOT',width:h.width,height:h.height},relativeAngle:along ? 0 : 90};
+}
+
 export function pcbProject(dir, design, geometry) {
   const skill = findSkill();
   if (skill.notFound) throw Error('导出需要 easyeda-eprj3 文件写入器');
   const E = createRequire(import.meta.url)(path.join(skill.dir,'scripts/lib/eprj3.js'));
-  if (design.board.layers !== 2) throw Error('目前只支持双层板');
+  const copper = copperLayers(design);
   const project = E.Project.create(dir,'WishBoard');
   const {file} = project.ensurePcbDocument('PCB1',{outline:outline(design)});
-  const lines = E.readLines(file), docs = [], pcb = design.pcb;
+  const lines = setCopperLayers(E.readLines(file),E,copper.length), docs = [], pcb = design.pcb;
   // 贴片焊盘直连铺铜，避免密脚处的十字热焊盘隔断铜带。通孔保留热焊盘。
   for (const [i,line] of lines.entries()) {
     const {head,body} = E.parseRecord(line);
@@ -40,9 +57,9 @@ export function pcbProject(dir, design, geometry) {
     const title = f.title || part.ic || part.id;
     const uuid = E.uuid32(), deviceUuid = E.uuid32();
     const meta = {client:project.client,ms:project.ms(),source:'',title};
-    const pads = f.pads.map(p => ({...p,x:p.at[0],y:p.at[1]}));
+    const pads = libraryPads(f.pads,bottom);
     const fp = E.buildFootprintDoc({...meta,uuid,pads});
-    const block = E.pcbComponentBlock({compId:E.randId(),x,y,angle:bottom ? -angle : angle,
+    const block = E.pcbComponentBlock({compId:E.randId(),x,y,angle:bottom ? flipAngle(angle) : angle,
       deviceUuid,deviceName:part.ic,footprintUuid:uuid,refdes:part.id,uniqueId:E.randId(),
       attrFootprint:fp.attrs.Footprint,attrDesignator:fp.attrs.Designator,
       zIndexFootprint:-1,zIndexDesignator:-1,ticketBase:0,
@@ -58,8 +75,9 @@ export function pcbProject(dir, design, geometry) {
       const {type,id,head,body} = E.parseRecord(line);
       if (type === 'PAD') {
         const pad = byId.get(id);
-        body.defaultPad.padType = pad.shape || 'RECT';
+        body.defaultPad.padType = !pad.shape || pad.shape === 'POLYGON' ? 'RECT' : pad.shape;
         body.padAngle = pad.angle || 0;
+        Object.assign(body,holeBody(pad));
       }
       docs.push(E.formatRecord(head,body));
     }
@@ -80,8 +98,8 @@ export function pcbProject(dir, design, geometry) {
   for (const v of pcb.vias || []) lines.push(E.pcbViaLine({netName:v.net,x:v.at[0],y:v.at[1],
     holeDiameter:v.drill,viaDiameter:v.diameter,ticketBase:0}));
   for (const k of design.meta?.layout?.keepouts || []) {
-    const b = k.circle ? {path:[['CIRCLE',...k.circle.at,k.circle.r,0]],layerId:12,prohibitType:['COPPER']} : region(k,p=>p);
-    lines.push(E.pcbRegionLine({...b,prohibit:b.prohibitType,ticketBase:0}));
+    const bodies = k.circle ? [{path:[['CIRCLE',...k.circle.at,k.circle.r,0]],layerId:12,prohibitType:['COPPER']}] : regions(k,p=>p,copper);
+    for (const b of bodies) lines.push(E.pcbRegionLine({...b,prohibit:b.prohibitType,ticketBase:0}));
   }
   for (const net of nets) lines.push(E.pcbNetLine(net,0));
   E.renumberMainDoc(lines,E.lastDocHeadIndex(lines));

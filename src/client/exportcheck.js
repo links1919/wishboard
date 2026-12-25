@@ -5,6 +5,7 @@
 //   - BOM 的行数和数量与 parts 一致（每个位号恰好出现一次，每行数量 = 该行位号个数）；
 //   - 坐标文件覆盖所有贴片器件（有贴片焊盘的器件）。
 import { readZip } from './zip.js';
+import { copperLayers } from '../geom/layers.js';
 
 const MIL_PER_MM = 1000 / 25.4;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -122,6 +123,11 @@ export function checkExports(files, { design, throughHoles = [], smdRefs = null 
     else {
       const ok = Math.abs(o.width_mm - wmm) <= 0.01 && Math.abs(o.height_mm - hmm) <= 0.01;
       add('outline', 'Gerber 板框尺寸', ok, `Gerber ${o.width_mm} × ${o.height_mm} mm；design.json ${W} × ${H} mil = ${wmm} × ${hmm} mm`, ok ? null : '板框与 design.json 的 board 不一致：重新构建（第 8 步加 --force）');
+    }
+    // ---- 内层
+    if (copperLayers(design).length > 2) {
+      const inner = gz.names.filter((n) => /inner|\.G[1-9]\d*$/i.test(n)).length;
+      add('layers', '内层铜 Gerber', inner === 2, `压缩包里有 ${inner} 个内层铜文件，应为 2 个`, inner === 2 ? null : '在客户端核对 PCB 的层数和导出设置后重新导出');
     }
     // ---- 钻孔
     const vias = ((design.pcb && design.pcb.vias) || []).length;

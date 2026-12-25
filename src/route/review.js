@@ -20,6 +20,8 @@ import { parseRegion } from './ref.js';
 import { writeProvenance, routesHash } from './provenance.js';
 import { measureRouting, compactRoutingMetrics } from '../metrics/routing.js';
 import { compareRouting } from '../metrics/compare.js';
+import { innerPlaneText } from '../metrics/planes.js';
+import { copperLayers, layerName } from '../geom/layers.js';
 
 export const REVIEW_DEFAULTS = Object.freeze({
   standaloneMaxRounds: null,
@@ -183,7 +185,8 @@ export async function placeRoutes({dir,design,geometry,plan,variants,concurrency
           continue;
         }
         if (k==='tracks') {
-          if (![1,2].includes(t.layer)) bad('layer 只能为 1、2');
+          const copper=copperLayers(design);
+          if (!copper.includes(t.layer)) bad('layer 只能为 '+copper.map(L=>L+'（'+layerName(L)+'）').join('、'));
           if (!positive(t.width)) bad('width 需要正数');
           if (!Array.isArray(t.points) || t.points.length<2) bad('points 至少两个折点');
           else t.points.forEach((p,j)=>{if (!xy(p)) bad('points['+j+'] 需要 [x,y]');});
@@ -255,7 +258,7 @@ function summarizeMetricsShort(m) {
   const sz = (m.bends.smallSteps || 0) + (m.bends.zigzags || 0);
   const l1Live = p1.liveShare != null ? `${(p1.liveShare * 100).toFixed(1)}%` : '—';
   const l2Max = p2.maxShare != null ? `${(p2.maxShare * 100).toFixed(1)}%` : '—';
-  return `布通 ${m.connectivity.ratio}、DRC ${m.drc.errors}、非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}(台阶+锯齿${sz})、电源穿脚 ${m.powerPins?.count ?? "未知"}、斜线超长 ${m.diagonals.excess_mil ?? "未知"} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})`;
+  return `布通 ${m.connectivity.ratio}、DRC ${m.drc.errors}、非地过孔 ${m.vias.nonGnd}、短跳线 ${m.shortJumpers.count}、线长 ${Math.round(m.length.nonGnd_mil)} mil、弯 ${m.bends.total}(台阶+锯齿${sz})、电源穿脚 ${m.powerPins?.count ?? "未知"}、斜线超长 ${m.diagonals.excess_mil ?? "未知"} mil、顶层接地 ${l1Live}(死铜${p1.deadCount ?? 0})、底层最大 ${l2Max}(死铜${p2.deadCount ?? 0})${innerPlaneText(m)}`;
 }
 
 function saveVersionSnapshot(reviewDir, verId, { design, metrics, meta, geometry = null, editsDoc = null, planDoc = null }) {
@@ -849,7 +852,7 @@ export function formatReviewShow(res, enabled = false) {
   if (hint) L.push(hint);
   L.push(`  第2级：电源穿脚 ${pair(baseMetrics.powerPins?.count ?? '—', metrics.powerPins.count)} | 敏感区异网 ${pair(baseMetrics.sensitiveZones.count, metrics.sensitiveZones.count)} | 顶层接地 ${pair(b1.liveShare, p1.liveShare, pct)}(参考死铜 ${pair(b1.deadCount ?? 0, p1.deadCount ?? 0)}块/${pair(b1.deadArea_mil2 ?? 0, p1.deadArea_mil2 ?? 0)}mil²) | 底层最大 ${pair(b2.maxShare, p2.maxShare, pct)}(岛 ${pair(b2.islands ?? 0, p2.islands ?? 0)},死铜 ${pair(b2.deadCount ?? 0, p2.deadCount ?? 0)})`);
   L.push(`  第3级：短跳线 ${pair(baseMetrics.shortJumpers.count, metrics.shortJumpers.count)} | 斜线超出 ${pair(baseMetrics.diagonals.excess_mil, metrics.diagonals.excess_mil)} mil`);
-  L.push(`  第4级：非地过孔 ${pair(baseMetrics.vias.nonGnd, metrics.vias.nonGnd)} | 非地线长 ${pair(Math.round(baseMetrics.length.nonGnd_mil), Math.round(metrics.length.nonGnd_mil))} mil | 弯 ${pair(baseMetrics.bends.total, metrics.bends.total)}(台阶+锯齿 ${pair(szA, szB)})`);
+  L.push(`  第4级：非地过孔 ${pair(baseMetrics.vias.nonGnd, metrics.vias.nonGnd)} | 非地线长 ${pair(Math.round(baseMetrics.length.nonGnd_mil), Math.round(metrics.length.nonGnd_mil))} mil | 弯 ${pair(baseMetrics.bends.total, metrics.bends.total)}(台阶+锯齿 ${pair(szA, szB)})${innerPlaneText(metrics)}`);
 
   // 备选版一行概要
   if (review.alternatives && review.alternatives.length) {

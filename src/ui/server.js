@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { renderRouteSvg } from '../route/preview.js';
+import { renderRouteSvg, layerStack } from '../route/preview.js';
 import { Worker } from 'node:worker_threads';
 import { openChanges, change, exportBoard } from './changes.js';
 import { draw } from './pcb.js';
@@ -33,8 +33,9 @@ function snapshot(board, pcb) {
   const margin = 56;
   const { svg } = renderRouteSvg({ design, geometry, interactive: true, scale: 1, margin });
   const worker = status.dirty ? null : new Worker(new URL('./hotspots.js', import.meta.url), { workerData: { design, geometry }, execArgv: [] });
+  const layers = layerStack(design);
   const model = { board, pcb, worker, pick: makePicker(design, geometry), hotspots: null,
-    page: { work: !!pcb.base.work, board, info, status, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height } };
+    page: { work: !!pcb.base.work, board, info, status, name: design.name || '未命名板', svg, margin, width: design.board.width, height: design.board.height, ...(layers && { layers }) } };
   worker?.once('message', data => { model.hotspots = data; });
   worker?.once('error', () => { model.hotspots = []; });
   return model;
@@ -134,7 +135,14 @@ export async function listen(ctx, { now = Date.now, every = setInterval } = {}) 
         if (route === 'upload') {
           if (req.headers['content-type'] !== 'application/octet-stream') return deny();
           const name = decodeURIComponent(req.headers['x-filename'] || '');
-          target = importBoard(name, await readBody(req, limit));
+          const chosen = req.headers['x-board'] && decodeURIComponent(req.headers['x-board']);
+          try {
+            target = importBoard(name, await readBody(req, limit), chosen && `${name.slice(0, -6)} · ${chosen}`, chosen);
+          } catch (e) {
+            // 多板工程：把板名交给页面让用户挑，选完带着 X-Board 再传一次。
+            if (chosen || !e.boards?.length) throw e;
+            return send(200, { boards: e.boards });
+          }
         } else if (route === 'new') {
           const body = await jsonBody(req, limit);
           fields(body, ['name', 'wish']);

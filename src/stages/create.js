@@ -5,6 +5,7 @@ import { save, read } from '../util/atomic.js';
 import { json, material } from '../exam/pack.js';
 import { initial } from './progress.js';
 import { updateNets } from './nets.js';
+import { boardFile } from '../exam/placement.js';
 
 export function recordSource(dir,file,bytes) {
   const state = path.join(dir,'进度.json');
@@ -29,6 +30,9 @@ export function initialize(dir, data, { name, existing = false, matched = true }
 }
 export function fromSchematic(dir,project,name) {
   initialize(dir,material(project,'C',{}),{ name });
+  // 多板工程交付时要知道写回哪一块
+  const state = path.join(dir,'进度.json');
+  if (project.board) save(state,{...read(state),原工程板名:project.board});
 }
 export function fromPcb(dir,{ design, sch, cmp, ok }) {
   const previous = read(path.join(dir,'进度.json'));
@@ -50,6 +54,6 @@ export function fromPcb(dir,{ design, sch, cmp, ok }) {
     return { 位号:p.id, 名称:p.ic, 值:p.value, 焊盘 };
   });
   initialize(dir,{ parts, nets:[...nets.values()], symbols:sch.powerNets,
-    positions:Object.fromEntries(sch.parts.map(p => [p.ref,p.position])), board:{ ...design.board, 规则:design.pcb?.rules } },
+    positions:Object.fromEntries(sch.parts.map(p => [p.ref,p.position])), board:{ ...boardFile(design.board || {}), 规则:design.pcb?.rules } },
     { name:design.name, existing:true, matched });
 }

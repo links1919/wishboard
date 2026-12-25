@@ -10,7 +10,7 @@
 //   4. 最多循环 maxOptRounds（默认 3）轮，某一轮无改进立即停止。
 import * as G from '../geom/index.js';
 import { search } from './astar.js';
-import { buildPieces } from './post.js';
+import { buildPieces, segsByLayer } from './post.js';
 import { evaluateTracks } from './explain.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -117,7 +117,7 @@ function verifyCandidate(S, islandsOf, net, pending) {
     if (S.checkVia(net, v.at).length) return false;
   }
   const copper = S.netCopper(net, S.copperObs(net, pending));
-  if (islandsOf(copper).length > 1) return false;
+  if (islandsOf(copper).length > 1 || S.closeHoles(copper)) return false;
   // 确认没有引入 90° 或更小的拐角（拐点落在同网络焊盘内豁免）
   const joints = new Map();
   const addTrack = (t, isAuto) => {
@@ -179,14 +179,13 @@ function connectGroups(S, info, copper, sourceGroup, targetGroups, neckAll, mode
     softAvoidMask: masks.softAvoidMask || null,
     hardAvoidTrack: masks.hardAvoidTrack || null,
     hardAvoidVia: masks.hardAvoidVia || null,
+    vias: copper.filter((o) => o.kind === 'via'),
     ...(limitOverride ? { limit: limitOverride } : {}),
     sources, targets, boxes, mode, diagMax: S.p.diagMax
   };
   const res = search(S, P);
   if (!res.ok) return { ok: false, expanded: res.expanded };
-  const sameNetByLayer = { 1: [], 2: [] };
-  for (const o of copper) if (o.kind === 'track' && sameNetByLayer[o.layers[0]]) sameNetByLayer[o.layers[0]].push([o.shape.a, o.shape.b]);
-  const pieces = buildPieces(S, P, res, { sameNetByLayer });
+  const pieces = buildPieces(S, P, res, { sameNetByLayer: segsByLayer(copper) });
   return { ok: true, pieces, expanded: res.expanded };
 }
 
@@ -483,13 +482,13 @@ function routeBestSingle(S, islandsOf, inf, initIslands, { fastLocal = false } =
 
 /**
  * 找出挡住该网络同层走通的已布工具网络（按名确定排序）：
- * 1. 先把当前底层（层 2）跳线段投影到顶层（层 1），直接查清跳线跨过了哪些已布工具网络（零搜索开销，直指真正交叉）；
- * 2. 若底层跳线正上方没有工具网络（例如绕行后跨过固定焊盘），再退回仅顶层 soft 搜索探测挡路网络。
+ * 1. 先把当前其他层上的跳线段投影到顶层（层 1），直接查清跳线跨过了哪些已布工具网络（零搜索开销，直指真正交叉）；
+ * 2. 若跳线正上方没有工具网络（例如绕行后跨过固定焊盘），再退回仅顶层 soft 搜索探测挡路网络。
  */
 function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet, { limitOverride = null } = {}) {
   const hit = new Set();
   for (const t of (curAuto.tracks || [])) {
-    if (t.layer !== 2) continue;
+    if (t.layer === 1) continue;
     for (let i = 1; i < t.points.length; i += 1) {
       for (const v of S.check(inf.net, 1, t.points[i - 1], t.points[i], inf.w)) {
         if (v.obstacle.auto && v.obstacle.net && v.obstacle.net !== inf.net && routedSet.has(v.obstacle.net)) {
@@ -521,11 +520,12 @@ function findLayer1Blockers(S, islandsOf, inf, curAuto, initIslands, routedSet, 
  * @param {object} ctx { ordered, info, results, islandsOf, maxRounds }
  */
 export function optimizeRoutes(S, { ordered, info, results, islandsOf, maxRounds = 3, fastLocal = false }) {
-  // 带连接顺序（chains）或经过点（waypoints）的网络保持既定连接顺序/路径，不交给多拓扑替换，防止破坏链拓扑或偏离经过点
+  // 带连接顺序（chains）或经过点（waypoints）的网络保持既定连接顺序/路径，不交给多拓扑替换，防止破坏链拓扑或偏离经过点；
+  // 接内层整层铜的网络本来就是就近打孔，点对点的拓扑对它没有意义
   const routedNets = ordered.filter((n) => {
     const r = results.get(n);
     const inf = info.get(n);
-    return r && r.status === 'routed' && !(inf && (inf.hasChains || inf.hasWaypoints));
+    return r && r.status === 'routed' && !(inf && (inf.hasChains || inf.hasWaypoints || inf.planeCost));
   });
   if (!routedNets.length || maxRounds <= 0) {
     return { rounds: [], totalImprovements: 0, viasSaved: 0, costSaved: 0, expanded: 0 };

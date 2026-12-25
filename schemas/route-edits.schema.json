@@ -70,14 +70,14 @@
           },
           "layer": {
             "type": "integer",
-            "enum": [1, 2],
-            "description": "层号：1 顶层，2 底层"
+            "enum": [1, 2, 15, 16],
+            "description": "层号：1 顶层，2 底层；四层板还有 15 内层1、16 内层2"
           },
           "layers": {
             "type": "array",
             "minItems": 1,
-            "items": { "type": "integer", "enum": [1, 2] },
-            "description": "route：允许使用的层（默认 [1, 2]）"
+            "items": { "type": "integer", "enum": [1, 2, 15, 16] },
+            "description": "route：允许使用的层（默认是开放给自动布线的层，双层板为 [1, 2]）"
           },
           "width": {
             "type": "number",

@@ -34,3 +34,16 @@ test('四根热焊条受阻时贴片断开，直连或短地线可恢复',()=>{
   design.pcb.tracks.push({net:'GND',layer:1,width:10,points:[[150,150],[80,80]]});
   assert.equal(count(pourRules()),1);
 });
+
+test('密脚座的边脚：往空处伸的热焊条不受旁边焊盘影响',()=>{
+  const pad = (num,y)=>({num,at:[0,y],width:51,height:12});
+  const design = {board:{width:300,height:300},parts:[{id:'J',pins:{1:'GND',2:'SIG'}}],
+    pcb:{place:{J:[150,150,0]},vias:[via([80,240])],tracks:[]}};
+  const geometry = {footprints:[{ref:'J',pads:[pad(1,0),pad(2,-20)]}]}; // 两脚铜间距 8 mil，小于铺铜间距 10
+  assert.equal(groundGroups(design,geometry,pour,pourRules()).groups.length,1);
+  // 焊条从短边伸出、两边都有近脚时，客户端画不出焊条。
+  const tall = (num,x)=>({num,at:[x,0],width:12,height:51});
+  design.parts[0].pins = {1:'GND',2:'SIG',3:'SIG'};
+  geometry.footprints[0].pads = [tall(1,0),tall(2,-20),tall(3,20)];
+  assert.equal(groundGroups(design,geometry,pour,pourRules()).groups.length,2);
+});

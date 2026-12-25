@@ -44,7 +44,9 @@ export function selectBoard(project, title) {
     const names = boards.map(d => meta(d).title || '（未命名）');
     const why = title === undefined ? '多板工程需要指定板名' : `板名“${title}”不存在或不唯一`;
     const example = names.length ? `。命令行示例：wish import "工程.epro2" --board "${names[0]}" --out <目录>` : '';
-    throw new ImportError(`${why}。可选板名：${names.join('、') || '无'}${example}`, 'IMP-E05');
+    // 只把能用名字唯一指到的板交给调用方挑。
+    const pick = boards.map(d => meta(d).title).filter((t, i, all) => t && all.indexOf(t) === all.lastIndexOf(t));
+    throw Object.assign(new ImportError(`${why}。可选板名：${names.join('、') || '无'}${example}`, 'IMP-E05'), { boards: pick });
   }
   if (boards.length === 1) return project;
   const board = matches[0];
@@ -56,5 +58,5 @@ export function selectBoard(project, title) {
     if (d.docType === 'SCH_PAGE') return sch.has(meta(d).schematic);
     return true;
   });
-  return { ...project, title: `${project.title} / ${title}`, docs };
+  return { ...project, title: `${project.title} / ${title}`, board: title, docs, allDocs: project.docs };
 }

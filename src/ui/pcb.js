@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
 import * as G from '../geom/index.js';
+import { copperLayers } from '../geom/layers.js';
 import { connectivity, runDrcLite } from '../drc-lite/check.js';
 import { edgeDistance, shapeDistance } from '../drc-lite/geometry.js';
 import { partSide } from '../lint/common.js';
@@ -123,7 +124,7 @@ function routeEdit(model, op, preview) {
 
 export function draw(model, action, preview = false) {
   const { space } = model, { type, layer = 0, width } = action;
-  if (![0, 1, 2].includes(layer)) throw Error('图层无效');
+  if (layer !== 0 && !copperLayers(model.design).includes(layer)) throw Error('图层无效');
   let at = point(action.at);
   if (type === 'start') {
     const start = hit(space, at, layer);

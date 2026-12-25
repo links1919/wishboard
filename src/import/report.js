@@ -1,11 +1,12 @@
 // 导入报告：import-report.json + import-report.md。
 // 内容：器件/焊盘/网络数量、原理图 vs PCB 网表比对、位号对照表、背面器件/安装孔/禁布区/铺铜/泪滴、读了但没用到的记录类型。
 import path from 'node:path';
+import { layerName } from '../geom/layers.js';
 
 // 读取时用到的记录类型（其余的只计数、不解释）。'partly' 表示只读了其中一部分字段。
 const USED = {
   SCH_PAGE: { COMPONENT: 'yes', ATTR: 'partly', WIRE: 'yes', LINE: 'yes' },
-  PCB: { COMPONENT: 'yes', ATTR: 'partly', PAD_NET: 'yes', NET: 'yes', LINE: 'yes', VIA: 'yes', POLY: 'partly', REGION: 'yes', POUR: 'yes', TEARDROP: 'yes', RULE: 'partly', RULE_TEMPLATE: 'yes', PREFERENCE: 'partly' },
+  PCB: { COMPONENT: 'yes', ATTR: 'partly', PAD_NET: 'yes', NET: 'yes', LINE: 'yes', VIA: 'yes', POLY: 'partly', REGION: 'yes', POUR: 'yes', FILL: 'partly', ARC: 'partly', LAYER: 'partly', TEARDROP: 'yes', RULE: 'partly', RULE_TEMPLATE: 'yes', PREFERENCE: 'partly' },
   FOOTPRINT: { PAD: 'yes', POLY: 'partly', FILL: 'partly', META: 'partly' },
   SYMBOL: { PART: 'yes', PIN: 'yes', ATTR: 'partly', META: 'partly' },
   DEVICE: { META: 'partly' }
@@ -13,7 +14,10 @@ const USED = {
 const NOTE = {
   'SCH_PAGE.ATTR': '只读 Designator、Value、Device、Symbol、Footprint、Unique ID、Supplier Part、Global Net Name、NET',
   'PCB.ATTR': '只读 Designator、Footprint、Device',
-  'PCB.POLY': '只读 BOARD_OUTLINE（板框）；丝印、其它多边形不读',
+  'PCB.POLY': '只读 BOARD_OUTLINE（板框）和铜层上的折线；丝印等其它多边形不读',
+  'PCB.FILL': '只读铜层上的填充块，参与间距和连通检查',
+  'PCB.ARC': '只读铜层上的圆弧线，参与间距和连通检查',
+  'PCB.LAYER': '只读启用了哪些铜层',
   'PCB.RULE': '只读默认安全间距、线宽、过孔尺寸',
   'PCB.PREFERENCE': '不读（只记录存在）',
   'FOOTPRINT.POLY': '只用层 48/3 求器件外框，不读丝印线条形状',
@@ -104,6 +108,7 @@ export function formatReportMd(rp) {
   L.push('# 导入报告（wish import）', '');
   L.push(`- 工程：${rp.source.title || '（无标题）'}，编辑器 ${rp.source.editorVersion || '未知'}，文件 ${rp.source.file || '—'}`);
   L.push(`- 选项：设计网表取自 **${rp.options.netlist === 'pcb' ? 'PCB（PAD_NET）' : '原理图'}**；标签别名 ${rp.options.labelAlias}；电源符号别名 ${rp.options.powerAlias}；允许网表不一致 ${rp.options.allowNetlistDiff ? '是' : '否'}`);
+  if (rp.board.inner) L.push(`- 铜层：${rp.board.layers} 层。${Object.entries(rp.board.inner).map(([id, x]) => `${layerName(id)}${x.net ? `整层铺 ${x.net}` : '没有整层铺铜'}${x.tracks ? '，另有走线' : ''}`).join('；')}`);
   L.push(`- 板子：${rp.board.width} × ${rp.board.height} mil（${(rp.board.width * 0.0254).toFixed(2)} × ${(rp.board.height * 0.0254).toFixed(2)} mm），圆角半径 ${rp.board.cornerRadius} mil（${(rp.board.cornerRadius * 0.0254).toFixed(2)} mm）`, '');
   L.push('## 数量', '');
   L.push(table(['项目', '数量'], [
@@ -144,7 +149,7 @@ export function formatReportMd(rp) {
   }
   L.push('## 背面器件', '');
   if (!rp.bottomParts.length) L.push('无。', '');
-  else L.push(`${rp.bottomParts.length} 个：${rp.bottomParts.map((b) => `${b.id}（PCB 位号 ${b.pcbRef}，原角度 ${b.angle}°）`).join('、')}。焊盘沿 x 镜像、层 = 2，pcb.place 角度取 −角度。`, '');
+  else L.push(`${rp.bottomParts.length} 个：${rp.bottomParts.map((b) => `${b.id}（PCB 位号 ${b.pcbRef}，原角度 ${b.angle}°）`).join('、')}。焊盘沿 x 镜像、层 = 2，pcb.place 角度取 原角度 + 180°。`, '');
   L.push('## 安装孔', '');
   L.push(rp.mountingHoles.length ? table(['位号', '位置 (mil)', '钻孔 (mil)', '焊盘 (mil)', '锁定'], rp.mountingHoles.map((h) => [h.id, h.at.join(', '), h.drill, h.diameter, h.locked ? '是' : '否'])) : '无。', '');
   L.push('## 排针（header 类）', '');

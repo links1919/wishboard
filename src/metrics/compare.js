@@ -6,6 +6,7 @@
 //      - 顶层：只看接到地的铜占可铺面积的比例（±1 个百分点）；最大占比、岛数、死铜数、死铜面积照常输出，标“参考，不参与判定”；
 //   3. 整齐（作者经验 E15）；4. 代价，整齐改善时另查增量预算。
 import * as G from '../geom/index.js';
+import { layerName } from '../geom/layers.js';
 
 export const COMPARE_DEFAULTS = {
   planeMaxShareTol: 0.01,      // 底层最大占比 ±1 个百分点（WishBoard 默认值，待校准）
@@ -74,6 +75,12 @@ function pourableAreaOf(p) {
   if (p.pourableArea_mil2 != null) return p.pourableArea_mil2;
   if (p.totalCells != null) return p.totalCells * 100;
   return null;
+}
+
+/** 两边都有整层铜的内层。 */
+function innerPlanes(a, b) {
+  const of = (m) => (m.planes || []).filter((p) => p.net);
+  return of(a).flatMap((pa) => { const pb = of(b).find((p) => p.layer === pa.layer && p.net === pa.net); return pb ? [[pa, pb]] : []; });
 }
 
 /** 计算某层“接到地的铜占可铺面积的比例”：优先读 liveShare，缺省时按 1 - deadArea/pourableArea 推算。 */
@@ -161,8 +168,22 @@ export function compareRouting(a, b, opts = {}) {
       })
     );
   }
+  const inner = innerPlanes(a, b);
+  for (const [left, right] of [[a, b], [b, a]]) for (const p of left.planes || []) {
+    if (!p.net || right.planes?.some(q => q.layer === p.layer && q.net === p.net)) continue;
+    t2Items.push(item(`planeL${p.layer}:${p.net}`, `${layerName(p.layer)} ${p.net} 整层铺铜`,
+      Number(left === a), Number(left === b), { lowerIsBetter: false }));
+  }
+  // 四层板的内层整层铜是主平面，看它有没有被切碎；底层退为普通信号层，和顶层一样只看接地铜占比。
+  for (const [pa, pb] of inner) t2Items.push(
+    item(`planeL${pa.layer}MaxShare`, `${layerName(pa.layer)} ${pa.net} 整层铜最大占比`, pa.maxShare, pb.maxShare, {
+      lowerIsBetter: false, absTol: planeMaxShareTol, tolLabel: `±${r3(planeMaxShareTol * 100)} 个百分点（${COMPARE_DEFAULTS.tolNote}）` }),
+    item(`planeL${pa.layer}Islands`, `${layerName(pa.layer)} ${pa.net} 整层铜岛数`, pa.islands, pb.islands, {
+      absTol: planeIslandsTol, tolLabel: `±${planeIslandsTol}（${COMPARE_DEFAULTS.tolNote}）` }));
+  if (inner.length) t2Items.push(item('planeL2LiveShare', '底层接地铜占比', liveShareOf(planeByLayer(a, 2)), liveShareOf(planeByLayer(b, 2)), {
+    lowerIsBetter: false, absTol: planeLiveShareTol, tolLabel: `±${r3(planeLiveShareTol * 100)} 个百分点（${COMPARE_DEFAULTS.tolNote}）` }));
   // 底层（层 2，默认主地平面）：维持原判定（最大占比、岛数、死铜数、死铜面积）
-  {
+  else {
     const pa = planeByLayer(a, 2);
     const pb = planeByLayer(b, 2);
     const pourable = pourableAreaOf(pa) ?? pourableAreaOf(pb) ?? 0;

@@ -51,13 +51,17 @@ if (!schs.length || !pages.length) throw new Error('载体工程里没有原理�
 const projectId = schs[0].parentProjectUuid;
 const errors = {};
 let added = 0;
+// 同一编号可能返回两条，其中一条只有名字没有属性
+const exact = (list, code) => [].concat(list || []).filter((d) => d && codeOf(d) === code)
+  .sort((x, y) => !!prop(y)['Manufacturer Part'] - !!prop(x)['Manufacturer Part'])[0];
+// 一次问全部编号，比逐个查快得多；这批偶尔漏几个，漏掉的下面单独再查
+let batch = [];
+try { batch = await retry(() => eda.lib_Device.getByLcscIds(A.codes, sys, true)); } catch (e) { /* 逐个查 */ }
 for (const [i, code] of A.codes.entries()) {
   try {
-    // 同一编号可能返回两条，其中一条只有名字没有属性
-    const exact = (list) => [].concat(list || []).filter((d) => d && codeOf(d) === code)
-      .sort((x, y) => !!prop(y)['Manufacturer Part'] - !!prop(x)['Manufacturer Part'])[0];
-    let d = exact(await retry(() => eda.lib_Device.searchByProperties({ supplierId: code }, sys, undefined, undefined, 5, 1)));
-    if (!d) d = exact(await retry(() => eda.lib_Device.getByLcscIds(code, sys, true)));
+    let d = exact(batch, code);
+    if (!d) d = exact(await retry(() => eda.lib_Device.searchByProperties({ supplierId: code }, sys, undefined, undefined, 5, 1)), code);
+    if (!d) d = exact(await retry(() => eda.lib_Device.getByLcscIds([code], sys, true)), code);
     if (!d) { errors[code] = { kind: 'none' }; continue; }
     const r = await eda.sch_SourcePrimitiveComponent.add({ projectId, schematicName: schs[0].name, pageName: pages[0].name,
       libraryUuid: sys, name: d.name, x: 200 + 300 * (i % 5), y: -200 - 300 * Math.floor(i / 5), rotation: 0 });

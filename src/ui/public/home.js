@@ -11,15 +11,38 @@ async function request(route, options) {
   if (!res.ok) throw Error(result.error);
   return result;
 }
-async function openBoard(id, upload, restart = false, fresh = null) {
+// 多板工程：列出板名让用户挑一块，原文件带着板名再传一次。
+function chooseBoard(upload, boards) {
+  const dialog = document.createElement('dialog'), title = document.createElement('h2'), note = document.createElement('p');
+  dialog.className = 'boardPick';
+  title.textContent = '选一块板导入';
+  note.textContent = upload.name + ' 里有多块板，每次导入一块。';
+  dialog.append(title, note);
+  for (const name of boards) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = name; b.className = 'choice';
+    b.onclick = () => { dialog.close(); openBoard(null, upload, false, null, name); };
+    dialog.append(b);
+  }
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.textContent = '取消'; cancel.onclick = () => dialog.close();
+  dialog.append(cancel);
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog); dialog.showModal();
+}
+async function openBoard(id, upload, restart = false, fresh = null, board = null) {
   if (document.body.hasAttribute('inert')) return;
   document.body.inert = true;
   notice(upload ? '正在导入工程…' : fresh ? '正在新建原理图…' : '正在打开板子…');
   try {
-    const { url } = upload ? await request('upload', { method: 'POST', body: upload,
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(upload.name) } })
+    const { url, boards } = upload ? await request('upload', { method: 'POST', body: upload,
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(upload.name), ...(board && { 'X-Board': encodeURIComponent(board) }) } })
       : fresh ? await request('new', { method: 'POST', body: JSON.stringify(fresh), headers: { 'Content-Type': 'application/json' } })
       : await request('open', { method: 'POST', body: JSON.stringify({ id, restart }), headers: { 'Content-Type': 'application/json' } });
+    if (boards) {
+      notice(''); document.body.inert = false;
+      return chooseBoard(upload, boards);
+    }
     location.assign(url);
   } catch (err) { notice(err.message); document.body.inert = false; }
 }

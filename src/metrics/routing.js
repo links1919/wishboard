@@ -7,7 +7,8 @@ import { runDrcLite, connectivity } from '../drc-lite/check.js';
 import { buildObstacles } from '../drc-lite/geometry.js';
 import { foreignCopper, sensitiveZones } from '../lint/zones.js';
 import { inspectDiagonals, inspectShortJumpers, inspectRouteBends, inspectTeeJunctions, inspectDeadEnds } from '../lint/routing.js';
-import { groundPlanes } from './planes.js';
+import { groundPlanes, planeContacts, pouredPlanes } from './planes.js';
+import { copperLayers } from '../geom/layers.js';
 import { congestionMap, DEFAULT_CONGESTION_CELL } from './congestion.js';
 
 const r1 = (v) => G.round(v, 1);
@@ -104,9 +105,13 @@ export function measureRouting(design, geometry, opts = {}) {
   const conn = opts.conn || connectivity(design, geometry);
   const obsData = opts.obsData || (opts.includePlanes !== false ? buildObstacles(design, geometry) : null);
 
-  const need = conn.nets.filter((n) => !ctx.isGround(n.net) && n.pads > 1);
+  const inner = copperLayers(design).length > 2;
+  const need = conn.nets.filter((n) => (!ctx.isGround(n.net) || (inner && !n.viaPour)) && n.pads > 1);
   const routedCount = need.filter((n) => n.connected).length;
 
+  const planes = pouredPlanes(design, ctx);
+  const contacts = planeContacts(ctx, planes, obsData?.obstacles);
+  let planeVias = 0;
   let nonGndVias = 0;
   let gndVias = 0;
   let thermalVias = 0;
@@ -114,18 +119,22 @@ export function measureRouting(design, geometry, opts = {}) {
     const thermal = isThermalVia(v, ctx.pads);
     if (thermal) thermalVias += 1;
     if (ctx.isGround(v.net)) gndVias += 1;
-    else if (!thermal) nonGndVias += 1;
+    else if (thermal) continue;
+    else if (planes.has(v.net) && contacts.get(v.net)(...v.at)) planeVias += 1; // 接内层整层铜的孔不是换层，另计
+    else nonGndVias += 1;
   }
 
   let nonGndLength = 0;
   let totalLength = 0;
   let bottomNonGndLength = 0;
+  let innerNonGndLength = 0;
   for (const t of ctx.tracks) {
     const len = G.polylineLength(t.points);
     totalLength += len;
     if (!ctx.isGround(t.net)) {
       nonGndLength += len;
       if (t.layer === 2) bottomNonGndLength += len;
+      else if (t.layer !== 1) innerNonGndLength += len;
     }
   }
 
@@ -161,7 +170,8 @@ export function measureRouting(design, geometry, opts = {}) {
       total: ctx.vias.length,
       nonGnd: nonGndVias,
       gnd: gndVias,
-      thermal: thermalVias
+      thermal: thermalVias,
+      ...(inner ? { plane: planeVias } : {})
     },
     shortJumpers: {
       count: jumpInfo.suspicious.length,
@@ -174,7 +184,8 @@ export function measureRouting(design, geometry, opts = {}) {
     length: {
       nonGnd_mil: r2(nonGndLength),
       total_mil: r2(totalLength),
-      bottomNonGnd_mil: r2(bottomNonGndLength)
+      bottomNonGnd_mil: r2(bottomNonGndLength),
+      ...(inner ? { innerNonGnd_mil: r2(innerNonGndLength) } : {})
     },
     detours,
     bends: {

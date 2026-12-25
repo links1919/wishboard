@@ -10,6 +10,7 @@ import { resolveDefaultMultiVariants } from '../route/params.js';
 import { formatFailure } from '../route/report.js';
 import { svgToPng } from '../route/preview.js';
 import { checkRoutePlan, formatPlanCheck } from '../route/plan.js';
+import { copperLayers } from '../geom/layers.js';
 import {
   initReviewFromRouted, loadReviewState,
   reviewShow, reviewTry, reviewPick, reviewDone,
@@ -151,7 +152,7 @@ export function evaluate({ design, geometry }, data, routes = undefined, opts = 
     const positive = v => Number.isFinite(v) && v > 0;
     if (!Array.isArray(routes?.tracks) || !Array.isArray(routes.vias)) throw Error('需要 tracks、vias 数组');
     routes.tracks.forEach((t,i) => {
-      if (!nets.has(t?.net) || ![1,2].includes(t.layer) || !positive(t.width) || !Array.isArray(t.points) || t.points.length < 2 || !t.points.every(xy)) throw Error(`tracks[${i}] 走线格式错误`);
+      if (!nets.has(t?.net) || !copperLayers(design).includes(t.layer) || !positive(t.width) || !Array.isArray(t.points) || t.points.length < 2 || !t.points.every(xy)) throw Error(`tracks[${i}] 走线格式错误`);
     });
     routes.vias.forEach((v,i) => {
       if (!nets.has(v?.net) || !xy(v.at) || !positive(v.diameter) || !positive(v.drill)) throw Error(`vias[${i}] 过孔格式错误`);

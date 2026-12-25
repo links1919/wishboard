@@ -3,6 +3,14 @@
 let tool = 'q', picked = [], cycle, wire, cursor, diagonal = false, busy = false, issueIndex = 0;
 let overlay, guide, previewId = 0, previewing = false, previewQueued = false;
 const distance = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const layerText = id => ({ 1:'顶层', 2:'底层', 15:'内层1', 16:'内层2' })[id];
+// 打孔后去哪层：下拉里选了别的层就去那层，否则顶、底互换（内层回顶层）。
+function nextLayer(from) {
+  const chosen = Number($('toLayer').value);
+  return layerText(chosen) && chosen !== from ? chosen : from === 1 ? 2 : 1;
+}
+const wireHint = () => wire.net + ' · ' + layerText(wire.layer) + ' · / 换拐角 · ' +
+  (page.layers ? '双击或 V 打孔到' + layerText(nextLayer(wire.layer)) + ' · 1-4 直接换层' : '双击或 V 打孔换层') + ' · Backspace 退一段';
 const selectedRefs = () => picked.filter(p => p.kind === 'part').map(p => p.id);
 const requestEdit = action => api('preview', { ...session(), action });
 const mutate = action => enqueue(() => commit(action));
@@ -44,7 +52,7 @@ function paintSelection(scope = '') {
   if (tool === 'w') {
     const width = page.info.nets.find(n => n.net === wire?.net)?.width;
     $('width').placeholder = width || '按网络';
-    hint(wire ? wire.net + ' · ' + (wire.layer === 1 ? '顶层' : '底层') + ' · / 换拐角 · 双击或 V 打孔换层 · Backspace 退一段' : '点焊盘、走线或过孔起线 · T 顶层 · B 底层 · 双击打孔换层');
+    hint(wire ? wireHint() : '点焊盘、走线或过孔起线 · ' + (page.layers ? '1 顶层 2 内层1 3 内层2 4 底层' : 'T 顶层 · B 底层') + ' · 双击打孔换层');
   }
   if (tool === 'v') hint('点走线跟随走线网络；点空白处放置所选网络的过孔');
 }
@@ -59,7 +67,7 @@ function setTool(next) {
   wire = null; viaCandidate = null; cursor = null; picked = []; cycle = null; previewId++;
   guide?.replaceChildren();
   for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.tool === tool);
-  $('widthLabel').hidden = tool !== 'w'; $('netLabel').hidden = tool !== 'v'; $('gridLabel').hidden = tool !== 'm';
+  $('widthLabel').hidden = tool !== 'w'; $('toLayerLabel').hidden = tool !== 'w' || !page.layers; $('netLabel').hidden = tool !== 'v'; $('gridLabel').hidden = tool !== 'm';
   $('actionHint').textContent = ({ q: '左键点选或框选', m: '拖动器件 · 空格旋转 · F 翻面', w: '左键定线 · 双击打孔换层 · 右键取消', v: '左键放过孔 · 右键取消' })[tool];
   if (tool === 'q') hint('正在给问题 ' + (draft.active + 1) + ' 选东西：点一下加上，再点去掉');
   paintSelection();
@@ -120,7 +128,7 @@ async function commit(action) {
     if (type === 'draw' && wire && !next.result.end) {
       wire.history.push({ at: wire.at, layer: wire.layer });
       wire.at = next.result.at;
-      if (action.via) { wire.layer = 3 - wire.layer; if (layer) layer = wire.layer; }
+      if (action.via) { wire.layer = action.to; if (layer) layer = wire.layer; }
     } else wire = null;
     await loadBoard(true, next);
     if (next.note) notice(next.note);
@@ -168,9 +176,9 @@ async function pickAt(action, shift) {
   picked = [...new Map([...(shift ? picked : []), ...items].map(i => [i.kind + ':' + i.id, i])).values()];
   paintSelection(sel.scope);
 }
-function drawing(at, via = false) {
+function drawing(at, via = false, to) {
   if (tool === 'v') return { type: 'via', at, layer, net: $('net').value };
-  return { type: 'draw', at, via, layer: wire.layer, net: wire.net, from: wire.at, diagonal,
+  return { type: 'draw', at, via, ...(via && { to: to || nextLayer(wire.layer) }), layer: wire.layer, net: wire.net, from: wire.at, diagonal,
     width: $('width').value ? Number($('width').value) : null };
 }
 async function preview() {
@@ -182,7 +190,7 @@ async function preview() {
     const r = await requestEdit(drawing(at));
     if (id !== previewId) return;
     guide.replaceChildren();
-    const color = r.error ? '#ef301b' : wire?.layer === 2 ? '#1458bc' : '#008465';
+    const color = r.error ? '#ef301b' : { 2:'#1458bc', 15:'#6f7d06', 16:'#a21caf' }[wire?.layer] || '#008465';
     for (const el of svg.querySelectorAll('.collision')) el.classList.remove('collision');
     if (r.obstacle) for (const el of svg.querySelectorAll('[data-id]')) {
       if (el.dataset.id === r.obstacle.replace(/^pad /, '')) el.classList.add('collision');
@@ -193,7 +201,7 @@ async function preview() {
       const end = nearest(r.at, wire.net, p => distance(p.at, wire.origin) < 0.01);
       if (end) guide.append(pathLine([r.at,end], '#885704', 3, '10 6'));
     } else guide.append(ring(at, color, 12));
-    hint(r.error || (wire ? wire.net + ' · ' + (wire.layer === 1 ? '顶层' : '底层') + ' · / 换拐角 · 双击或 V 打孔换层 · Backspace 退一段' : '点击放置过孔'), !!r.error);
+    hint(r.error || (wire ? wireHint() : '点击放置过孔'), !!r.error);
   } catch (e) { if (id === previewId) hint(e.message, true); }
   finally {
     previewing = false;
@@ -246,7 +254,7 @@ function wireClick(e, at) {
 }
 function chooseLayer(next) {
   viaCandidate = null;
-  if (wire && next && next !== wire.layer) return mutate(drawing(cursor || wire.at, true));
+  if (wire && next && next !== wire.layer) return mutate(drawing(cursor || wire.at, true, next));
   layer = next; filter();
 }
 function editorKey(e) {
@@ -261,6 +269,7 @@ function editorKey(e) {
   } else if (key === 'v' && wire) mutate(drawing(cursor || wire.at, true));
   else if ((page.place ? ['q','m'] : ['q','m','w','v']).includes(key)) setTool(key);
   else if (key === 't' || key === 'b') chooseLayer(key === 't' ? 1 : 2);
+  else if (page.layers && page.layers[key - 1]) chooseLayer(page.layers[key - 1].id);
   else if (key === '/' && wire) { diagonal = !diagonal; preview(); }
   else if (key === 'backspace' && wire) {
     if (!wire.history.length) setTool('w');
@@ -290,6 +299,7 @@ function editorInit() {
   $('enter').onclick = () => enqueue(async () => { location.assign((await api('enter', session())).url); });
   $('health').onclick = jump;
   $('width').oninput = () => { if (wire) preview(); };
+  $('toLayer').onchange = () => { if (wire) hint(wireHint()); };
   $('export').onclick = () => enqueue(async () => {
     $('export').disabled = true;
     try {

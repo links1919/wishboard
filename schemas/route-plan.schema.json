@@ -43,9 +43,9 @@
       ]
     },
     "layerChoice": {
-      "description": "层号：1（顶层）、2（底层）或 \"any\"",
+      "description": "层号：1（顶层）、2（底层）或 \"any\"；四层板还有 15（内层1）、16（内层2）",
       "anyOf": [
-        { "type": "integer", "enum": [1, 2] },
+        { "type": "integer", "enum": [1, 2, 15, 16] },
         { "const": "any" }
       ]
     },
@@ -127,10 +127,12 @@
     "layers": {
       "type": "object",
       "additionalProperties": false,
-      "description": "层的分工（键为 \"1\" 顶层、\"2\" 底层）",
+      "description": "层的分工（键为 \"1\" 顶层、\"2\" 底层；四层板还有 \"15\" 内层1、\"16\" 内层2）",
       "properties": {
         "1": { "$ref": "#/$defs/layerRule" },
-        "2": { "$ref": "#/$defs/layerRule" }
+        "2": { "$ref": "#/$defs/layerRule" },
+        "15": { "$ref": "#/$defs/layerRule" },
+        "16": { "$ref": "#/$defs/layerRule" }
       }
     },
     "nets": {

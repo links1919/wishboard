@@ -3,7 +3,7 @@
 //   1. 各块模板按 x、y、rot 变换到板坐标；
 //   2. 按 floorplan.mounting 在四角放安装孔块（mounting-holes），孔心位置满足 WL-MECH-003；
 //   3. 生成 meta.layout：connectors（块的 pcb.edge 声明加上旋转）、powerPaths（compose 生成）、keepouts、silk、mounting、
-//      testPoints、throughHole、pours（两面 GND，铺铜由任务 04 在客户端生成）；
+//      testPoints、throughHole、pours（两面 GND，四层板另有内层，铺铜由任务 04 在客户端生成）；
 //   4. 有 routes.json 时（L3，或 L1 板模板自带）把块间走线合并进来；
 //   5. 最终展开（trim: true，布线之后）：清理块内固定走线上的死头（src/route/trim.js，WL-RTE-018），并按实际的 T 形接头筛选泪滴声明；
 //   6. 在空白的 200 mil 网格里补 GND 缝合过孔（WL-RTE-012 同一套网格）；
@@ -20,6 +20,7 @@ import { inspectDeadEnds } from '../lint/deadend.js';
 import { trimDeadEnds } from '../route/trim.js';
 import { stitchGroundVias } from '../route/stitch.js';
 import { trackFingerprint } from '../route/provenance.js';
+import { defaultPours } from '../geom/layers.js';
 import { assignRefs } from '../compose/index.js';
 import { makeTransform } from './transform.js';
 import { groundWidth } from '../metrics/widths.js';
@@ -76,7 +77,8 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   const design = clone(composed.design);
   const geometry = clone(composed.geometry);
   const { W, H } = floorplan.dimensionsMil ?? boardMil(floorplan);
-  design.board = { width: W, height: H, layers: 2 };
+  const { layers = 2, inner } = design.board || {};
+  design.board = { width: W, height: H, layers, ...(inner && { inner }) };
   const place = {};
   const tracks = [];
   const vias = [];
@@ -237,8 +239,8 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
   const sver = (floorplan.silk && floorplan.silk.version) || 'V1.0';
   const date = now.toISOString().slice(0, 10);
   silk.push({ kind: 'board', text: `${sname} ${sver} ${date}`, near: null });
-  const hasGround = Object.entries(design.powers || {}).some(([, d]) => d === 'down');
   const groundNet = Object.entries(design.powers || {}).find(([, d]) => d === 'down');
+  const pours = defaultPours(design, groundNet?.[0]);
   const layout = {
     ...design.meta.layout,
     connectors,
@@ -248,7 +250,7 @@ export function expand({ composed, floorplan, routes = null, intent = null, libr
     testPoints,
     throughHole,
     ...(teardrops.length ? { teardrops } : {}),
-    ...(hasGround ? { pours: [{ net: groundNet[0], layers: [1, 2], outline: [0, 0, W, H], note: '两面地铜：由任务 04 在客户端生成（官方 eda.js pour），design.json 里只是声明' }] } : {})
+    ...(pours.length ? { pours: pours.map((p) => ({ ...p, note: '两面地铜：由任务 04 在客户端生成（官方 eda.js pour），design.json 里只是声明' })) } : {})
   };
   if (intent) mergeIntent(layout, intent);
   if (Array.isArray(layout.teardrops)) layout.teardrops = normalizeTeardrops(layout.teardrops);

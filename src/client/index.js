@@ -72,6 +72,12 @@ export function connect({ logDir, env = process.env, runlog = null, home = null 
   return client;
 }
 
+const openBoard = (board) => `const __pcb = (await pcbsOf()).find((p) => p.parentBoardName === ${JSON.stringify(board)});
+if (!__pcb) throw new Error('工程里没有板子 ' + ${JSON.stringify(board)});
+await eda.dmt_EditorControl.openDocument(__pcb.uuid);
+await new Promise((r) => setTimeout(r, 1500));
+`;
+
 /**
  * @typedef {object} Client
  * @property {true} ok
@@ -152,11 +158,19 @@ return await eda.sys_FileManager.importProjectByProjectFile(f,'JLCEDA Pro',
     },
 
     /** 在客户端里运行 src/client/scripts/<name>.js（eda.js run）。 */
-    run(projectDir, name, args = {}, { pcb = true, tag = null, timeout = 600000 } = {}) {
-      const file = path.isAbsolute(name) ? name : path.join(SCRIPTS_DIR, name.endsWith('.js') ? name : `${name}.js`);
+    run(projectDir, name, args = {}, { pcb = true, board, tag = null, timeout = 600000 } = {}) {
+      let file = path.isAbsolute(name) ? name : path.join(SCRIPTS_DIR, name.endsWith('.js') ? name : `${name}.js`);
+      tag ??= path.basename(file, '.js');
+      // 官方的 --pcb 总是打开第一块 PCB，多板工程要自己按板名打开。
+      if (board) {
+        const temp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wishboard-run-')), `${tag}.js`);
+        fs.writeFileSync(temp, openBoard(board) + fs.readFileSync(file, 'utf8'));
+        file = temp; pcb = false;
+      }
       const a = ['run', '--dir', projectDir, '--file', file, '--args', JSON.stringify(args), '--timeout', String(timeout)];
       if (pcb) a.splice(5, 0, '--pcb');
-      return envelope(node(tag || path.basename(file, '.js'), 'eda.js', a, timeout + 60000));
+      try { return envelope(node(tag, 'eda.js', a, timeout + 60000)); }
+      finally { if (board) fs.rmSync(path.dirname(file), { recursive: true, force: true }); }
     },
 
     schDrc(projectDir) {

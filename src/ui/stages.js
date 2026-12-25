@@ -7,6 +7,7 @@ import { choose, roles, updateNets, widths } from '../stages/nets.js';
 import { setLock } from '../stages/trunks.js';
 import { placeCtx } from './library.js';
 import { hasReview, reviewOf } from './place.js';
+import { layerStack } from '../route/preview.js';
 import { confirmPlacement } from './placeflow.js';
 
 // 只接受当前会话对应的目录。布线检查比较费时，文件未变时轮询不重复计算。
@@ -51,6 +52,12 @@ export async function stages(ctx,messages,body,startService,automatic=false) {
     fs.statSync(file(k),{throwIfNoEntry:false})?.mtimeMs)].join(':');
   if (body.stamp === stamp && !body.action) return { unchanged:true };
   const result = { p, stamp, check:inspect(dir,n), waiting:n >= 4 && !!ctx.placeDir, review:hasReview(dir) };
-  if (n === 1) Object.assign(result,{ size:p.已有PCB ? null : dimensions(read(file('板子'))), entries:read(file('电路要点')).网络, groups:read(file('分组')),roles,defaults:widths(read(file('板子'))) });
+  if (n === 1) {
+    const size = p.已有PCB ? null : dimensions(read(file('板子')));
+    Object.assign(result,{ size, entries:read(file('电路要点')).网络, groups:read(file('分组')),roles,defaults:widths(read(file('板子'))),
+      // 网络按引脚数从多到少，页面拿第一个地、第一个电源当内层默认。
+      stack:layerStack(size ? { board:size } : read(file('design'))),
+      netOrder:read(file('网络')).sort((a,b) => (b.引脚?.length || 0) - (a.引脚?.length || 0)).map(n => n.网络) });
+  }
   return result;
 }

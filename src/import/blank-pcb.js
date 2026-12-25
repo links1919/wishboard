@@ -8,6 +8,9 @@ import { liveRecords, splitHead } from './epru.js';
 import { openProject } from './project.js';
 import { readFootprint } from './footprint.js';
 import { streamParts } from './rewrite-pcb.js';
+import { selectBoard } from './project.js';
+import { setCopperLayers } from './stackup.js';
+import { copperLayers } from '../geom/layers.js';
 
 // 原理图上改过的参数（阻值、容值）和通道编号要一起写进 PCB。
 // 漏写时客户端按器件库的默认值显示，从 PCB 导出的物料清单会错。
@@ -45,6 +48,7 @@ export function populateBlank(bytes,r,design,dir) {
       return head.type==='META' ? E.formatRecord(head,{...body,board:board?.uuid}) : line;
     });
   }
+  lines = setCopperLayers(lines,E,copperLayers(design).length);
   const nets = new Set(), label = net=>r.sch.autoNames?.get(net) ?? net;
   for (const part of r.sch.parts) {
     const fp = r.sch.lib.footprints.get(part.footprintUuid);
@@ -71,7 +75,7 @@ export function populateBlank(bytes,r,design,dir) {
     lines.push(E.pcbViaLine({x:h.at[0],y:h.at[1],holeDiameter:h.drill,viaDiameter:h.pad,ticketBase:0}));
   for (const p of design.meta?.layout?.pours ?? []) {
     const [x,y,u,v] = p.outline ?? [0,0,design.board.width,design.board.height];
-    for (const layerId of p.layers ?? [1,2]) lines.push(E.pcbPourLine({netName:label(p.net),layerId,
+    for (const layerId of p.layers ?? copperLayers(design)) lines.push(E.pcbPourLine({netName:label(p.net),layerId,
       path:[[x,y,'L',u,y,u,v,x,v,x,y]],name:p.net+' L'+layerId,ticketBase:0}));
   }
   E.renumberMainDoc(lines,r.pcb ? -1 : E.lastDocHeadIndex(lines));
@@ -81,8 +85,8 @@ export function populateBlank(bytes,r,design,dir) {
 
 // 原理图改过后转成空 PCB：只留图层、规则等设置和板框，器件、铜、丝印由导出时重写。
 const settings = new Set(['CANVAS','LAYER','META','ACTIVE_LAYER','RULE_TEMPLATE','PRIMITIVE','SILK_OPTS','PREFERENCE','LAYER_PHYS','RULE','RULE_SELECTOR','PANELIZE']);
-export function blankPcb(bytes) {
-  const project = openProject(bytes);
+export function blankPcb(bytes,board) {
+  const project = selectBoard(openProject(bytes),board);
   const pcbs = project.docs.filter(d=>d.docType==='PCB');
   const used = pcbs.filter(d=>Object.keys(d.stats.byType).some(t=>!settings.has(t) && !['NET','POURED','POLY'].includes(t)));
   if (!used.length) return bytes;

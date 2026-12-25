@@ -6,6 +6,23 @@ import { expand } from '../floorplan/expand.js';
 import { loadLibrary, DEFAULT_BLOCKS_DIR } from '../blocks/load.js';
 import { buildContext, PCB_RULE_DEFAULTS } from '../lint/context.js';
 import { sensitiveZones } from '../lint/zones.js';
+import { INNER_LAYERS, copperLayers } from '../geom/layers.js';
+
+// 板子.json 用中文键写层数和内层，design.board 用 layers、inner。双层板两边都不多写字段。
+export function boardLayers(b) {
+  const layers = b?.层数 ?? 2;
+  if (![2,4].includes(layers)) throw Error('层数只能是 2 或 4');
+  if (layers===2) return {layers};
+  return {layers,inner:Object.fromEntries(INNER_LAYERS.map(id=>[id,{net:b.内层?.[id]?.网络 ?? null,tracks:b.内层?.[id]?.走线===true}]))};
+}
+export const layerFields = d => copperLayers(d).length===2 ? {} :
+  {层数:4,内层:Object.fromEntries(INNER_LAYERS.map(id=>[id,{网络:d.inner?.[id]?.net ?? null,走线:d.inner?.[id]?.tracks===true}]))};
+export const boardFile = ({inner,...d}) => ({...d,...layerFields({...d,inner})});
+// 没指定内层用途时：内层1 铺主地网，内层2 铺引脚最多的电源网，都不走线。
+export function defaultInner(nets) {
+  const most = type => nets.filter(n=>n.类型===type).sort((a,b)=>b.引脚.length-a.引脚.length)[0]?.网络 ?? null;
+  return {15:{网络:most('地'),走线:false},16:{网络:most('电源'),走线:false}};
+}
 
 export const mirror = b => ({ ...b, x1: -b.x2, x2: -b.x1 });
 const through = p => p.焊盘.some(q => q.layer === 12);
@@ -48,7 +65,7 @@ function mount(ex, options, custom) {
   d.meta.wishboard.floorplan.holes = holes;
 }
 
-// 摆放预检和布线展开使用相同的镜像、层和引脚网络。直插焊盘始终跨两层。
+// 摆放预检和布线展开使用相同的镜像、层和引脚网络。直插焊盘始终贯穿全部铜层。
 function footprint(p, back) {
   const pads = back ? p.焊盘.map(q => ({ ...q, at: [-q.at[0], q.at[1]],
     layer: q.layer === 12 ? 12 : q.layer === 2 ? 1 : 2 })) : p.焊盘;
@@ -80,7 +97,7 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   const refs = Array.from({length:custom?.length ?? 4},(_,i)=>custom?.[i].ref ?? 'H'+(101+i));
   if (new Set(refs).size!==refs.length || refs.some(r=>!/^H\d+$/.test(r) || parts.some(p=>p.位号===r))) throw Error('安装孔位号无效或重复');
   const refMap = Object.fromEntries(refs.map((r,i)=>[`mh${i+1}.H1`,r]));
-  const design = { name: '摆放考场', blocks: [], parts: [], powers: {}, nets: {}, pcb: { rules: board?.规则 || {} },
+  const design = { name: '摆放考场', board: boardLayers(board), blocks: [], parts: [], powers: {}, nets: {}, pcb: { rules: board?.规则 || {} },
     sch: { place: {}, flags: [], wires: [] }, meta: { layout: { board: { cornerRadius } }, wishboard: { refMap, instances: {}, bottomParts: {} } } };
   const geometry = { parts: [], footprints: [] };
   const ordered = [];
@@ -112,8 +129,10 @@ export function frame({ parts = [], nets = [], board, mounting } = {}, rows = []
   // 单器件不是路由功能块，不能把外框当成额外的跨块代价。
   ex.design.meta.wishboard.fixedHoles = true;
   ex.design.meta.wishboard.floorplan.blocks = {};
+  // 四层板的内层地要完整，晶振、电感下方只禁外层。
+  const zoneLayers = copperLayers(ex.design).length>2 ? [1,2] : 'all';
   for (const { part, rect: r } of sensitiveZones(buildContext(ex))) {
-    ex.design.meta.layout.keepouts.push({ id: `禁铺-${part.id}`, ref: part.id, layers: 'all', prohibit: ['POUR'], rect: [r.x1,r.y1,r.x2,r.y2] });
+    ex.design.meta.layout.keepouts.push({ id: `禁铺-${part.id}`, ref: part.id, layers: zoneLayers, prohibit: ['POUR'], rect: [r.x1,r.y1,r.x2,r.y2] });
   }
   return { design: ex.design, geometry: ex.geometry, holes: ex.holes };
 }

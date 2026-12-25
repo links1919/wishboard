@@ -165,11 +165,13 @@
             "items": {
               "enum": [
                 1,
-                2
+                2,
+                15,
+                16
               ]
             },
             "minItems": 1,
-            "maxItems": 2,
+            "maxItems": 4,
             "uniqueItems": true
           }
         }

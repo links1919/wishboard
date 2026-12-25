@@ -83,10 +83,11 @@ function rank(word, online, limit) {
     if (!/^C\d+$/.test(i.code) || /^C99\d{8}$/.test(i.code) || found.get(i.code)?.class) continue;
     found.set(i.code, { ...i, class: basic(i.class) });
   }
+  const wanted = new Set(commonParts(word));
   for (const c of COMMON) {
     const same = found.get(c.code);
     if (same) Object.assign(same, { common: true, category: c.category, value: c.value, class: c.class });
-    else if (commonParts(word).includes(c)) found.set(c.code, { ...c, maker: '', description: `${c.category} ${c.value}`, common: true });
+    else if (wanted.has(c)) found.set(c.code, { ...c, maker: '', description: `${c.category} ${c.value}`, common: true });
   }
   return [...found.values()]
     .map((p) => ({ p, n: hits(tokens, textOf(p)) }))
@@ -126,3 +127,70 @@ export async function fetchParts(codes, { driver = clientDriver() } = {}) {
   }
   return { ok: want.filter((c) => !reasons[c]), missing: want.filter((c) => reasons[c]), reasons };
 }
+
+/** 批量取件：本机已有的跳过；分批取，每批取完就落盘，中断后重跑接着下。整批出错重试一次，连着两批不行就停。 */
+export async function fetchMany(codes, { driver = clientDriver(), size = 40, onProgress = () => {}, wait = 15000 } = {}) {
+  const want = [...new Set(codes.map(normCode))];
+  const todo = want.filter((c) => !cachedPart(c));
+  const reasons = {};
+  let broken = 0, done = 0;
+  for (let i = 0; i < todo.length; i += size) {
+    const chunk = todo.slice(i, i + size);
+    if (broken >= 2) {
+      for (const c of chunk) reasons[c] = '前面连续出错，没有再试；重跑同一条命令接着下';
+      continue;
+    }
+    let result, error;
+    for (let t = 0; t < 2 && !result; t += 1) {
+      if (t) await new Promise((r) => setTimeout(r, wait));
+      try { result = await fetchParts(chunk, { driver }); }
+      catch (e) {
+        if (/用不了嘉立创/.test(e.message)) throw e;
+        error = e;
+      }
+    }
+    if (result) { Object.assign(reasons, result.reasons); broken = 0; }
+    else {
+      broken += 1;
+      for (const c of chunk) reasons[c] = `整批没取到（${String(error.message).slice(0, 120)}），重跑同一条命令`;
+    }
+    done += chunk.filter((c) => !reasons[c]).length;
+    onProgress({ done, total: todo.length, failed: Object.keys(reasons).length });
+  }
+  return { total: want.length, skipped: want.length - todo.length, fetched: done, missing: want.filter((c) => reasons[c]), reasons };
+}
+
+// 嘉立创贴片库的实时库存。这是网页自己在用的非公开接口，免登录，随时可能失效；失效时只当“未知”。
+const STOCK_URL = 'https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList';
+
+/** → {编号: {stock, class, min} | null}。null 是没查到结果（断网、超时、接口变了）；贴片库里没有这个编号记 stock 0。不启动客户端。 */
+export async function stockOf(codes, { fetch = globalThis.fetch, timeout = 8000 } = {}) {
+  const queue = [...new Set(codes)];
+  const out = Object.fromEntries(queue.map((c) => [c, null]));
+  const signal = AbortSignal.timeout(timeout);
+  const worker = async () => {
+    for (let code = queue.shift(); code; code = queue.shift()) {
+      try {
+        const res = await fetch(STOCK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+          body: JSON.stringify({ keyword: code, currentPage: 1, pageSize: 10 }) });
+        const list = res.ok ? (await res.json())?.data?.componentPageInfo?.list : null;
+        if (!Array.isArray(list)) continue;
+        const hit = list.find((c) => c.componentCode === code);
+        if (!hit) out[code] = { stock: 0, class: '', min: null };
+        else if (Number.isFinite(hit.stockCount)) out[code] = { stock: hit.stockCount, class: { base: '基础库', expand: '扩展库' }[hit.componentLibraryType] ?? '', min: hit.leastPatchNumber ?? null };
+      } catch { /* 保持未知 */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return out;
+}
+
+export const stockText = (s) => (!s ? '库存未知' : s.stock > 0 ? `库存 ${s.stock}` : '库存 0 缺货');
+
+/** 给搜索结果添上库存（未知是 null），缺货的排到后面。 */
+export async function withStock(groups, options) {
+  const stock = await stockOf(groups.flatMap((g) => g.items.map((i) => i.code)), options);
+  return groups.map(({ word, items }) => ({ word, items: items.map((i) => ({ ...i, stock: stock[i.code]?.stock ?? null }))
+    .sort((a, b) => (a.stock === 0) - (b.stock === 0)) }));
+}
+

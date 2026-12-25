@@ -1,5 +1,6 @@
 // 布线规划文件（route-plan.json）解析、校验、冲突检查、连接顺序拓扑验证与执行结果评估（任务 04d2 第 2 节）。
 import * as G from '../geom/index.js';
+import { copperLayers, layerName, routingLayers } from '../geom/layers.js';
 import { InputError } from '../lint/load.js';
 import { buildContext } from '../lint/context.js';
 import { buildObstacles, shapeBBox, querySegment } from '../drc-lite/geometry.js';
@@ -11,6 +12,7 @@ import { pointShapeDist } from './grid.js';
 
 const TOL = 0.5;
 const r1 = (v) => G.round(v, 1);
+const oneLayer = (L) => typeof L === 'number'; // 规划里的层是层号或 'any'
 
 /**
  * 解析单个区域或区域数组（区分 4 数字矩形 [x1,y1,x2,y2] 与区域列表）。
@@ -193,7 +195,7 @@ function findChainContradictions(chains) {
     // 2. 检查同边重复段是否存在互相冲突的硬约束（不同 strict 层或不同显式线宽）
     for (const [k, items] of edgeMeta.entries()) {
       if (items.length < 2) continue;
-      const strictLayers = new Set(items.filter((x) => x.seg.strict && (x.seg.layer === 1 || x.seg.layer === 2)).map((x) => x.seg.layer));
+      const strictLayers = new Set(items.filter((x) => x.seg.strict && oneLayer(x.seg.layer)).map((x) => x.seg.layer));
       if (strictLayers.size > 1) {
         errs.push({
           path: items[1].chainId,
@@ -270,7 +272,7 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
       errors.push({ path: pathStr, code: 'BAD_POINT', message: `坐标点格式无效：${JSON.stringify(pt)}` });
       return false;
     }
-    if (pt[0] < 0 || pt[0] > W || pt[1] < 0 || pt[1] > H) {
+    if (!G.pointInBoard(pt, W, H, board.layers === 4 ? board.cornerRadius : 0)) {
       errors.push({ path: pathStr, code: 'POINT_OUT_OF_BOARD', message: `经过点 (${pt[0]}, ${pt[1]}) 超出板框范围 [0..${W}] × [0..${H}]` });
       return false;
     }
@@ -280,15 +282,12 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
   const entries = [];
 
   // 1. layers
-  const layers = {
-    1: { role: 'signal', direction: 'any', maxRunMil: null, reason: null, id: null, declared: false },
-    2: { role: 'signal', direction: 'any', maxRunMil: null, reason: null, id: null, declared: false }
-  };
+  const copper = copperLayers(design), usable = routingLayers(design);
+  const layers = Object.fromEntries(copper.map((L) => [L, { role: 'signal', direction: 'any', maxRunMil: null, reason: null, id: null, declared: false }]));
   if (planDoc.layers) {
-    for (const key of ['1', '2']) {
-      const lr = planDoc.layers[key];
-      if (!lr) continue;
+    for (const [key, lr] of Object.entries(planDoc.layers)) {
       const num = Number(key);
+      if (!copper.includes(num)) continue; // 层号不对的统一在下面报
       const id = `layers.${key}`;
       layers[num] = {
         role: lr.role || 'signal',
@@ -418,7 +417,7 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
       }
       const r = netRules.get(n);
       r.entries.push(entry);
-      if (entry.layer === 1 || entry.layer === 2) {
+      if (oneLayer(entry.layer)) {
         if (entry.strict && r.strict && r.layer !== 'any' && r.layer !== entry.layer) {
           conflicts.push({
             path: id,
@@ -651,7 +650,7 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
 
   for (const [net, r] of netRules.entries()) {
     const netPads = ctx.pads.filter((p) => p.net === net);
-    const allowedLayers = (r.strict && (r.layer === 1 || r.layer === 2)) ? [r.layer] : [1, 2];
+    const allowedLayers = (r.strict && oneLayer(r.layer)) ? [r.layer] : usable;
 
     if (locks.has(net)) {
       warnings.push({
@@ -662,7 +661,7 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
     }
 
     // (a) strict 只走单层，但网络有贴片焊盘只在另一层
-    if (r.strict && (r.layer === 1 || r.layer === 2)) {
+    if (r.strict && oneLayer(r.layer)) {
       const oppPads = netPads.filter((p) => !p.layers.includes(r.layer));
       if (oppPads.length > 0) {
         conflicts.push({
@@ -717,9 +716,9 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
       warnings.push({ path: ch.id, code: 'LOCKED_NET_HAS_CHAIN', message: `网络 ${ch.net} 已锁定（locks），连接顺序 ${ch.id} 不会重布` });
     }
     for (const seg of ch.segments) {
-      const segAllowed = (seg.strict && (seg.layer === 1 || seg.layer === 2)) ? [seg.layer] : [1, 2];
-      if (netRule && netRule.strict && (netRule.layer === 1 || netRule.layer === 2)
-        && seg.strict && (seg.layer === 1 || seg.layer === 2) && seg.layer !== netRule.layer) {
+      const segAllowed = (seg.strict && oneLayer(seg.layer)) ? [seg.layer] : usable;
+      if (netRule && netRule.strict && oneLayer(netRule.layer)
+        && seg.strict && oneLayer(seg.layer) && seg.layer !== netRule.layer) {
         conflicts.push({
           path: ch.id,
           itemId: ch.id,
@@ -727,7 +726,7 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
           message: `${ch.id} 链段 ${seg.fromId}→${seg.toId} 硬限制层 ${seg.layer}，与网络 ${ch.net} 的硬限制层 ${netRule.layer} 冲突`
         });
       }
-      if (seg.strict && (seg.layer === 1 || seg.layer === 2)) {
+      if (seg.strict && oneLayer(seg.layer)) {
         for (const pd of [seg.fromPad, seg.toPad]) {
           if (!pd.layers.includes(seg.layer)) {
             conflicts.push({
@@ -788,6 +787,16 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
     }
   }
 
+  // 没开放的内层不能设为走线硬限制，偏好只提醒。
+  const asked = [...Object.keys(planDoc.layers || {}).map((k) => [`layers.${k}`, Number(k)]),
+    ...['avoid', 'nets', 'chains'].flatMap((k) => (planDoc[k] || []).flatMap((x, i) => [x, ...(x.segments || [])].map((y) => [`${k}[${i}]`, y.layer, y.strict])))]
+    .filter(([, L]) => oneLayer(L));
+  for (const [at, L, strict] of asked) {
+    if (!copper.includes(L)) errors.push({ path: at, code: 'BAD_LAYER', message: `${at} 写了${layerName(L)}（${L}），这块板只有 ${copper.map((x) => `${x}（${layerName(x)}）`).join('、')}` });
+    else if (!usable.includes(L) && !at.startsWith('avoid')) (strict ? errors : warnings).push({ path: at, code: 'LAYER_NOT_ROUTABLE', message: `${at} 指定了${layerName(L)}，但这层没开放给自动布线（board.inner.${L}.tracks），不会用它走线` });
+  }
+
+  if (errors.length) return { ok: false, validInput: false, errors, conflicts, warnings, compiled: null };
   const compiled = {
     raw: planDoc,
     description: planDoc.description || '',
@@ -804,8 +813,8 @@ export function checkRoutePlan(planDoc, design, geometry, opts = {}) {
     softAvoidForNet,
     allowedLayersForNet(net, segRule = null) {
       const r = segRule || netRules.get(net);
-      if (r && r.strict && (r.layer === 1 || r.layer === 2)) return [r.layer];
-      return [1, 2];
+      if (r && r.strict && oneLayer(r.layer)) return [r.layer];
+      return usable;
     }
   };
 
@@ -985,18 +994,19 @@ export function evaluatePlanCompliance(design, geometry, compiledPlan, routeMeta
   // 统计每个网络各层线长、过孔数
   const netTrackStats = (net) => {
     const list = tracks.filter((t) => t.net === net && t.points && t.points.length >= 2);
-    let len1 = 0; let len2 = 0;
+    const lens = {};
+    let totalLen = 0;
     for (const t of list) {
       const l = G.polylineLength(t.points);
-      if (t.layer === 1) len1 += l;
-      else if (t.layer === 2) len2 += l;
+      lens[t.layer] = (lens[t.layer] || 0) + l;
+      totalLen += l;
     }
     const netVias = vias.filter((v) => v.net === net && v.role !== 'thermal');
-    return { tracks: list, len1, len2, totalLen: len1 + len2, vias: netVias.length };
+    return { tracks: list, lens, totalLen, vias: netVias.length };
   };
 
   // 1. layers
-  for (const lay of [1, 2]) {
+  for (const lay of Object.keys(compiledPlan.layers).map(Number)) {
     const lr = compiledPlan.layers[lay];
     if (!lr || !lr.declared) continue;
     const layTracks = tracks.filter((t) => t.layer === lay && !ctx.isGround(t.net) && t.points && t.points.length >= 2);
@@ -1067,8 +1077,8 @@ export function evaluatePlanCompliance(design, geometry, compiledPlan, routeMeta
       if (failedSet.has(net) && !blockedNets.includes(net)) {
         netIssues.push('未布通');
       }
-      if (entry.layer === 1 || entry.layer === 2) {
-        const wrongLen = entry.layer === 1 ? st.len2 : st.len1;
+      if (oneLayer(entry.layer)) {
+        const wrongLen = Object.entries(st.lens).reduce((a, [L, x]) => a + (Number(L) === entry.layer ? 0 : x), 0);
         if (entry.strict && wrongLen > 1e-6) {
           netIssues.push(`硬要求层 ${entry.layer}，但在另一层走了 ${r1(wrongLen)} mil`);
           costMil += wrongLen;
@@ -1259,7 +1269,7 @@ export function formatPlanCheck(res, planPath = '') {
   const lines = [head];
   if (res.compiled) {
     const c = res.compiled;
-    lines.push(`条目统计：层 ${[1, 2].filter((l) => c.layers[l].declared).length}、网络 ${c.netEntries.length}、连接顺序 ${c.chains.length}、避让区 ${c.avoid.length}、锁定 ${c.lockEntries.length}`);
+    lines.push(`条目统计：层 ${Object.values(c.layers).filter((x) => x.declared).length}、网络 ${c.netEntries.length}、连接顺序 ${c.chains.length}、避让区 ${c.avoid.length}、锁定 ${c.lockEntries.length}`);
   }
   if (res.errors.length) {
     lines.push('输入错误：');

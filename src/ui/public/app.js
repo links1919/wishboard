@@ -196,6 +196,22 @@ function render(next, resetText = false) {
   mark(svg, issues, active, svg.getScreenCTM().a);
   updateForm();
 }
+// 四层板在顶层、底层之间插入两个内层开关；双层板页面保持原样。
+function layerButtons() {
+  const bar = $('layers');
+  for (const b of bar.querySelectorAll('.inner')) b.remove();
+  for (const s of page.layers?.filter(s => s.net !== undefined) || []) {
+    const b = button(null, () => chooseLayer(s.id));
+    b.className = 'inner'; b.dataset.layer = s.id; b.title = s.title;
+    b.append(element('i'), s.name + ' · ' + s.use);
+    bar.insertBefore(b, bar.querySelector('[data-layer="2"]'));
+  }
+  // 换层下拉只给四层板。
+  const to = $('toLayer'), keep = to.value;
+  to.replaceChildren(new Option('顶 ↔ 底', ''), ...(page.layers || []).map(s => new Option(s.name, s.id)));
+  to.value = keep;
+  if (!page.layers && layer > 2) layer = 0;
+}
 function filter(edit = true) {
   for (const b of $('layers').children) b.setAttribute('aria-pressed', Number(b.dataset.layer) === layer);
   for (const el of stage.querySelectorAll('[data-layer], [data-ground]')) {
@@ -203,6 +219,7 @@ function filter(edit = true) {
     const hidden = layer && side && layer !== side || !$('ground').checked && el.dataset.ground === 'true';
     el.setAttribute('display', hidden ? 'none' : 'inline');
   }
+  for (const el of stage.querySelectorAll('.plane')) el.setAttribute('fill-opacity', Number(el.dataset.layer) === layer ? .1 : 0);
   if (page.place && overlay?.parentNode === svg) paintRatsnest();
   if (edit && tool === 'q') select({ type: 'filter' });
 }
@@ -437,6 +454,7 @@ async function loadBoard(updated = false, payload = null) {
   $('version').textContent = page.board.version;
   $('size').textContent = `${(page.width * 0.0254).toFixed(1)} × ${(page.height * 0.0254).toFixed(1)} mm`;
   stage.replaceChildren(svg);
+  layerButtons();
   if (!updated) fit(); else showView();
   filter(false); render(draft, !updated);
   const missing = draft.issues.flatMap((issue,i) => issue.missing.map(id => `问题 ${i+1} 的 ${id}`));

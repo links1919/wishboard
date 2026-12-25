@@ -13,6 +13,7 @@
 //      移动功能块之类的选项照常保留。这时不给“手写这条线”的兜底：手写的线同样穿不过禁布区；
 //   5. 选项 2～4 个，最后一个总是“把错误原文发给用户”。
 import * as G from '../geom/index.js';
+import { layerName } from '../geom/layers.js';
 import { passable } from './grid.js';
 import { search } from './astar.js';
 import { DX, DY, Space } from './space.js';
@@ -20,7 +21,6 @@ import { islandsOf, islandText } from './router.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const ceil5 = (v) => Math.max(5, Math.ceil(v / 5 - 1e-9) * 5);
-const LAYER_CN = { 1: '顶层', 2: '底层' };
 const MOVE_CN = { '+x': '向右', '-x': '向左', '+y': '向上', '-y': '向下' };
 const MAX_TRIES = 8;
 
@@ -182,6 +182,13 @@ export function diagnose(S, info, o = {}) {
       return out;
     }
   }
+  // 内层整层铜不是拉线拉过去的，问题只会是旁边打不下孔。
+  if (target.some((x) => x.kind === 'plane') || tree.some((x) => x.kind === 'plane')) {
+    const from = out.islands[tree.some((x) => x.kind === 'plane') ? 1 : 0];
+    out.blockages.push({ text: `${from} 附近找不到能打过孔接到${S.planes.get(net).map(layerName).join('、')}整层铜的位置`, at: null });
+    out.options = finalize(out, [], o, info, S);
+    return out;
+  }
   const arms = S.arms(copper);
   const base = { net, w: info.w, wn: info.wn, layers: info.layers, arms, neckAll: true };
   const sources = S.terminals(tree, { ...base, role: 'source' });
@@ -215,7 +222,7 @@ export function diagnose(S, info, o = {}) {
   const runs = [];
   let cur = null;
   res.nodes.forEach((nd, k) => {
-    if (passable(live[(nd.L - 1) * g.N + nd.c], code, ground)) return;
+    if (passable(live[g.off(nd.L) + nd.c], code, ground)) return;
     if (cur && cur.L === nd.L && cur.last === k - 1) { cur.nodes.push(nd); cur.last = k; } else { cur = { L: nd.L, nodes: [nd], last: k }; runs.push(cur); }
   });
   const all = S.allObs();
@@ -265,7 +272,7 @@ export function diagnose(S, info, o = {}) {
       at: p.map(r1), layer: run.L, length: r1(run.nodes.length * g.step), normal: n.map((v) => Math.round(v * 1000) / 1000),
       obstacles: obs.slice(0, 8).map((x) => ({ id: x.id, kind: x.kind, net: x.net || null, auto: !!x.auto, owner: ownerOf(S, x).id })),
       autoNets, need_mil: need, have_mil: ch.have, sides,
-      text: `(${r1(p[0])}, ${r1(p[1])}) ${LAYER_CN[run.L]}：${parts.join('；') || '（未识别）'}；${widthText}`
+      text: `(${r1(p[0])}, ${r1(p[1])}) ${layerName(run.L)}：${parts.join('；') || '（未识别）'}；${widthText}`
     });
   }
   if (!out.blockages.length) out.blockages.push({ text: '诊断搜索的路径没有穿过障碍：多半是搜索超过上限，或进出焊盘的方向受限', at: null });
@@ -327,7 +334,7 @@ function keepoutBarriers(S, info, net) {
     const og = keepoutOrigin(S, k);
     out.blockages.push({
       at: null, keepout: k.id, from: og.from, constraint: og.kind,
-      text: `${out.blockages.length ? '' : '诊断搜索（允许穿过别的铜）也找不到路：'}两个岛被${name}完全隔开（${k.layers === 'all' ? '两层' : `层 ${k.layers.join('、')}`}都不能走铜，手写走线也穿不过去）；它来自 ${og.from}（${og.kind}），工具不能修改它`
+      text: `${out.blockages.length ? '' : '诊断搜索（允许穿过别的铜）也找不到路：'}两个岛被${name}完全隔开（${k.layers === 'all' ? (S.copper.length > 2 ? '所有层' : '两层') : `层 ${k.layers.join('、')}`}都不能走铜，手写走线也穿不过去）；它来自 ${og.from}（${og.kind}），工具不能修改它`
     });
     asks.push(`${name}隔开，它来自 ${og.from}（${og.kind}）`);
   }

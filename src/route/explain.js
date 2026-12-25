@@ -2,7 +2,9 @@
 // 代价口径直接复用 astar.js 的 cellPenalties / viaBodyPenalty 与 post.js 的步长采样方式，
 // 保证解释明细之和与 A* 搜索及优化轮使用的代价完全一致。
 import * as G from '../geom/index.js';
+import { INNER_LAYERS, layerName } from '../geom/layers.js';
 import { InputError } from '../lint/load.js';
+import { linkVia } from '../lint/netgraph.js';
 import { inspectTeeJunctions } from '../lint/routing-beauty.js';
 import { cellPenalties, viaBodyPenalty, search, NONE } from './astar.js';
 import { buildPieces, mergeCollinear, segDir } from './post.js';
@@ -12,7 +14,6 @@ const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const pt = (p) => [r3(p[0]), r3(p[1])];
 const ptText = (p) => `(${r1(p[0])}, ${r1(p[1])})`;
-const LAYER_CN = { 1: '顶层', 2: '底层' };
 const SKETCH_CORRIDOR = 40; // mil：相邻拐点之间局部微调的走廊半宽
 const SKETCH_SNAP_FREE = 10; // mil：空旷处拐点对网格的局部吸附半径
 const SKETCH_PAD_MATCH = 25; // mil：起止拐点匹配同网络焊盘的最大距离
@@ -35,7 +36,7 @@ export function parseSketch(raw) {
     if (atIdx >= 0) {
       coord = tok.slice(0, atIdx).trim();
       const lNum = Number(tok.slice(atIdx + 1).trim());
-      if (lNum !== 1 && lNum !== 2) throw new InputError(`--sketch 第 ${i + 1} 个拐点 "${tok}" 的层号只能是 1 或 2`);
+      if (![1, 2, ...INNER_LAYERS].includes(lNum)) throw new InputError(`--sketch 第 ${i + 1} 个拐点 "${tok}" 的层号只能是 1 或 2（四层板还可以是 15、16）`);
       layer = lNum;
     }
     const parts = coord.split(',').map((s) => s.trim());
@@ -144,6 +145,7 @@ export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
   const viaRows = [];
   let topLen = 0;
   let bottomLen = 0;
+  let innerLen = 0;
   let turnCount = 0;
 
   tracks.forEach((t, ti) => {
@@ -162,7 +164,7 @@ export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
       const len = G.dist(a, b);
       if (len < 1e-9) continue;
       tLen += len;
-      if (t.layer === 2) bottomLen += len; else topLen += len;
+      if (t.layer === 2) bottomLen += len; else if (t.layer === 1) topLen += len; else innerLen += len;
 
       const sCosts = zeroCosts();
       const d = segDir(a, b);
@@ -267,9 +269,10 @@ export function evaluateTracks(S, info, tracks, vias = [], opts = {}) {
 
   finalizeCosts(totals);
   return {
-    length_mil: r1(topLen + bottomLen),
+    length_mil: r1(topLen + innerLen + bottomLen),
     top_mil: r1(topLen),
     bottom_mil: r1(bottomLen),
+    ...(S.copper.length > 2 ? { inner_mil: r1(innerLen) } : {}),
     vias: viaRows.length,
     turns: turnCount,
     tees: teeCount,
@@ -339,14 +342,7 @@ function extractActualSubpath(S, info, tracks, vias, startAt, endAt) {
       if (nlist[i].L === nlist[j].L && G.dist(nlist[i].p, nlist[j].p) <= TOL) addEdge(nlist[i].k, nlist[j].k, 0, { kind: 'join' });
     }
   }
-  for (const v of vias) {
-    const k1 = addNode(key(1, v.at), 1, v.at);
-    const k2 = addNode(key(2, v.at), 2, v.at);
-    addEdge(k1, k2, 0.001, { kind: 'via', via: v });
-    for (const n of [...nodes.values()]) {
-      if (n.k !== k1 && n.k !== k2 && G.dist(n.p, v.at) <= TOL) addEdge(n.k, n.L === 1 ? k1 : k2, 0, { kind: 'join' });
-    }
-  }
+  for (const v of vias) linkVia({ nodes, key, addNode, addEdge }, S.copper, v.at, TOL, 0.001, { kind: 'via', via: v }, { kind: 'join' });
   if (!nodes.size) return null;
 
   const netPads = S.ctx.pads.filter((p) => p.net === info.net);
@@ -498,7 +494,7 @@ function waypointCandidates(S, info, wp, { isEndpoint, arms }) {
     const { i1, i2, j1, j2 } = g.range(wp.x - snapR, wp.y - snapR, wp.x + snapR, wp.y + snapR);
     const local = [];
     for (const L of (directLegalLayers.length ? directLegalLayers : layers)) {
-      const off = (L - 1) * g.N;
+      const off = g.off(L);
       for (let j = j1; j <= j2; j += 1) {
         for (let i = i1; i <= i2; i += 1) {
           const c = g.cell(i, j);
@@ -692,7 +688,7 @@ export function formatExplain(exp) {
   const lines = [];
   const a = exp.actual;
   lines.push(`=== 路线代价解释：网络 ${exp.net}（线宽 ${exp.width_mil} mil，允许层 [${exp.layers.join(', ')}]，过孔代价 ${exp.viaCost}${exp.sensitive ? '，敏感网络' : ''}）===`);
-  lines.push(`实际路线（全网）：总长 ${a.length_mil} mil（顶层 ${a.top_mil}、底层 ${a.bottom_mil}），走线 ${a.tracks.length} 条（${a.segments.length} 段），换层过孔 ${a.vias} 个，转角 ${a.turns} 个，总代价 ${a.costs.total}`);
+  lines.push(`实际路线（全网）：总长 ${a.length_mil} mil（顶层 ${a.top_mil}${a.inner_mil !== undefined ? `、内层 ${a.inner_mil}` : ''}、底层 ${a.bottom_mil}），走线 ${a.tracks.length} 条（${a.segments.length} 段），换层过孔 ${a.vias} 个，转角 ${a.turns} 个，总代价 ${a.costs.total}`);
   lines.push('  每段明细：');
   a.segments.forEach((s, i) => {
     const pens = [];
@@ -704,7 +700,7 @@ export function formatExplain(exp) {
     if (s.costs.turn) pens.push(`转角 ${s.costs.turn}`);
     if (s.costs.diagonal) pens.push(`斜走 ${s.costs.diagonal}`);
     if (s.costs.neck) pens.push(`收窄 ${s.costs.neck}`);
-    lines.push(`    #${i + 1} 层 ${s.layer}（${LAYER_CN[s.layer] || s.layer}）${ptText(s.from)}→${ptText(s.to)} 长 ${s.length_mil} mil（${s.direction}，宽 ${s.width} mil）代价 ${s.costs.total}${pens.length ? `［${pens.join('，')}］` : ''}`);
+    lines.push(`    #${i + 1} 层 ${s.layer}（${layerName(s.layer)}）${ptText(s.from)}→${ptText(s.to)} 长 ${s.length_mil} mil（${s.direction}，宽 ${s.width} mil）代价 ${s.costs.total}${pens.length ? `［${pens.join('，')}］` : ''}`);
   });
   if (a.viaList.length) {
     lines.push(`  过孔（${a.viaList.length} 个）：${a.viaList.map((v) => `${ptText(v.at)} 代价 ${v.via}${v.viaBody ? ` + 本体罚分 ${v.viaBody}` : ''}`).join('；')}`);
@@ -713,7 +709,7 @@ export function formatExplain(exp) {
   const fmtBreakdown = (label, r) => {
     const c = r.costs;
     lines.push(`  ${label}代价明细：`);
-    lines.push(`    基础线长：${c.base}（总长 ${r.length_mil} mil，顶层 ${r.top_mil} / 底层 ${r.bottom_mil}）`);
+    lines.push(`    基础线长：${c.base}（总长 ${r.length_mil} mil，顶层 ${r.top_mil}${r.inner_mil !== undefined ? ` / 内层 ${r.inner_mil}` : ''} / 底层 ${r.bottom_mil}）`);
     lines.push(`    过孔代价：${c.via}（${r.vias} 个）`);
     lines.push(`    底层罚分：${c.bottom}`);
     lines.push(`    板边罚分：${c.edge}（近边 ${c.edgeNear} + 平行板边 ${c.edgeParallel}）`);
