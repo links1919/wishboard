@@ -2,24 +2,27 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="icon" href="icon.svg"><title>WishBoard · 原理图</title><link rel="stylesheet" href="app.css"><script defer src="live.js"></script><script defer src="jury.js"></script><script defer src="sch.js"></script>
+  <link rel="icon" href="icon.svg"><title>WishBoard · 原理图</title><link rel="stylesheet" href="app.css"><script defer src="live.js"></script><script defer src="jury.js"></script><script defer src="paper.js"></script><script defer src="sch.js"></script>
 </head>
 <body class="sch">
 <header>
   <button id="back">← 返回</button><img class="logo" src="icon.svg" alt="">
-  <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开原理图…</h1><span id="version"></span>
+  <h1 id="title">正在打开原理图…</h1>
+  <nav id="five" aria-label="原理图和画板五步"></nav>
   <div id="ai" role="status">正在连接</div>
-  <button id="stopAI" hidden>停止</button><button id="linkAI">连接 AI</button>
+  <button id="linkAI">连接 AI</button>
 </header>
 <dialog id="settings">
   <form id="connection">
     <h2>连接本机 AI</h2>
-    <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-    <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
-    <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
-    <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
-    <label>暂停确认<select id="pause"><option value="end">一口气画完原理图和 PCB，交付前停（推荐）</option><option value="key">原理图和摆放好也各停一次</option><option value="all">每步都停</option></select></label>
-    <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+    <div class="config">
+      <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+      <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
+      <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
+      <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+      <label>暂停确认<select id="pause"><option value="end">一口气画完原理图和 PCB，交付前停（推荐）</option><option value="key">原理图和摆放好也各停一次</option><option value="all">每步都停</option></select></label>
+      <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+    </div>
     <p>完全访问：AI 可以在这台电脑上运行命令和读写文件，不再逐条询问，请只用于你信任的工程。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。</p>
     <p>连接后 AI 会按需求画原理图，之后你发消息或点确认它就接着做，都会消耗你的 AI 额度。每次新开对话，要求和取舍记在板子的 笔记.md 里。工作目录：</p>
     <small id="paths"></small>
@@ -33,13 +36,13 @@
   <p id="impactError" role="alert"></p>
   <div class="row"><button type="button" id="impactNo">先不带</button><button type="button" id="impactYes" class="primary">确认带过去</button></div>
 </dialog>
-<nav id="five" aria-label="原理图和画板五步"></nav>
 <main>
   <section class="board">
-    <nav aria-label="比较与视图">
+    <nav class="bar" aria-label="比较与视图">
+      <span id="version"></span>
       <div id="layers" role="group" aria-label="比较"><button data-against="" aria-pressed="true">只看这一版</button><button data-against="from" aria-pressed="false">和上一版比</button><button data-against="confirmed" aria-pressed="false">和已确认版比</button></div>
       <span id="legend" hidden><i class="new"></i>新增 <i class="mod"></i>改动 <i class="del"></i>删除</span>
-      <select id="pages" aria-label="页" hidden></select>
+      <label id="pagePicker" hidden>图页<select id="pages"></select></label>
       <button id="export">导出 .epro2</button>
     </nav>
     <div id="canvas">
@@ -56,22 +59,43 @@
     </footer>
   </section>
   <aside>
-    <div id="activity" hidden role="status"></div>
-    <section id="gate"></section>
-    <section id="jury" aria-label="陪审团的意见" hidden></section>
-    <section id="diff" hidden><h2>改了什么 <small id="diffWith"></small></h2><div id="diffText"></div></section>
-    <details id="spent" hidden><summary></summary><ol></ol></details>
-    <details id="said" hidden open><summary>和 AI 的对话 <span id="saidTotal"></span></summary><ol id="saidList"></ol></details>
-    <section id="checks"></section>
-    <details id="versions" open><summary>版本 <span id="total"></span></summary><ol id="versionList"></ol></details>
+    <section id="now" aria-label="现在">
+      <button id="stopAI" hidden>停止</button>
+      <button id="connectNow" hidden>连接 AI</button>
+      <div id="activity" hidden role="status"></div>
+      <div id="decision"></div>
+      <button id="messages" hidden></button>
+    </section>
+    <nav id="tabs" role="tablist" aria-label="看板详情" hidden>
+      <button id="checkTab" role="tab" aria-controls="checksPage">检查 <span></span></button>
+      <button id="versionTab" role="tab" aria-controls="versionPage">版本 <span id="total"></span></button>
+      <button id="juryTab" role="tab" aria-controls="juryPage">陪审团 <span></span></button>
+      <button id="chatTab" role="tab" aria-controls="chatPage">对话 <span></span></button>
+    </nav>
+    <div id="feed">
+      <div id="checksPage" role="tabpanel" aria-labelledby="checkTab" tabindex="0" hidden>
+        <section id="checks"></section>
+      </div>
+      <div id="versionPage" role="tabpanel" aria-labelledby="versionTab" tabindex="0" hidden>
+        <section id="diff" hidden><h2>改了什么 <small id="diffWith"></small></h2><div id="diffText"></div></section>
+        <details id="versions" open><summary>版本</summary><ol id="versionList"></ol></details>
+      </div>
+      <div id="juryPage" role="tabpanel" aria-labelledby="juryTab" tabindex="0" hidden>
+        <section id="jury" aria-label="陪审团的意见" hidden></section>
+      </div>
+      <div id="chatPage" role="tabpanel" aria-labelledby="chatTab" tabindex="0">
+        <details id="said" hidden open><summary>和 AI 的对话 <span id="saidTotal"></span></summary><ol id="saidList"></ol></details>
+        <p class="emptyChat">还没有对话。可以在下方告诉 AI 你的要求。</p>
+        <details id="spent" hidden><summary></summary><ol></ol></details>
+      </div>
+    </div>
     <form id="ask">
       <div id="picked" hidden></div>
       <div id="waiting" hidden></div>
       <div class="composer">
         <textarea id="text" rows="3" maxlength="1000" placeholder="想让 AI 怎么画、怎么改？可以先在图上点选" aria-label="给 AI 的要求"></textarea>
-        <small id="counter">0 / 1000</small>
       </div>
-      <button id="send" disabled>告诉 AI</button>
+      <div class="sendbar"><small id="counter"></small><button id="send" disabled>告诉 AI</button></div>
     </form>
   </aside>
 </main>

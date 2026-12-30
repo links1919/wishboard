@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const stage = $('stage'), text = $('text');
 const picks = { refs:new Set(), nets:new Set() };
-let sch, sheet, svg, view, home, zoom = 1, watching, against = '', drag, noticeTimer, stepStamp, finalReport, forceNext = false, busy = false;
+let sch, sheet, svg, view, home, zoom = 1, watching, against = '', drag, noticeTimer, stepStamp, forceNext = false, busy = false;
 
 async function api(route, data) {
   const response = await fetch(route, data ? { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(data) } : {});
@@ -77,8 +77,10 @@ function paintPicks() {
   }
   bar.hidden = !chips.length;
   bar.replaceChildren(...chips.map(([kind, id, label, tip]) => {
-    const b = button(label + ' ×', () => { picks[kind].delete(id); paintPicks(); });
-    b.title = tip || '';
+    const b = button('', () => { picks[kind].delete(id); paintPicks(); });
+    b.append(element('span', label), ' ×');
+    b.title = tip ? label + ' · ' + tip : label;
+    b.setAttribute('aria-label', '移除 ' + label);
     return b;
   }));
 }
@@ -147,6 +149,7 @@ const rowOf = v => sch.versions.find(x => x.v === v);
 const other = () => against === 'from' ? rowOf(watching)?.from : against === 'confirmed' ? sch.confirmed : null;
 async function load(v, keep = false) {
   watching = v;
+  if (against && (other() === v || !other())) against = '';
   const next = await api('sheet', { v, against:other() || undefined, page:sheet?.pages.includes($('pages').value) ? $('pages').value : undefined });
   if (watching !== v) return;
   sheet = next;
@@ -157,12 +160,30 @@ async function load(v, keep = false) {
   svg.removeAttribute('width'); svg.removeAttribute('height');
   const [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
   home = { x, y, w, h };
+  svg.classList.add('paper');
+  colorSheet(svg);
+  // 原始图框可能比按内容生成的纸张大。坐标内移，给放大的字留出上下边距。
+  const ticks = svg.querySelectorAll(':scope > text[fill="#888"][x]');
+  for (const tick of ticks) {
+    if (tick.getAttribute('text-anchor') === 'middle') {
+      const inset = tick.textContent.length * 5;
+      tick.setAttribute('x', Math.max(x+inset, Math.min(x+w-inset, Number(tick.getAttribute('x')))));
+      tick.setAttribute('y', Number(tick.getAttribute('y')) < y+h/2 ? y+20 : y+h-9);
+    } else {
+      tick.setAttribute('x', tick.getAttribute('text-anchor') === 'start' ? x+6 : x+w-6);
+    }
+  }
   if (sheet.title) {
     const [x1, y1, x2, y2] = sheet.title, g = shape('g', { class:'titleBlock', 'pointer-events':'none' });
     g.append(shape('rect', { x:x1, y:y1, width:x2 - x1, height:y2 - y1 }), shape('text', { x:(x1 + x2) / 2, y:(y1 + y2) / 2, 'text-anchor':'middle' }, '标题栏，这里不放器件'));
     // 放在底色和网格上面、器件下面。
-    svg.querySelector('[data-net],[data-ref]')?.before(g) ?? svg.append(g);
+    svg.insertBefore(g, svg.querySelector(':scope > :is(polygon,polyline,g,text[transform])'));
   }
+  for (const tick of ticks) svg.append(tick);
+  const clip = shape('clipPath', {id:'sheetBounds'}), content = shape('g', {'clip-path':'url(#sheetBounds)'});
+  clip.append(shape('rect', {x,y,width:w,height:h}));
+  while (svg.firstChild) content.append(svg.firstChild);
+  svg.append(clip,content);
   stage.replaceChildren(svg);
   const blank = !sheet.shown.length && !sheet.svg.includes('data-removed');
   if (blank) {
@@ -174,7 +195,7 @@ async function load(v, keep = false) {
   if (old) { ({ view, zoom } = old); moveView(); } else fit();
   for (const ref of picks.refs) if (!sheet.shown.some(p => p.ref === ref)) picks.refs.delete(ref);
   for (const net of picks.nets) if (!Object.hasOwn(sheet.nets, net)) picks.nets.delete(net);
-  $('pages').hidden = sheet.pages.length < 2;
+  $('pagePicker').hidden = sheet.pages.length < 2;
   $('pages').replaceChildren(...sheet.pages.map(p => new Option(p, p, false, p === sheet.page)));
   $('size').value = sheet.shown.length + ' 个器件 · ' + Object.keys(sheet.nets).length + ' 个网络';
   forceNext = false;
@@ -184,23 +205,30 @@ async function load(v, keep = false) {
 
 // ---------------------------------------------------------------- 右侧
 function paintBar() {
-  const bar = $('five'), here = button('原理图', () => load(sch.current));
+  const bar = $('five'), here = button('原理图', () => act(() => load(sch.current)));
   here.setAttribute('aria-pressed', true);
-  here.append(element('small', !sch.confirmed ? '进行中' : sch.confirmed === sch.current ? '已确认' : sch.current + ' 还没带到板子'));
-  bar.replaceChildren(element('b', '画板五步'), here);
+  here.setAttribute('aria-current','step');
+  stepLabel(here, !sch.confirmed ? '进行中' : sch.confirmed === sch.current ? '已确认' : sch.current + ' 还没带到板子');
+  bar.replaceChildren(here);
   const steps = sch.board?.steps || ['看懂电路','模块落位','小件就位','模块互连','检查交付'].map(name => ({ name, state:'确认原理图后开始' }));
   steps.forEach((s, i) => {
     const tab = button((i + 1) + '  ' + s.name, () => act(async () => { const { url, step } = await api('goto', { n:i + 1 }); location.assign(url + '#' + step); }));
     tab.disabled = !sch.board || s.state === '跳过';
-    if (sch.board) tab.append(element('small', s.state)); else tab.title = s.state;
+    stepLabel(tab, s.state);
+    if (!sch.board) tab.querySelector('small').remove();
     bar.append(tab);
   });
 }
 function paintGate() {
-  const gate = $('gate'), box = element('section'), current = watching === sch.current, same = sch.board && sch.confirmed === sch.current;
+  const gate = $('decision'), box = element('section'), current = watching === sch.current, same = sch.board && sch.confirmed === sch.current;
   box.className = 'confirmation';
   const errors = sheet.errors.length, empty = !sheet.parts;
-  const working = connection?.busy || connection?.queued;
+  if (current && !same && !empty) {
+    const tip = element('p');
+    tip.id = 'stepTip';
+    tip.dataset.ok = String(!errors);
+    box.append(tip);
+  }
   if (!current) {
     box.append(element('b', '正在看 ' + watching + '，当前版是 ' + sch.current), element('p', '想用回这一版就点「用这一版」，后来的版本都留着。'),
       Object.assign(button('用这一版', () => act(async () => { sch = await api('use', { v:watching }); await load(watching, true); notice('当前版换成 ' + watching); })), { className:'primary' }),
@@ -208,23 +236,28 @@ function paintGate() {
   } else if (same) {
     box.append(element('b', '板子用的就是 ' + sch.current), element('p', '要改电路就在下面告诉 AI。改好后在这里把改动带到板子，没动到的摆放和走线会保留。'));
   } else {
-    box.append(element('b', empty ? '还没有画' : working ? '已画到 ' + sch.current : errors ? '检查有 ' + errors + ' 处错误' : sch.board ? sch.current + ' 改好了，还没带到板子' : sch.current + ' 画好了，等你确认'));
-    box.append(element('p', working ? 'AI 正在画，你不用动手，新的一版会自动显示。' : empty ? '连接 AI，它就按需求开始画。要补充的写在下面。' : sch.board ? '先看看改了什么，带过去之前会列出对摆放和走线的影响。' : '核对电路和器件，没问题就确认，AI 会接着整理第 1 步。'));
-    if (sch.waiting.length && !working) box.append(element('p', '你还有 ' + sch.waiting.length + ' 条要求没有处理，现在确认就不等它们了。'));
+    box.append(element('b', empty ? '还没有画' : errors ? '检查有 ' + errors + ' 处错误' : sch.board ? sch.current + ' 改好了，还没带到板子' : sch.current + ' 画好了，等你确认'));
+    box.append(element('p', empty ? '在下方补充要求，告诉 AI 怎么画。'
+      : errors ? '点下面的错误看在哪里，也可以让 AI 来改。'
+      : sch.board ? '带过去之前，会先列出对摆放和走线的影响。'
+      : '核对电路和器件，确认后 AI 接着画板子。'));
+    if (!empty && sch.waiting.length) box.append(element('p', '现在确认将跳过 ' + sch.waiting.length + ' 条待处理要求。'));
     const go = button(errors && forceNext ? '还有 ' + errors + ' 处错误，仍然确认' : sch.board ? '确认，把改动带到板子' : '确认原理图，开始画 PCB', submit);
     go.id = 'passStep';
-    go.dataset.blocked = String(empty);
-    go.disabled = empty || !!working;
+    if (errors) go.dataset.errors = String(errors);
     go.classList.toggle('warn', !!errors && forceNext);
-    box.append(go);
+    if (!empty) box.append(go);
   }
   gate.replaceChildren(box);
+  paintTip();
+  juryNote();
 }
 async function submit() {
   const errors = sheet.errors.length;
   if (errors && !forceNext) { forceNext = true; paintGate(); return notice('检查还有 ' + errors + ' 处错误，要带着错误继续就再点一次'); }
   if (!sch.board) return act(pass);
   await act(async () => {
+    $('passStep').dataset.sending = 'true';
     $('passStep').disabled = true;
     $('passStep').textContent = '正在算对板子的影响…';
     try {
@@ -242,7 +275,11 @@ async function pass() {
   location.assign(url + '#' + step);
 }
 function paintChecks() {
-  const box = $('checks'), rows = [];
+  const box = $('checks'), rows = [], advice = element('details');
+  advice.open = !!box.querySelector('details[open]');
+  advice.append(element('summary',sheet.advice.length + ' 条提醒'));
+  box.dataset.failed = sheet.errors.length || '';
+  box.dataset.empty = String(!sheet.parts);
   for (const [items, kind] of [[sheet.errors, 'unmet'], [sheet.advice, 'tip']]) for (const i of items) {
     const b = button(i.text, () => act(async () => {
       if (i.page && i.page !== sheet.page) { $('pages').value = i.page; await load(watching, true); }
@@ -253,11 +290,13 @@ function paintChecks() {
     }));
     b.className = kind;
     b.title = i.at ? '点一下定位' : '';
-    rows.push(b);
+    if (kind === 'tip') advice.append(b); else rows.push(b);
   }
-  const head = element('h2', '检查 ');
-  head.append(element('small', !sheet.parts ? '画了以后自动检查' : sheet.errors.length ? sheet.errors.length + ' 处错误，' + sheet.advice.length + ' 条提醒' : sheet.advice.length ? '没有错误，' + sheet.advice.length + ' 条提醒（可以不管）' : '没有发现问题'));
-  box.replaceChildren(head, ...(sheet.parts ? rows : []));
+  if (!sheet.parts) return box.replaceChildren(element('small','画了以后自动检查'));
+  const head = element('h2',sheet.errors.length ? sheet.errors.length + ' 处错误' : sheet.advice.length ? '没有错误' : '没有发现问题');
+  head.className = sheet.errors.length ? 'worse' : 'met';
+  box.replaceChildren(head, ...rows);
+  if (sheet.advice.length) box.append(advice);
 }
 function paintVersions() {
   $('total').textContent = sch.versions.length;
@@ -276,7 +315,11 @@ function paintVersions() {
       const more = element('details');
       more.dataset.v = x.v;
       more.open = opened.has(x.v);
-      more.append(element('summary', '做了 ' + x.did.length + ' 步'), ...x.did.map(s => element('div', s)));
+      more.append(element('summary', '做了 ' + x.did.length + ' 步'), ...x.did.map(s => {
+      const row = element('div', s);
+      row.className = s.startsWith('加了：') ? 'new' : s.startsWith('删了：') ? 'del' : /^(改了|挪了|网络)/.test(s) ? 'mod' : '';
+      return row;
+    }));
       li.append(more);
     }
     return li;
@@ -284,12 +327,14 @@ function paintVersions() {
 }
 function paint() {
   const note = stage.querySelector('.blankNote');
-  if (note) note.lastChild.textContent = connection?.connected ? 'AI 交出第一版后，这里会自动显示。' : '点右上角「连接 AI」，它会按需求画出第一版。';
+  if (note) note.lastChild.textContent = !connection?.connected ? '点「连接 AI」，让它按需求画出第一版。'
+    : connection.busy || connection.queued ? 'AI 正在画，交出第一版后会自动显示。' : '在右栏写下要求，点「告诉 AI」开始画。';
   document.title = sch.name + ' · 原理图';
   $('title').textContent = sch.name;
   $('version').textContent = watching;
   const row = rowOf(watching);
   $('hint').textContent = watching + (watching === sch.current ? ' · 当前版' : ' · 旧版') + (row?.note ? ' · ' + row.note : '');
+  $('hint').title = $('hint').textContent;
   const with_ = other();
   for (const b of $('layers').children) {
     const base = b.dataset.against === 'from' ? row?.from : b.dataset.against === 'confirmed' ? sch.confirmed : '-';
@@ -300,20 +345,29 @@ function paint() {
   $('legend').hidden = $('diff').hidden = !with_ || !sheet.against;
   if (sheet.against) {
     $('diffWith').textContent = sheet.against + ' → ' + watching;
-    $('diffText').replaceChildren(...sheet.diff.split('\n').map(s => element('div', s)));
+    $('diffText').replaceChildren(...sheet.diff.split('\n').map(s => {
+      const row = element('div', s);
+      row.className = s.startsWith('加了：') ? 'new' : s.startsWith('删了：') ? 'del' : /^(改了|挪了|网络)/.test(s) ? 'mod' : '';
+      return row;
+    }));
   }
-  paintBar(); paintGate(); paintChecks(); paintVersions(); paintWaiting();
+  paintBar(); paintGate(); paintChecks(); paintVersions(); paintWaiting(); syncTabs([]);
+  liveState = connectionState(connection);
 }
 function paintWaiting() {
   const box = $('waiting'), rows = connection?.busy || connection?.queued ? [] : sch.waiting;
   box.hidden = !rows.length;
   if (!rows.length) return box.replaceChildren();
-  box.replaceChildren(element('span', rows.length + ' 条要求在等 AI。连接 AI 后它会接着做，也可以自己贴给别的 AI。'),
+  const pending = element('span', rows.length + ' 条要求在等 AI · ' + rows.at(-1).text);
+  pending.title = rows.map(row => row.text).join('\n');
+  box.replaceChildren(pending,
     button('复制给 AI', () => act(async () => { await navigator.clipboard.writeText((await api('copy', {})).text); notice('已复制，粘贴给这台电脑上的 AI'); })),
-    button('撤回最后一条', () => act(async () => { sch = await api('withdraw', { id:sch.waiting.at(-1).id }); paintWaiting(); })));
+    button('撤回最后一条', () => act(async () => { sch = await api('withdraw', { id:sch.waiting.at(-1).id }); paintWaiting(); paintGate(); })));
 }
 
 // ---------------------------------------------------------------- 刷新和按钮
+let liveState;
+const connectionState = s => [s.busy, s.queued, s.connected].join();
 async function refresh() {
   let data;
   try { data = await api('state'); } catch {
@@ -323,11 +377,14 @@ async function refresh() {
   }
   const { live, sch:next, jury } = data;
   $('ai').classList.remove('closed');
-  if (!live.connected) { document.body.classList.add('away'); $('ai').textContent = 'AI 没连，要求会先存着'; }
-  const before = sch, was = connection && [connection.busy, connection.queued, connection.connected].join();
+  if (!live.connected) document.body.classList.add('away');
+  const before = sch;
   sch = next;
   paintLive(live);
-  if (sheet) paintJury(jury);
+  if (sheet) {
+    paintJury(jury);
+    syncTabs([]);
+  }
   const born = before && !before.board && sch.board;
   // 一口气画完时 AI 自己过了第 0 步，页面跟着去看板。
   if (born && !busy) return act(async () => { const { url, step } = await api('goto', { n:sch.board.step }); location.assign(url + '#' + step); });
@@ -337,7 +394,7 @@ async function refresh() {
     const first = !sheet.shown.length;
     await act(() => load(sch.current, !first));
     notice('AI 交了新的一版 ' + sch.current);
-  } else if (JSON.stringify(before) !== JSON.stringify(sch) || was !== [live.busy, live.queued, live.connected].join()) {
+  } else if (JSON.stringify(before) !== JSON.stringify(sch) || liveState !== connectionState(live)) {
     if (moved) notice('有新的一版 ' + sch.current + '，你在看的是 ' + watching);
     paint();
   }
@@ -348,7 +405,14 @@ function wire() {
   $('plus').onclick = () => scaleBy(1.25);
   $('minus').onclick = () => scaleBy(1 / 1.25);
   $('pages').onchange = () => act(() => load(watching));
-  for (const b of $('layers').children) b.onclick = () => act(() => { against = b.dataset.against; return load(watching, true); });
+  for (const b of $('layers').children) b.onclick = () => act(async () => {
+    against = b.dataset.against;
+    await load(watching, true);
+    if (against) {
+      selectTab($('versionTab'));
+      $('versionPage').scrollTop = 0;
+    }
+  });
   $('export').onclick = () => act(async () => {
     const res = await fetch('export', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ v:watching }) });
     if (!res.ok) throw Error((await res.json()).error);
@@ -359,7 +423,7 @@ function wire() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     notice('已导出 ' + watching + '，可以在嘉立创 EDA 专业版里打开');
   });
-  const typed = () => { $('counter').textContent = text.value.length + ' / 1000'; $('send').disabled = !text.value.trim(); };
+  const typed = () => { $('counter').textContent = text.value.length ? text.value.length + ' / 1000' : ''; $('send').disabled = !text.value.trim(); };
   text.oninput = typed;
   text.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('ask').requestSubmit(); };
   $('ask').onsubmit = e => {
@@ -370,7 +434,7 @@ function wire() {
       sch = await api('send', { text:text.value, refs:[...picks.refs], nets:[...picks.nets] });
       text.value = '';
       picks.refs.clear(); picks.nets.clear();
-      typed(); paintPicks(); paintWaiting();
+      typed(); paintPicks(); paintWaiting(); paintGate();
       notice(connection?.connected ? '已告诉 AI' : '已存下，连接 AI 后它会接着做');
     });
   };
@@ -386,9 +450,10 @@ async function init() {
   initLive(); gestures(); wire();
   const data = await api('state');
   sch = data.sch;
+  if (!data.live.connected) document.body.classList.add('away');
   paintLive(data.live);
   await load(sch.current);
   await refresh();
   setInterval(refresh, 1200);
 }
-init().catch(e => { $('title').textContent = '无法打开原理图'; notice(e.message); });
+if (document.body.classList.contains('sch')) init().catch(e => { $('title').textContent = '无法打开原理图'; notice(e.message); });

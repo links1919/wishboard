@@ -67,7 +67,7 @@ function picture(side, data, after) {
   }
   if (after) for (const r of data.boxes) {
     const [x,y] = xy(r.x1,r.y2);
-    image.append(vector('rect', { x,y, width:r.x2-r.x1, height:r.y2-r.y1, fill:'none', stroke:'#9e4b11',
+    image.append(vector('rect', { x,y, width:r.x2-r.x1, height:r.y2-r.y1, fill:'none', stroke:'var(--pick)',
       'stroke-width':2, 'stroke-dasharray':'5 4', 'vector-effect':'non-scaling-stroke' }));
   }
   return image;
@@ -80,18 +80,27 @@ function syncActions() {
   }
 }
 function setComparison(on) {
-  $('tools').hidden = $('toolOptions').hidden = on; $('steps').hidden = !on;
-  for (const id of ['questions','health','connect','export','finish','confirm','enter']) $(id).disabled = on;
+  $('tools').disabled = on;
+  $('editor').disabled = on;
+  $('steps').hidden = !on;
+  document.body.classList.toggle('comparingBoard', on);
   stage.classList.toggle('comparing', on);
   document.querySelectorAll('.stats').forEach(el => el.remove());
   syncActions();
 }
 async function exitComparison() {
   if (!comparing) return;
+  const original = comparing.original;
   comparing = null; setComparison(false);
-  await loadBoard(true, { ...page, draft }); setTool('q'); fit();
+  await loadBoard(true, { ...page, draft });
+  setTool('q');
+  view = original.view;
+  zoom = original.zoom;
+  showView();
 }
 async function showStep(m, no) {
+  if (sketch) return notice('请先回到正式版再看对比');
+  const expanded = $('history').querySelector('.stats')?.open;
   const entries = m.response.options || m.response.issues;
   const data = no ? await compareData(m,no) : comparing.data;
   const article = [...$('history').children].find(el => el.dataset.id === m.id);
@@ -99,9 +108,9 @@ async function showStep(m, no) {
   stage.onpointercancel(); setTool('q');
   const before = picture(data.before,data,false);
   svg = picture(data.after,data,true);
-  comparing = { ...responseKey(m), no, data, before, decided: !!m.decision };
+  comparing = { original: comparing?.original || { view: { ...view }, zoom }, ...responseKey(m), no, data, before, decided: !!m.decision };
   setComparison(true);
-  const details = element('details'); details.className = 'stats';
+  const details = element('details'); details.className = 'stats'; details.open = !!expanded;
   details.append(element('summary', '完整数字 · 改前 → 改后'), element('p',data.summary));
   for (const n of data.numbers) {
     const item = element('div', `${n.label}：${n.a} → ${n.b}`);
@@ -132,10 +141,12 @@ async function showStep(m, no) {
     const r = stage.getBoundingClientRect();
     split(position = Math.max(1,Math.min(99,(e.clientX-r.left)*100/r.width)));
   };
+  hold.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') split(100); };
+  hold.onkeyup = hold.onblur = () => split(position);
   hold.onpointerdown = e => { hold.setPointerCapture(e.pointerId); split(100); };
   hold.onlostpointercapture = () => split(position);
   steps.append(hold, button('退出对比', () => enqueue(exitComparison)));
-  stage.replaceChildren(svg, before, divider); split(position);
+  mountBoard(svg, before, divider); split(position);
   $('actionHint').textContent = '左侧改前 · 右侧改后 · 拖动分隔线';
   hint(no ? data.summary : '改前 ' + m.base + ' · 高亮处是本次改动的位置');
   filter(false); focusSelection(data.bounds);
@@ -151,6 +162,7 @@ function question(message, choices, input = false) {
       if (input && !field.value.trim()) { field.focus(); return; }
       dialog.close(input ? field.value : value);
     }));
+    buttons.firstElementChild.className = 'primary';
     buttons.append(button('取消', () => dialog.close())); dialog.append(buttons);
     dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue); };
     document.body.append(dialog); dialog.showModal();

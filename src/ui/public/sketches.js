@@ -1,5 +1,5 @@
 'use strict';
-// AI 的草稿：画布上方一条时间轴。只换画布上的图，正式板的数据一直不动；在草稿上点器件、写一句话发给 AI。
+// AI 的草稿：画布下方一条时间轴。只换画布上的图，正式板的数据一直不动；在草稿上点器件、写一句话发给 AI。
 // sketch.mode：auto 正式板还空着，自动跟最新；live 用户要跟最新；still 停在这一版。
 let sketch = null, sketchInfo, sketchBoard, sketchList = [], sketchRev, sketchAim = 0, sketchQuiet = false, sketchPlaying = null;
 const sketchPages = new Map();
@@ -32,15 +32,19 @@ async function showSketch(no, mode) {
     sketch = { no, routes: row.routes, mode, data, board: sketch?.board || svg, refs: new Set([...sketch?.refs || []].filter(ref => ids.has(ref))) };
     svg = image;
     document.body.classList.add('sketching');
-    stage.replaceChildren(svg);
+    paintTip();
+    mountBoard(svg);
+    updateTabs();
     showView(); filter(false); paintSketchPicks(); paintSketchBar();
-    hint('正式板没有动。点器件选中，可以多选，写一句话告诉 AI');
+    hint('正式板没有动，点器件可以提意见');
   });
 }
 // 换回正式板。由 loadBoard 在换图之前调用。
 function dropSketch() {
+  const wasSketch = !!sketch;
   sketch = null; sketchAim = 0; sketchPlaying = null;
   document.body.classList.remove('sketching');
+  if (wasSketch) { updateTabs(); paintSketchBar(); paintTip(); }
 }
 const leaveSketch = () => enqueue(async () => {
   if (!sketch) return;
@@ -73,11 +77,16 @@ function paintSketchBar() {
   const bar = $('sketchBar'), info = sketchInfo, on = !!sketchAim;
   bar.hidden = !info || !!comparing;
   $('sketchAsk').hidden = !sketch;
+  $('tools').disabled = !!(sketch || comparing);
   if (bar.hidden) return;
   const row = sketchRow(sketchAim), at = sketchList.indexOf(row), text = $('sketchLabel');
-  text.replaceChildren(row ? [sketch ? '' : '正在取图…', '第 ' + row.no + ' 版 / 共 ' + info.last + ' 版', sketchClock(row.at), row.cross === undefined ? '' : '交叉 ' + row.cross,
-    row.vias == null ? '' : '过孔 ' + row.vias, row.missing ? row.missing + ' 个没摆' : ''].filter(Boolean).join(' · ') : '共 ' + info.last + ' 版');
-  if (row?.errors) { const bad = element('em', ' · ' + row.errors + ' 处错误'); bad.className = 'worse'; text.append(bad); }
+  text.replaceChildren(row ? [sketch ? '' : '正在取图…', '第 ' + row.no + ' 版 / 共 ' + info.last + ' 版', sketchClock(row.at), row.cross == null ? '' : '交叉 ' + row.cross,
+    row.vias == null ? '' : '过孔 ' + row.vias, row.missing ? '没摆 ' + row.missing : ''].filter(Boolean).join(' · ') : '共 ' + info.last + ' 版');
+  if (row?.errors) {
+    const bad = element('em', row.errors + ' 处错误');
+    bad.className = 'worse';
+    text.append(bad);
+  }
   text.title = row ? '来源 ' + row.from + (row.open == null ? '' : '，试布 ' + row.routedFrom + '：' + (row.open ? '还有 ' + row.open + ' 个网络没连通' : '全部连通') + '，另有接地过孔 ' + row.groundVias + ' 个') : '';
   for (const id of ['sketchPrev', 'sketchSlide', 'sketchNext', 'sketchPlay']) $(id).hidden = !on;
   $('sketchSlide').max = sketchList.length - 1;
@@ -86,7 +95,7 @@ function paintSketchBar() {
   $('sketchNext').disabled = at >= sketchList.length - 1;
   $('sketchPlay').textContent = sketchPlaying ? '暂停' : '播放';
   $('sketchLive').hidden = !on || sketchAim === info.last || !!sketchPlaying;
-  $('sketchToggle').textContent = on ? '回到正式版' : '看草稿';
+  $('sketchToggle').textContent = on ? '回到正式版' : '看草稿 · ' + info.last + ' 版';
 }
 const stepSketch = (index, mode) => {
   const row = sketchList[index];

@@ -69,7 +69,7 @@ function setTool(next) {
   for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.tool === tool);
   $('widthLabel').hidden = tool !== 'w'; $('toLayerLabel').hidden = tool !== 'w' || !page.layers; $('netLabel').hidden = tool !== 'v'; $('gridLabel').hidden = tool !== 'm';
   $('actionHint').textContent = ({ q: '左键点选或框选', m: '拖动器件 · 空格旋转 · F 翻面', w: '左键定线 · 双击打孔换层 · 右键取消', v: '左键放过孔 · 右键取消' })[tool];
-  if (tool === 'q') hint('正在给问题 ' + (draft.active + 1) + ' 选东西：点一下加上，再点去掉');
+  if (tool === 'q') hint('问题 ' + (draft.active + 1) + ' · 点一下加选，再点去掉');
   paintSelection();
 }
 function editorBoard(local) {
@@ -93,11 +93,13 @@ function editorBoard(local) {
   for (const line of lines) overlay.append(pathLine(line.pair, '#976006', 3, '11 6'));
   for (const err of errors) if (err.at) overlay.append(ring(err.at, '#ed2016', 32));
   $('wires').hidden = true;
+  $('version').classList.toggle('draft',status.dirty);
   $('version').textContent = page.board.version + (status.dirty ? ' · 草稿' : unconnected.length ? ' · 未布完' : '');
   $('undo').disabled = $('save').disabled = !status.dirty;
   $('redo').disabled = !status.redo;
   $('health').textContent = '未连 ' + (lines.length || unconnected.length) + ' 处 · 间距错误 ' + errors.length + ' 处';
   $('health').classList.toggle('bad', !!errors.length);
+  $('health').classList.toggle('passed', !errors.length && !unconnected.length && !lines.length);
   $('connect').hidden = !unconnected.length;
   $('connect').textContent = '帮我连上这 ' + (lines.length || unconnected.length) + ' 根';
   $('download').hidden = !status.exportable;
@@ -165,7 +167,7 @@ function editorMove(e) {
     const pos = p.at.map((v,i) => v + drag.delta[i]);
     if (page.place && !$('ground').checked && page.info.groundNets.includes(p.net)) continue;
     const target = nearest(pos, p.net, q => drag.refs.includes(q.ref));
-    if (target) guide.append(pathLine([pos, target], '#007361', 3, '10 6'));
+    if (target) guide.append(pathLine([pos, target], 'var(--pick)', 3, '10 6'));
   }
   return true;
 }
@@ -190,7 +192,8 @@ async function preview() {
     const r = await requestEdit(drawing(at));
     if (id !== previewId) return;
     guide.replaceChildren();
-    const color = r.error ? '#ef301b' : { 2:'#1458bc', 15:'#6f7d06', 16:'#a21caf' }[wire?.layer] || '#008465';
+    const copper = { 1:'var(--copper-top)', 2:'var(--copper-bottom)', 15:'var(--copper-in1)', 16:'var(--copper-in2)' };
+    const color = r.error ? 'var(--fault)' : wire ? copper[wire.layer] : 'var(--pick)';
     for (const el of svg.querySelectorAll('.collision')) el.classList.remove('collision');
     if (r.obstacle) for (const el of svg.querySelectorAll('[data-id]')) {
       if (el.dataset.id === r.obstacle.replace(/^pad /, '')) el.classList.add('collision');
@@ -199,7 +202,7 @@ async function preview() {
       const width = +$('width').value || page.info.nets.find(n => n.net === wire.net)?.width || 10;
       guide.append(pathLine(r.points, color, width));
       const end = nearest(r.at, wire.net, p => distance(p.at, wire.origin) < 0.01);
-      if (end) guide.append(pathLine([r.at,end], '#885704', 3, '10 6'));
+      if (end) guide.append(pathLine([r.at,end], r.error ? 'var(--fault)' : 'var(--pick)', 3, '10 6'));
     } else guide.append(ring(at, color, 12));
     hint(r.error || (wire ? wireHint() : '点击放置过孔'), !!r.error);
   } catch (e) { if (id === previewId) hint(e.message, true); }
@@ -318,12 +321,13 @@ function editorInit() {
 let lastStats = null, ratsnest = null, groundDefault = false;
 function change(label, now, before, unit = '') {
   const span = element('span'), d = before == null ? 0 : now - before;
-  span.append(`${label} ${now}${unit}`);
+  span.append(`${label} ${Math.round(now)}${unit}`);
   if (before != null) {
     const e = element('em', `（${d === 0 ? '没变' : (d > 0 ? '多了 ' : '少了 ') + +Math.abs(d).toFixed(2)}）`);
     e.className = d > 0 ? 'worse' : d < 0 ? 'better' : '';
     span.append(e);
   }
+  span.title = span.textContent;
   return span;
 }
 // 飞线和错误框属于“图”，发给 AI 的图里也要有；其余编辑辅助图形在截图时去掉。
@@ -392,8 +396,9 @@ function placeBoard(local) {
   const blank = emptyBoard();
   $('health').textContent = blank ? '还没摆' : info.errors.length ? `错误 ${info.errors.length} 处` : '合法';
   $('health').classList.toggle('bad', !blank && !!info.errors.length);
+  $('health').classList.toggle('passed', !blank && !info.errors.length);
   $('wires').hidden = blank;
-  $('wires').replaceChildren('· ', change('非地飞线总长', stats.wire, before?.wire, ' mil'), '　', change('交叉', stats.cross, before?.cross));
+  $('wires').replaceChildren(change('飞线总长', stats.wire, before?.wire, ' mil'), ' · ', change('交叉', stats.cross, before?.cross));
   $('undo').disabled = !status.dirty;
   $('redo').disabled = !status.redo;
   issueIndex = 0; cycle = null;
@@ -406,12 +411,12 @@ function placeBoard(local) {
 let openProposal = false;
 // 有待采用的方案时，在确认卡里提醒，免得没看就点了确认。
 function proposalNote() {
-  const box=document.querySelector('#gate .confirmation'), old=$('seeProposal');
+  const box=$('decision').firstElementChild, old=$('seeProposal');
   if (!box || !openProposal || !page?.place) return old?.remove();
   if (old) return;
   const see=button('AI 交了一版新方案，先看看再确认 →',()=>$('activeProposal').click());
   see.id='seeProposal';
-  box.querySelector('b').after(see);
+  box.append(see);
 }
 function placeBar(info) {
   if (!page?.place || !info) return;
@@ -429,9 +434,11 @@ function placeBar(info) {
     proposal.textContent='AI 方案 '+p.seq+(p.auto?' · 已生效，查看或退回':' · 待采用');
     proposal.onclick=()=>enqueue(async()=>{
       const decide=action=>api('proposal',{...session(),seq:p.seq,action});
-      const dialog=element('dialog'), img=element('img');
-      const raw=atob((await decide('view')).image);
-      img.src=URL.createObjectURL(new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'image/svg+xml'}));
+      const dialog = element('dialog');
+      const raw = atob((await decide('view')).image);
+      const source = new TextDecoder().decode(Uint8Array.from(raw,c => c.charCodeAt(0)));
+      const img = new DOMParser().parseFromString(source,'image/svg+xml').documentElement;
+      if (img.localName !== 'svg') throw Error('方案对照图无效');
       dialog.className='proposal';
       const [why,...moves]=p.description.split(' · '), more=element('details');
       more.append(element('summary','每个器件的坐标变化'),element('div',moves.join(' · ')));
@@ -441,7 +448,7 @@ function placeBar(info) {
       row.append(accept,button('退回',()=>choose('reject')),button('关闭',()=>dialog.close()));
       dialog.append(img,element('p',why),row);
       if (moves.length) dialog.append(more);
-      dialog.onclose=()=>{URL.revokeObjectURL(img.src); dialog.remove();};
+      dialog.onclose=()=>dialog.remove();
       document.body.append(dialog); dialog.showModal();
     });
   }
@@ -454,8 +461,9 @@ function placeBar(info) {
     waiting: '等 AI 开始布线……', ready: '布线好了，可以进入布线看板',
     stale: info.canConfirm ? '摆放在布线开始之后改过：请让 AI 重新布线' : '摆放在布线开始之后改过，需要重新布线；' + info.reason
   }[info.phase];
+  $('placeState').hidden = info.phase === 'edit';
   $('placeState').textContent = { edit: '摆放中', waiting: '已确认摆放', ready: '布线好了', stale: '摆放改过了' }[info.phase];
-  $('placeNote').textContent = text;
+  $('placeNote').textContent = $('placeNote').title = text;
   $('confirm').hidden = info.phase === 'ready';
   $('confirm').disabled = !info.canConfirm || busy;
   $('confirm').textContent = info.phase === 'stale' ? '摆放确认，请 AI 重新布线' : info.phase === 'waiting' ? '等 AI 开始布线' : '摆放确认，开始布线';

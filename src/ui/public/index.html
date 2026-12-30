@@ -4,25 +4,26 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" href="icon.svg"><title>WishBoard · 看板</title><link rel="stylesheet" href="app.css"><script defer src="editor.js"></script><script defer src="compare.js"></script><script defer src="stages.js"></script><script defer src="live.js"></script><script defer src="sketches.js"></script><script defer src="jury.js"></script><script defer src="app.js"></script>
 </head>
-<body>
+<body class="workbench">
 <header>
   <button id="back">← 返回</button><img class="logo" src="icon.svg" alt="">
-  <strong>WishBoard</strong><span class="divider"></span><h1 id="title">正在打开板子…</h1><span id="version"></span>
-  <button id="health" title="逐处定位"></button><span id="wires" hidden></span><button id="connect" hidden></button>
-  <div id="download" hidden><button id="export" title="在嘉立创 EDA 里打开后，要自己重建一次铺铜">导出 .epro2</button></div>
+  <h1 id="title">正在打开板子…</h1>
+  <nav id="five" hidden aria-label="画板五步"></nav>
   <div id="ai" role="status">正在连接</div>
-  <button id="stopAI" hidden>停止</button><button id="linkAI">连接 AI</button>
+  <button id="linkAI">连接 AI</button>
 </header>
 <dialog id="settings">
   <form id="connection">
     <h2>连接本机 AI</h2>
-    <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-    <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
-    <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
-    <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
-    <label>暂停确认<select id="pause"><option value="end">一口气画完，交付前停（推荐）</option><option value="key">摆放好也停一次</option><option value="all">每步都停</option></select></label>
-    <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
-    <label title="给 AI 增加按分组代摆小件、自动整理、布局做法、布线规划和自解释提示；不改变检查结论"><span>辅助模式</span><span><input type="checkbox" id="aiArrange"> 弱模型用，强模型不用开</span></label>
+    <div class="config">
+      <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+      <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
+      <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
+      <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+      <label>暂停确认<select id="pause"><option value="end">一口气画完，交付前停（推荐）</option><option value="key">摆放好也停一次</option><option value="all">每步都停</option></select></label>
+      <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+      <label title="给 AI 增加按分组代摆小件、自动整理、布局做法、布线规划和自解释提示；不改变检查结论"><span>辅助模式</span><span><input type="checkbox" id="aiArrange"> 弱模型用，强模型不用开</span></label>
+    </div>
     <p>完全访问：AI 可以在这台电脑上运行命令和读写文件，不再逐条询问，请只用于你信任的工程。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。</p>
     <p>连接后 AI 会自动开始，一口气做到交付前停下给你确认。中途摆放和走线会实时显示，看着不对随时发话或停止。发消息、点确认都会消耗你的 AI 额度，用了多少看“这块板累计”。每次新开对话，要求和取舍记在板子的 笔记.md 里。工作目录：</p>
     <small id="paths"></small>
@@ -30,84 +31,116 @@
     <div class="row"><button type="button" id="unlink">断开连接</button><button type="button" id="cancelAI">取消</button><button class="primary">确认连接</button></div>
   </form>
 </dialog>
-<nav id="five" hidden aria-label="画板五步"></nav>
 <main>
   <section id="circuit" hidden></section>
   <section class="board">
-    <nav id="steps" hidden aria-label="对比步骤"></nav>
-    <div class="bar">
-    <nav id="tools" aria-label="编辑工具">
-      <div id="modes"><button data-tool="q" aria-pressed="true">提问题 <kbd>Q</kbd></button><button data-tool="m">移动 <kbd>M</kbd></button><button data-tool="w">布线 <kbd>W</kbd></button><button data-tool="v">过孔 <kbd>V</kbd></button></div>
-      <button id="undo" title="Ctrl+Z" disabled>撤销</button><button id="redo" title="Ctrl+Y" disabled>重做</button>
-      <button id="save" disabled>保存</button>
-    </nav>
-    <nav id="views" aria-label="图层与视图">
-      <div id="layers"><button data-layer="0" aria-pressed="true">全部图层</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
-      <label><input type="checkbox" id="ground" checked><span id="groundLabel">地过孔</span></label>
-      <label id="groupsLabel" hidden><input type="checkbox" id="groups">分组</label>
-      <button id="finish" hidden>完成</button>
-    </nav>
+    <div class="rail">
+      <fieldset id="tools" aria-label="编辑工具">
+        <div id="modes">
+          <button data-tool="q" aria-pressed="true" title="提问题 (Q)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3h14v11H9l-4 3v-3H3z M8 7a2 2 0 1 1 3 1.7L10 10m0 1.6v.1"/></svg>提问题</button>
+          <button data-tool="m" title="移动 (M)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7 5l3-3 3 3m-6 10 3 3 3-3M5 7l-3 3 3 3m10-6 3 3-3 3"/></svg>移动</button>
+          <button data-tool="w" title="布线 (W)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M6 15h3l4-4V8l2-2M2 13h4v4H2zM14 2h4v4h-4z"/></svg>布线</button>
+          <button data-tool="v" title="过孔 (V)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2a8 8 0 1 1 0 16 8 8 0 1 1 0-16M10 7a3 3 0 1 1 0 6 3 3 0 1 1 0-6"/></svg>过孔</button>
+        </div>
+        <button id="undo" title="Ctrl+Z" disabled>撤销</button><button id="redo" title="Ctrl+Y" disabled>重做</button>
+        <button id="save" disabled>保存</button>
+      </fieldset>
+      <nav id="views" aria-label="图层与视图">
+        <div id="layers"><button data-layer="0" aria-pressed="true">全部</button><button data-layer="1" aria-pressed="false"><i></i>顶层</button><button data-layer="2" aria-pressed="false"><i></i>底层</button></div>
+        <label><input type="checkbox" id="ground" checked><i></i><span id="groundLabel">地过孔</span></label>
+        <label id="groupsLabel" hidden><input type="checkbox" id="groups"><i></i>分组</label>
+      </nav>
     </div>
-    <div class="bar status">
-    <nav id="toolOptions" aria-label="当前工具的选项">
-      <label id="gridLabel" hidden>格点 <select id="grid"><option>1</option><option selected>5</option><option>10</option><option>25</option></select> mil</label>
-      <label id="widthLabel" hidden>线宽 <input id="width" type="number" min="0.001" max="1000" step="any" placeholder="按网络"> mil</label>
-      <label id="toLayerLabel" hidden title="双击或按 V 打孔后接着在哪一层画">打孔换到 <select id="toLayer"></select></label>
-      <label id="netLabel" hidden>网络 <select id="net"></select></label>
-    </nav>
-    <nav id="placebar" aria-label="摆放确认" hidden>
-      <b id="placeState"></b><span id="placeNote"></span>
-      <button id="confirm" class="primary" disabled>摆放确认，开始布线</button>
-      <button id="enter" class="primary" hidden>布线好了，进入看板</button>
-    </nav>
-    <nav id="sketchBar" aria-label="AI 的草稿" hidden>
-      <b>AI 的草稿</b><span id="sketchLabel"></span>
-      <button id="sketchPrev" title="上一版（←）" aria-label="上一版">‹</button>
-      <input type="range" id="sketchSlide" min="0" step="1" aria-label="草稿时间轴">
-      <button id="sketchNext" title="下一版（→）" aria-label="下一版">›</button>
-      <button id="sketchPlay">播放</button>
-      <button id="sketchLive" hidden>跟到最新</button><button id="sketchToggle">看草稿</button>
-    </nav>
+    <div class="bar">
+      <nav id="steps" hidden aria-label="对比步骤"></nav>
+      <div id="official">
+        <span id="version"></span>
+        <button id="health" title="逐处定位"></button><span id="wires" hidden></span><button id="connect" hidden></button>
+        <nav id="toolOptions" aria-label="当前工具的选项">
+          <label id="gridLabel" hidden>格点 <select id="grid"><option>1</option><option selected>5</option><option>10</option><option>25</option></select> mil</label>
+          <label id="widthLabel" hidden>线宽 <input id="width" type="number" min="0.001" max="1000" step="any" placeholder="按网络"> mil</label>
+          <label id="toLayerLabel" hidden title="双击或按 V 打孔后接着在哪一层画">打孔换到 <select id="toLayer"></select></label>
+          <label id="netLabel" hidden>网络 <select id="net"></select></label>
+        </nav>
+        <nav id="placebar" aria-label="摆放确认" hidden>
+          <b id="placeState"></b><span id="placeNote"></span>
+          <button id="confirm" class="primary" disabled>摆放确认，开始布线</button>
+          <button id="enter" class="primary" hidden>布线好了，进入看板</button>
+        </nav>
+      </div>
+      <nav id="sketchBar" aria-label="AI 的草稿" hidden>
+        <b>草稿，还没定</b><span id="sketchLabel"></span>
+        <button id="sketchToggle">看草稿</button>
+      </nav>
+      <div id="download" hidden><button id="export" title="在嘉立创 EDA 里打开后，要自己重建一次铺铜">导出 .epro2</button></div>
+      <button id="finish" hidden>完成</button>
     </div>
     <div id="canvas">
       <div id="stage" tabindex="-1" aria-label="布线图，单击选择，拖动框选"></div>
     </div>
     <footer>
+      <nav id="playback" aria-label="草稿回放">
+        <button id="sketchPrev" title="上一版（←）" aria-label="上一版">‹</button>
+        <button id="sketchPlay">播放</button>
+        <button id="sketchNext" title="下一版（→）" aria-label="下一版">›</button>
+        <input type="range" id="sketchSlide" min="0" step="1" aria-label="草稿时间轴">
+        <button id="sketchLive" hidden>跟到最新</button>
+      </nav>
       <div id="hint"></div>
       <div class="help"><span id="actionHint">左键点选或框选</span><span>右键 / 中键拖动平移</span><span>滚轮缩放</span><span>Esc 取消</span></div>
       <output id="size"></output>
       <div id="viewer">
-      <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
-      <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
-    </div>
+        <div class="zoom"><button id="minus" aria-label="缩小">−</button><output id="scale">100%</output><button id="plus" aria-label="放大">+</button></div>
+        <button id="fit" title="回到整板"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>整板</button>
+      </div>
     </footer>
   </section>
   <aside>
-    <div id="activity" hidden role="status"></div>
-    <details id="spent" hidden><summary></summary><ol></ol></details>
-    <details id="said" hidden open><summary>AI 说过的话 <span id="saidTotal"></span></summary><ol id="saidList"></ol></details>
-    <section id="gate" hidden></section>
-    <section id="jury" aria-label="陪审团的意见" hidden></section>
-    <details id="layoutChecks">
-      <summary>布局检查（不影响合法性）</summary>
-      <div id="layoutTotals"></div><ul id="layoutFailures"></ul>
-    </details>
-    <div class="row tabs"><button id="questions" aria-pressed="true">问题列表</button><button id="messages" aria-pressed="false">消息 <span id="total">0</span></button></div>
-    <div id="empty" hidden>还没有消息</div><div id="history" hidden aria-live="polite"></div>
-    <div id="editor">
-      <div id="scroll"><div id="issues"></div><button id="add">＋ 添加问题</button></div>
+    <section id="now" aria-label="现在">
+      <button id="stopAI" hidden>停止</button>
+      <button id="connectNow" hidden>连接 AI</button>
+      <div id="activity" hidden role="status"></div>
+      <div id="decision"></div>
+      <button id="messages" hidden></button>
+    </section>
+    <nav id="tabs" role="tablist" aria-label="看板详情" hidden>
+      <button id="checkTab" role="tab" aria-controls="checksPage">检查 <span></span></button>
+      <button id="juryTab" role="tab" aria-controls="juryPage">陪审团 <span></span></button>
+      <button id="chatTab" role="tab" aria-controls="chatPage">对话 <span></span></button>
+    </nav>
+    <div id="feed">
+      <div id="checksPage" role="tabpanel" aria-labelledby="checkTab" tabindex="0" hidden>
+        <section id="gate" hidden></section>
+        <details id="layoutChecks">
+          <summary>布局检查（不影响合法性）</summary>
+          <div id="layoutTotals"></div><ul id="layoutFailures"></ul>
+        </details>
+      </div>
+      <div id="juryPage" role="tabpanel" aria-labelledby="juryTab" tabindex="0" hidden>
+        <section id="jury" aria-label="陪审团的意见" hidden></section>
+      </div>
+      <div id="chatPage" role="tabpanel" aria-labelledby="chatTab" tabindex="0">
+        <details id="thread" hidden>
+          <summary>消息 <span id="total">0</span></summary>
+          <div id="history" aria-live="polite"></div>
+        </details>
+        <section id="said" hidden><h3>AI 说过的话 <span id="saidTotal"></span></h3><ol id="saidList"></ol></section>
+        <details id="spent" hidden><summary></summary><ol></ol></details>
+      </div>
+    </div>
+    <fieldset id="editor" aria-label="写要求">
+      <div id="scroll"><div id="issues"></div></div>
       <div id="selection">
-        <div class="row"><b id="editing"></b><span id="scope"></span><button id="clear" hidden>清空</button></div>
+        <div class="row"><button id="editing" title="定位当前问题"></button><span id="scope"></span><button id="clear" hidden>清空</button><button id="removeIssue" hidden title="删除当前问题">删除</button></div>
         <div id="counts"></div><div id="items"></div>
         <div id="locked" hidden>这是功能块里验证过的线，AI 不能直接改。</div>
         <div class="composer">
           <textarea id="text" rows="3" placeholder="想让 AI 怎么改？" aria-label="修改要求" maxlength="500"></textarea>
-          <small id="counter">0 / 500</small>
         </div>
         <div id="phrases"></div>
       </div>
-      <div class="sendbar"><button id="send" disabled>告诉 AI</button></div>
-    </div>
+      <div class="sendbar"><button id="add">＋ 添加问题</button><small id="counter"></small><button id="send" disabled>告诉 AI</button></div>
+    </fieldset>
     <section id="sketchAsk" hidden>
       <b id="sketchTitle"></b><div id="sketchPicked"></div>
       <div class="composer"><textarea id="sketchText" rows="3" placeholder="想让 AI 怎么改？" aria-label="对草稿的意见" maxlength="500"></textarea></div>

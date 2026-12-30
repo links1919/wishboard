@@ -25,7 +25,7 @@ import { createSchSession } from './sch.js';
 import { createSketches, sketchRoot } from './sketches.js';
 import { createJury } from './jury.js';
 import { hasSheet, stateOf } from '../sch/workspace.js';
-const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['sketches.js', 'text/javascript'], ['jury.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
+const assets = new Map([['', 'text/html'], ['live.js','text/javascript'], ['paper.js','text/javascript'], ['sch.js','text/javascript'], ['stages.js', 'text/javascript'], ['app.js', 'text/javascript'], ['compare.js', 'text/javascript'], ['sketches.js', 'text/javascript'], ['jury.js', 'text/javascript'], ['editor.js', 'text/javascript'], ['home.js', 'text/javascript'], ['app.css', 'text/css'], ['icon.svg', 'image/svg+xml']]);
 const secret = () => randomBytes(24).toString('hex');
 const idPattern = /^r[1-9]\d*$/;
 const maxBytes = 65536, sendLimit = 8 * 1024 ** 2;

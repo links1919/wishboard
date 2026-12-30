@@ -46,7 +46,8 @@ function showView() {
 }
 function fit() {
   zoom = 1;
-  view = { x: 0, y: 0, w: page.width + page.margin * 2, h: page.height + page.margin * 2 };
+  const border = 32, inset = page.margin - border;
+  view = { x: inset, y: inset, w: page.width + 2 * border, h: page.height + 2 * border };
   showView();
 }
 function scaleBy(factor, at = { x: view.x + view.w / 2, y: view.y + view.h / 2 }) {
@@ -55,6 +56,17 @@ function scaleBy(factor, at = { x: view.x + view.w / 2, y: view.y + view.h / 2 }
   view = { x: at.x - (at.x - view.x) * k, y: at.y - (at.y - view.y) * k, w: view.w * k, h: view.h * k };
   zoom = next;
   showView();
+}
+// 仅供页面的 CSS 引用。和临时编辑线一起从发送用的副本中移除。
+function mountBoard(image, ...siblings) {
+  const defs = vector('defs', { class: 'pcb-overlay' });
+  const pattern = vector('pattern', { id: 'errHatch', patternUnits: 'userSpaceOnUse',
+    width: 22, height: 22, patternTransform: 'rotate(45)' });
+  pattern.append(vector('rect', { width: 22, height: 22, 'fill-opacity': .08 }),
+    vector('rect', { width: 5, height: 22, 'fill-opacity': .6 }));
+  defs.append(pattern);
+  image.append(defs);
+  stage.replaceChildren(image, ...siblings);
 }
 function box(a, b) {
   const r = document.createElementNS(svg.namespaceURI, 'rect');
@@ -162,9 +174,15 @@ function render(next, resetText = false) {
   const { issues, active } = draft;
   if (resetText) text.value = issues[active].text;
   const { items, bounds, scope, region } = issues[active].selection;
-  $('editing').textContent = `问题 ${active + 1}`;
-  $('hint').textContent = `正在给问题 ${active + 1} 选东西：点一下加上，再点去掉`;
-  $('scope').textContent = scope || (region ? `区域 ${region.slice(1)}` : '整块板子');
+  $('editing').textContent = '写要求';
+  const number = vector('svg', { viewBox: '0 0 26 26', 'aria-label': '问题 ' + (active+1) });
+  number.append(badge(active+1, colors[active], 13, 13, 12));
+  $('editing').prepend(number);
+  $('editing').onclick = () => select({ type: 'activate', index: active });
+  $('editing').hidden = $('scope').hidden = issues.length > 1;
+  $('removeIssue').onclick = () => select({ type: 'delete', index: active });
+  hint(`问题 ${active + 1} · 点一下加选，再点去掉`);
+  $('scope').textContent = $('scope').title = scope || (region ? `区域 ${region.slice(1)}` : '整块板子');
   $('clear').hidden = !bounds && !issues[active].missing.length;
   $('counts').replaceChildren();
   for (const [kind, label] of Object.entries({ part: '器件', track: '走线', pad: '焊盘', via: '过孔' })) {
@@ -194,7 +212,11 @@ function render(next, resetText = false) {
     return row;
   }));
   $('add').disabled = issues.length >= 10;
-  if (resetText) $('issues').children[active].scrollIntoView({ block: 'nearest' });
+  if (resetText) {
+    const row = $('issues').children[active];
+    $('scroll').scrollTop = row.offsetTop;
+    $('editor').scrollTop = $('editor').scrollHeight;
+  }
   mark(svg, issues, active, svg.getScreenCTM().a);
   updateForm();
 }
@@ -205,7 +227,7 @@ function layerButtons() {
   for (const s of page.layers?.filter(s => s.net !== undefined) || []) {
     const b = button(null, () => chooseLayer(s.id));
     b.className = 'inner'; b.dataset.layer = s.id; b.title = s.title;
-    b.append(element('i'), s.name + ' · ' + s.use);
+    b.append(element('i'), s.name, element('small',s.use));
     bar.insertBefore(b, bar.querySelector('[data-layer="2"]'));
   }
   // 换层下拉只给四层板。
@@ -330,8 +352,10 @@ function updateForm() {
     row.querySelector('small').textContent = missing.length ? row.title : value || '还没写要求';
     if (value.trim() && !missing.length) row.classList.remove('error');
   });
+  $('removeIssue').hidden = draft.issues.length > 1 || ($('clear').hidden && !text.value.length);
+  $('counter').style.visibility = text.value.length ? 'visible' : 'hidden';
   $('counter').textContent = `${text.value.length} / 500`;
-  $('send').textContent = `告诉 AI（${count || 1} 个问题）`;
+  $('send').textContent = count > 1 ? `告诉 AI（${count} 个问题）` : '告诉 AI';
   $('send').disabled = sending || !count;
 }
 for (const s of ['走直一点','少打过孔','离板边远一点','别从这里过','挪近一点']) {
@@ -367,21 +391,15 @@ $('send').onclick = async () => {
     const result = await api('send', { ...session(), png, crops });
     render(result.draft, true);
     if (page.work) { page.done = false; finishState(false); }
-    await refresh(); historyMode(true);
+    await refresh();
   } catch (err) { notice(err.message); }
   finally { sending = false; $('editor').inert = false; updateForm(); }
 };
-const lastMessage = () => $('history').lastElementChild?.scrollIntoView({ block: 'nearest' });
-function historyMode(show) {
-  $('editor').hidden = show;
-  $('history').hidden = !show;
-  $('empty').hidden = !show || !!$('history').childElementCount;
-  $('messages').setAttribute('aria-pressed', show);
-  $('questions').setAttribute('aria-pressed', !show);
-  if (show) lastMessage();
-}
-$('messages').onclick = () => historyMode(true);
-$('questions').onclick = () => historyMode(false);
+$('messages').onclick = () => {
+  selectTab($('chatTab'));
+  $('thread').open = true;
+  $('chatPage').scrollTop = 0;
+};
 $('back').onclick = () => enqueue(async () => location.assign((await api('home', {})).url));
 function card(message) {
   const { id, status, count } = message;
@@ -389,6 +407,7 @@ function card(message) {
   if (message.comment) article.append(element('p', '补充说明：' + message.comment));
   if (message.response) { article.dataset.token = message.response.token; return responseCard(message, article); }
   const img = element('img'); img.src = `image/${id}`; img.alt = '发送的板子和选区';
+  img.tabIndex = 0;
   const row = element('div'); row.className = 'row';
   const state = { request: '已发送', taken: 'AI 已收到', reply: '已回复' }[status];
   row.append(element('span', `${state} · ${count} 个问题`));
@@ -401,11 +420,11 @@ function card(message) {
     enqueue(async () => {
       await exitComparison();
       render(await api('withdraw', { ...session(), id }), true);
-      historyMode(false);
+      text.focus();
       await refresh();
     });
   }));
-  article.append(img, element('p', message.text), row);
+  article.append(img, element('small', '发给 AI 的图'), element('p', message.text), row);
   return article;
 }
 const boardMoved = board => ['version','routesHash','boardHash','groupHash'].some(k => board[k] !== page.board[k]);
@@ -429,19 +448,32 @@ async function refresh() {
     document.body.classList.toggle('away', ai === 'away');
     $('ai').classList.remove('closed');
     $('ai').textContent = ai === 'waiting' ? 'AI 在等你说话' : ai === 'busy' ? `AI 正在改（${Math.floor(sec / 60)} 分 ${sec % 60} 秒）` : 'AI 不在，消息会先存着';
+    document.body.classList.toggle('externalBusy', !live.connected && ai === 'busy');
     paintLive(live);
     paintJury(jury);
+    const waiting = m => !!m.response && !m.decision;
+    const replies = messages.filter(waiting);
+    const count = replies.length;
+    $('thread').hidden = !messages.length;
+    syncTabs(replies);
     const signature = JSON.stringify(messages);
     if (signature === lastHistory) return;
     lastHistory = signature;
-    $('total').textContent = messages.length + messages.filter(m => m.response && !m.decision).length;
-    $('empty').hidden = $('history').hidden || !!messages.length;
-    const active = comparing && [...$('history').children].find(el => el.dataset.token === comparing.token);
-    $('history').replaceChildren(...messages.map(m => active && m.response?.token === comparing.token && !!m.decision === comparing.decided ? active : card(m)));
+    const thread = $('thread'), chat = $('chatPage'), history = $('history');
+    const top = chat.scrollTop;
+    const active = comparing && [...history.children].find(el => el.dataset.token === comparing.token);
+    const ordered = [...messages].sort((a,b) => Number(waiting(b)) - Number(waiting(a)));
+    history.replaceChildren(...ordered.map(m => active && m.response?.token === comparing.token && !!m.decision === comparing.decided ? active : card(m)));
+    $('messages').hidden = !count;
+    $('messages').textContent = count + ' 条 AI 回复等你决定 →';
+    $('total').textContent = count ? count + ' 条待决定' : messages.length;
+    thread.classList.toggle('pending', !!count);
+    if (!chat.hidden) chat.scrollTop = top;
     syncActions();
-    if (!comparing && !$('history').hidden) lastMessage();
   } catch {
     $('ai').classList.add('closed');
+    document.body.classList.remove('turn','working');
+    if ($('passStep')) $('passStep').disabled = true;
     $('ai').textContent = '看板已关闭。双击 wishboard 文件夹里的“打开看板.cmd”，在最近的板子里点它就能接着用。';
   }
 }
@@ -460,10 +492,10 @@ async function loadBoard(updated = false, payload = null) {
   dropSketch();
   if (page && boardMoved(next.board)) stepStamp = undefined; // 确认卡的小图跟着换
   page = next; svg = image; draft = next.draft;
-  $('title').textContent = page.name;
+  $('title').textContent = $('title').title = page.name;
   $('version').textContent = page.board.version;
   $('size').textContent = `${(page.width * 0.0254).toFixed(1)} × ${(page.height * 0.0254).toFixed(1)} mm`;
-  stage.replaceChildren(svg);
+  mountBoard(svg);
   layerButtons();
   if (!updated) fit(); else showView();
   filter(false); render(draft, !updated);

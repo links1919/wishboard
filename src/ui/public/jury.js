@@ -111,16 +111,20 @@ function juryRound(round, connected) {
   return box;
 }
 
-// 意见在右栏靠下，小窗口里看不到，所以在确认卡里也提一句，点了就过去。
+// 意见在单独的分页里，所以在确认卡里也提一句，点了就过去。
 function juryNote() {
-  const box = document.querySelector('#gate .confirmation'), old = $('seeJury'), now = juryNow?.rounds[0];
+  const box = document.querySelector('.confirmation'), old = $('seeJury'), now = juryNow?.rounds[0];
   const left = now && !now.old ? now.items.filter(i => !i.state).length : 0;
   const say = juryNow?.run ? '陪审团正在看，不想等可以直接确认' : left ? '陪审团有 ' + left + ' 条意见，看看再确认 →' : '';
+  if ($('juryTab')) $('juryTab').lastElementChild.textContent = juryNow?.run ? '在看' : left || '';
   if (!box || !say) return old?.remove();
   if (old) { if (old.textContent !== say) old.textContent = say; return; }
-  const see = button(say, () => $('jury').scrollIntoView({ behavior: 'smooth' }));
+  const see = button(say, () => {
+    selectTab($('juryTab'));
+    $('juryPage').scrollTop = 0;
+  });
   see.id = 'seeJury';
-  box.querySelector('b').after(see);
+  box.append(see);
 }
 /** 每次轮询调用。没变化就只走时间，不打断正在改的那句话。 */
 function paintJury(j) {
@@ -129,7 +133,7 @@ function paintJury(j) {
   box.hidden = !j;
   juryNote();
   if (!j) return;
-  // 意见在右栏靠下的位置，看完了说一声。
+  // 意见在单独的分页里，看完了说一声。
   if (was?.run && !j.run && fresh && fresh.id !== was.rounds[0]?.id && fresh.state !== 'stopped')
     notice(fresh.items.length ? '陪审团看完了，有 ' + fresh.items.length + ' 条意见，在右边栏里' : fresh.state === 'done' ? '陪审团看完了，没有看出值得改的' : '陪审团这次没看出结果，可以再点一次');
   const clock = box.querySelector('.clock');
@@ -185,7 +189,11 @@ function initJury() {
   box.id = 'jurySet';
   box.append(element('legend', '陪审团'), field('什么时候看', pick([['auto', '停下等我确认时自动看一遍'], ['hand', '只在我点的时候看']]), 'juryAuto'), more,
     element('p', '另请一个 AI 站在你这边看图，只提意见，不改板。每看一次都是新对话，也消耗你的 AI 额度：实测中等强度看一遍摆放约 10 分钟、100 万 token。看完会写用了多少。'), failed, only);
-  $('access').closest('label').after(box);
+  const config = $('connection').querySelector('.config');
+  if (config) {
+    more.open = true;
+    config.after(box);
+  } else $('access').closest('label').after(box);
   $('settings').addEventListener('close', () => { juryWants = false; });
   stage.addEventListener('pointerdown', e => { if (juryOn && !e.button) juryShow(null); }, true); // 开始在图上选东西，就不再压暗
 }

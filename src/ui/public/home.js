@@ -46,25 +46,100 @@ async function openBoard(id, upload, restart = false, fresh = null, board = null
     location.assign(url);
   } catch (err) { notice(err.message); document.body.inert = false; }
 }
+// 字放在图内，随图居中，缩放后仍为 12px。
+const emptyPreviews = new ResizeObserver(entries => {
+  for (const {target:svg} of entries) {
+    const scale = svg.getScreenCTM()?.a;
+    if (scale > 0) svg.querySelector('.emptyLabel').setAttribute('font-size', 12 / scale);
+  }
+});
+function markEmpty(svg, pcb) {
+  const {x,y,width,height} = svg.viewBox.baseVal;
+  const label = document.createElementNS(svg.namespaceURI, 'text');
+  label.classList.add('emptyLabel');
+  label.setAttribute('x', x + width / 2);
+  label.setAttribute('y', y + height / 2);
+  label.textContent = pcb ? '还没摆器件' : '还没画';
+  svg.append(label);
+  emptyPreviews.observe(svg);
+}
+// 每张图有自己的裁剪区，避免多块尺寸不同的板子引用第一个 SVG 的 id。
+let serial = 0;
+async function thumbnail(box) {
+  const url = box.dataset.src;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw Error();
+    const doc = new DOMParser().parseFromString(await response.text(), 'image/svg+xml');
+    const svg = document.importNode(doc.documentElement, true);
+    if (svg.localName !== 'svg' || !svg.hasAttribute('viewBox')) throw Error();
+    svg.removeAttribute('width');
+    svg.removeAttribute('height');
+    svg.setAttribute('preserveAspectRatio', 'xMinYMax meet');
+    const bounds = svg.querySelector('#board-clip rect');
+    if (bounds) {
+      box.classList.add('pcb');
+      const prefix = 'thumb' + serial++ + '-';
+      for (const node of svg.querySelectorAll('[id]')) node.id = prefix + node.id;
+      for (const node of svg.querySelectorAll('[clip-path],[marker-end]')) {
+        for (const attr of ['clip-path','marker-end']) {
+          const value = node.getAttribute(attr);
+          if (value) node.setAttribute(attr, value.replace('url(#', 'url(#' + prefix));
+        }
+      }
+      // 板框裁剪区已扣除四边的 56 mil 留白和底部另留的说明区。
+      svg.setAttribute('viewBox', ['x','y','width','height'].map(k => bounds.getAttribute(k)).join(' '));
+    } else {
+      svg.classList.add('paper');
+      colorSheet(svg);
+    }
+    if (!svg.querySelector(bounds ? '[data-kind="part"]' : '[data-ref]')) markEmpty(svg, !!bounds);
+    box.replaceChildren(svg);
+  } catch {
+    const img = new Image();
+    img.alt = '';
+    img.src = url;
+    box.replaceChildren(img);
+  }
+}
+const previews = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) if (isIntersecting) {
+    previews.unobserve(target);
+    thumbnail(target);
+  }
+}, {rootMargin:'300px'});
 function card({ id, name, at, pending }) {
-  const el = document.createElement('button');
-  const img = document.createElement('img'); img.src = `thumb/${id}`; img.alt = '';
-  const label = document.createElement('b'); label.textContent = name;
-  el.append(img, label);
+  const item = document.createElement('div'), box = document.createElement('div');
+  const row = document.createElement('div'), open = document.createElement('button');
+  const label = document.createElement('b'), phase = / · (原理图|摆放中|布线中)$/.exec(name);
+  item.className = 'entry';
+  box.className = 'preview';
+  box.dataset.src = 'thumb/' + id;
+  box.setAttribute('aria-hidden','true');
+  previews.observe(box);
+  row.className = 'caption';
+  open.className = 'open';
+  open.onclick = () => openBoard(id);
+  label.textContent = phase ? name.slice(0, phase.index) : name;
+  open.title = name;
+  open.append(label);
+  if (phase) open.append(' ', Object.assign(document.createElement('em'), {textContent:phase[1]}));
+  row.append(open);
+  item.append(box, row);
   if (at) {
     const details = document.createElement('small');
-    const date = new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-    details.textContent = `上次打开 ${date} · ${pending} 条未回复`;
-    el.append(details);
+    const date = new Date(at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+    details.textContent = '上次打开 ' + date;
+    if (pending) details.append(Object.assign(document.createElement('span'), {textContent:' · ' + pending + ' 条在等 AI'}));
+    item.append(details);
+  } else {
+    const restart = document.createElement('button');
+    restart.className = 'restart';
+    restart.textContent = '重新开始'; restart.title = '新建副本，保留旧的板子';
+    restart.onclick = () => openBoard(id, null, true);
+    row.append(restart);
   }
-  el.onclick = () => openBoard(id);
-  if (at) return el;
-  const sample = document.createElement('div'); sample.className = 'sample';
-  const restart = document.createElement('button'); restart.className = 'restart';
-  restart.textContent = '重新开始'; restart.title = '新建副本，保留旧的板子';
-  restart.onclick = () => openBoard(id, null, true);
-  sample.append(el, restart);
-  return sample;
+  return item;
 }
 function upload(f) {
   if (!f || !/\.epro2$/i.test(f.name)) return notice('请选择 .epro2 工程文件');
@@ -77,15 +152,26 @@ $('fresh').onsubmit = e => {
 };
 drop.onclick = () => file.click();
 file.onchange = () => { upload(file.files[0]); file.value = ''; };
-window.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
-window.ondragleave = () => drop.classList.remove('over');
-window.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files[0]); };
+const prompt = drop.querySelector('span'), normal = prompt.textContent;
+function highlight(active) {
+  if (drop.classList.contains('over') === active) return;
+  drop.classList.toggle('over', active);
+  prompt.textContent = active ? '松手就导入' : normal;
+}
+window.ondragover = e => {
+  e.preventDefault();
+  highlight(e.dataTransfer.types.includes('Files'));
+};
+window.ondragleave = e => { if (!e.relatedTarget) highlight(false); };
+window.ondrop = e => { e.preventDefault(); highlight(false); upload(e.dataTransfer.files[0]); };
 window.onpageshow = async () => {
   document.body.inert = false; notice('');
   try {
     const { recent, samples } = await request('list');
+    previews.disconnect();
+    emptyPreviews.disconnect();
     $('recent').replaceChildren(...recent.map(card));
-    if (!recent.length) $('recent').textContent = '还没有板子。打开自己的工程，或者试试下面的示例。';
+    if (!recent.length) $('recent').textContent = '还没有板子。左边写一句话新建，或者打开下面的示例。';
     $('samples').replaceChildren(...samples.map(card));
   } catch (err) { notice(err.message); }
 };

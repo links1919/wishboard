@@ -1,8 +1,73 @@
 'use strict';
 let connection, saidSize=0;
-// 最新的在最上面。平常的话全文显示，超过 12 行的汇报先收起，用按钮展开。
+function stepLabel(tab, status) {
+  tab.title = tab.textContent + ' · ' + status;
+  tab.setAttribute('aria-label',tab.title);
+  tab.dataset.state = status;
+  tab.append(element('small', status), element('i'));
+}
+
+// 各页保留自己的滚动容器。轮询只在状态切换或收到新回复时选页。
+const tabs = [...document.getElementById('tabs').children];
+const tabScroll = new Map();
+let currentTab, lastWorking, waitingTokens = new Set();
+function selectTab(tab) {
+  if (currentTab === tab) return;
+  if (currentTab) tabScroll.set(currentTab, $(currentTab.getAttribute('aria-controls')).scrollTop);
+  currentTab = tab;
+  for (const item of tabs) {
+    const selected = item === tab;
+    item.tabIndex = selected ? 0 : -1;
+    item.setAttribute('aria-selected', selected);
+    const panel = $(item.getAttribute('aria-controls'));
+    panel.hidden = !selected;
+    if (selected) panel.scrollTop = tabScroll.get(item) || 0;
+  }
+  expandReports();
+}
+for (const tab of tabs) tab.onclick = () => selectTab(tab);
+document.getElementById('tabs').onkeydown = e => {
+  if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const visible = tabs.filter(t => !t.hidden);
+  const step = e.key === 'ArrowRight' ? 1 : -1;
+  const tab = visible[(visible.indexOf(currentTab) + step + visible.length) % visible.length];
+  selectTab(tab);
+  tab.focus();
+};
+function updateTabs(preferred) {
+  const checks = $('checkTab'), chat = $('chatTab'), gate = $('gate') || $('checks');
+  checks.hidden = gate.hidden && !document.body.matches('[data-stage=place]:not(.sketching)');
+  const failed = gate.hidden ? $('layoutFailures').childElementCount : gate.dataset.failed;
+  checks.lastElementChild.textContent = failed || (gate.dataset.empty === 'true' ? '' : '✓');
+  checks.classList.toggle('failedChecks', !!failed);
+  $('juryTab').hidden = $('jury').hidden;
+  const hasChat = document.body.classList.contains('working') || !!$('chatPage').querySelector(':scope > :not([hidden])');
+  chat.hidden = !hasChat && (!checks.hidden || !$('juryTab').hidden);
+  $('tabs').hidden = tabs.filter(t => !t.hidden).length < 2;
+  if (preferred && !preferred.hidden) selectTab(preferred);
+  else if (!currentTab || currentTab.hidden) selectTab(tabs.find(t => !t.hidden));
+}
+function syncTabs(replies) {
+  const working = document.body.classList.contains('working');
+  const tokens = new Set(replies.map(m => m.response.token));
+  const incoming = [...tokens].some(token => !waitingTokens.has(token));
+  let preferred;
+  if (incoming || working !== lastWorking) {
+    preferred = incoming || working ? $('chatTab') : $('checkTab');
+  }
+  lastWorking = working;
+  waitingTokens = tokens;
+  $('chatTab').lastElementChild.textContent = replies.length || '';
+  if (incoming) $('thread').open = true;
+  const typing = $('feed').contains(document.activeElement) && document.activeElement.matches('input,textarea,select,[contenteditable]');
+  updateTabs(typing || document.body.classList.contains('comparingBoard') ? null : preferred);
+}
+
+// 最新的在最上面。看板直接显示全文，原理图保留长汇报折叠。
 async function paintSaid(size) {
-  if (!size || size===saidSize || !$('said').open) { $('said').hidden=!size; return; }
+  if (!size || size===saidSize || $('said').open === false) { $('said').hidden=!size; return; }
   saidSize=size;
   const rows=await api('said'), opened=new Set([...$('saidList').querySelectorAll('.full')].map(li=>li.dataset.at));
   $('said').hidden=!rows.length;
@@ -16,7 +81,13 @@ async function paintSaid(size) {
     li.append(element('small',new Date(r.at).toTimeString().slice(0,5)+(r.user?' · 你说':'')+(r.step?' · 第 '+r.step+' 步':r.step===0?' · 原理图':'')+(r.done?' · 做完汇报':'')),text);
     return li;
   }));
+  updateTabs();
+  expandReports();
+}
+function expandReports() {
+  if ($('said').localName !== 'details' || $('chatPage').hidden || !$('said').open) return;
   for (const li of $('saidList').children) {
+    if (li.querySelector('.more')) continue;
     const text=li.querySelector('p'), was=li.classList.contains('full');
     li.classList.remove('full');
     const long=text.scrollHeight>text.clientHeight+2;
@@ -46,12 +117,34 @@ function paintSpent(total) {
 // 告诉用户现在该做什么。
 function paintTip() {
   const tip=$('stepTip'), s=connection;
+  const draft = document.body.classList.contains('sketching');
+  const external = document.body.classList.contains('externalBusy');
+  const working = !!(s?.busy || s?.queued || external);
+  const ready = tip?.dataset.ok === 'true';
+  const turn = ready && !working && !s?.error && !draft;
+  document.body.classList.toggle('working',working && !s?.error);
+  document.body.classList.toggle('turn',turn);
+  document.body.classList.toggle('offline',!s?.connected);
+  $('connectNow').hidden = !!s?.connected || external;
   if (!tip) return;
-  tip.textContent=s?.busy || s?.queued ? 'AI 正在做，你不用动手。做完这里会变绿。'
-    : tip.dataset.ok==='true' ? (/交付/.test($('passStep')?.textContent) ? '看一眼，没问题就点「确认交付」，这块板就完成了。' : '看一眼，没问题就点「确认，继续」，AI 会接着做下一步。')
-    : finalReport ? '终审还有没过的地方，原因在下面。要在嘉立创里改的（比如原理图标签），改好后再让 AI 重跑。'
-    : s?.connected ? 'AI 停下了，这一步还没完成。点「我要改」告诉它怎么继续。'
-    : '点右上角「连接 AI」，它会自动开始。';
+  const pass = $('passStep');
+  if (pass) pass.disabled = working || draft || !!pass.dataset.sending || (!ready && !pass.dataset.errors);
+  let status = ready ? '轮到你确认' : s?.connected ? 'AI 停下了' : '连接后 AI 会自动开始。';
+  if ($('reviseStep')) {
+    confirmationPreview(pass.closest('.confirmation'));
+    $('reviseStep').classList.toggle('primary',!ready && !working);
+    const stopped = !!s?.connected && !s.error && !ready && !working && !draft;
+    tip.closest('.confirmation').classList.toggle('stopped',stopped);
+    const note = $('stepNote');
+    note.textContent = (stopped ? '没过的项在下面，点「我要改」告诉它怎么继续' : note.dataset.normal) + note.dataset.hints;
+  } else if (!ready) status = '';
+  if (draft) status = '回到正式版后再确认。';
+  else if (working || s?.error) status = '';
+  tip.replaceChildren();
+  if (status) tip.append(element('span',status));
+  if (s?.elapsed != null && !working) {
+    tip.append(element('small','用了 '+longTime(s.elapsed)+(s.tokens!=null?' · '+manyTokens(s.tokens):'')));
+  }
 }
 function paintLive(s) {
   // 刚知道 AI 连着时重取一次步骤，第 4 步起才会自动跳到布线页。
@@ -61,22 +154,28 @@ function paintLive(s) {
   paintSpent(s.spent);
   paintTip();
   $('stopAI').hidden=!s.busy && !s.queued;
-  $('activity').hidden=!s.connected;
   $('linkAI').textContent=s.connected?'连接设置':'连接 AI';
-  if (!s.connected) return;
+  $('activity').hidden = false;
+  $('activity').classList.remove('failed');
+  if (!s.connected) {
+    const away = document.body.classList.contains('away');
+    $('activity').textContent = away ? '还没连接 AI，消息会先存着。' : $('ai').textContent;
+    if (away) $('ai').textContent = '未连接 AI';
+    return;
+  }
   document.body.classList.remove('away');
   const name=s.provider==='codex'?'Codex':'Claude Code';
   $('ai').textContent=name+' · '+(s.error?'出错':s.busy?'正在做':'空闲')+(s.queued?' · 排队 '+s.queued:'');
   const time=s.elapsed!=null ? '刚才这段 '+longTime(s.elapsed)+(s.tokens!=null?' · '+manyTokens(s.tokens):''):'';
   $('activity').classList.toggle('failed',!!s.error);
-  $('activity').replaceChildren(element('b',s.busy?'AI 正在做':s.error?'调用出错':time||'已连接，等你说话'),
+  $('activity').replaceChildren(element('b',s.error?'调用出错':s.busy || s.queued?'AI 正在做':time||'已连接，等你说话'),
     element('span',(s.error || s.detail)+(s.quiet<3 ? '' : s.tool ? ' · 这条命令已经跑了 '+s.quiet+' 分钟，布线和试布本来就慢，等它跑完就好。'
       : ' · 已经 '+s.quiet+' 分钟没有新动静。可能在想，也可能网络断了，它会自己重连。不想等就点「停止」，已做的会保留。')));
-  if ($('passStep')) $('passStep').disabled=s.busy || !!s.queued || !!$('passStep').dataset.sending || $('passStep').dataset.blocked==='true';
 }
 function initLive() {
   initJury();
-  $('said').ontoggle=()=>{ if (connection) paintSaid(connection.said).catch(()=>{ saidSize=0; }); };
+  $('connectNow').onclick = () => $('linkAI').click();
+  $('said').ontoggle=()=>{ if (connection) paintSaid(connection.said).then(expandReports).catch(()=>{ saidSize=0; }); };
   const dialog=$('settings');
   $('linkAI').onclick=()=>{
     if (!connection) return;

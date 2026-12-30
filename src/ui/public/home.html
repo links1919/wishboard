@@ -1,21 +1,29 @@
 <!doctype html>
 <html lang="zh-CN"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>WishBoard · 我的板子</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="app.css"><script defer src="home.js"></script>
+  <title>WishBoard · 我的板子</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="app.css"><script defer src="paper.js"></script><script defer src="home.js"></script>
 </head><body class="home">
-<header><img class="logo" src="icon.svg" alt=""><strong>WishBoard</strong><span class="divider"></span>本机看板</header>
+<header><img class="logo" src="icon.svg" alt=""><h1>WishBoard</h1><small>本机看板</small></header>
 <main>
-  <section><h1>我的板子</h1><div class="grid" id="recent"></div></section>
-  <section class="start"><form id="fresh"><h2>画一张新原理图</h2>
-    <input id="freshName" maxlength="60" required placeholder="名称，例如 温湿度小板" aria-label="名称">
-    <textarea id="freshWish" maxlength="1000" required placeholder="想做什么？一句话就行，例如：USB 供电，用 ESP32-C3 读温湿度，屏幕显示" aria-label="需求"></textarea>
-    <button class="primary">新建，让 AI 来画</button>
-  </form>
-  <div><h2>打开嘉立创工程</h2>
-    <button id="drop"><svg viewBox="0 0 20 20"><path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5"/></svg><b>选择 .epro2 文件</b> 或拖到这里 <span>仅在本机导入副本 · 最大 50 MB</span></button>
+  <section class="start">
+    <form id="fresh">
+      <h2>想做一块什么板？</h2>
+      <label>名称<input id="freshName" maxlength="60" required placeholder="例如 温湿度小板"></label>
+      <label>一句话需求<textarea id="freshWish" maxlength="1000" required placeholder="例如 USB 供电，用 ESP32-C3 读温湿度，屏幕显示"></textarea></label>
+      <button class="primary">新建，让 AI 来画</button>
+    </form>
+    <h2>打开嘉立创工程</h2>
+    <button id="drop">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5"/></svg>
+      <span>选择 .epro2 文件，或拖到这里</span>
+      <small>只在本机导入副本，最大 50 MB</small>
+    </button>
     <input hidden id="file" type="file" accept=".epro2">
-  </div></section>
-  <section><h2>示例 <small>打开后使用独立副本</small></h2><div class="grid" id="samples"></div></section>
+  </section>
+  <div class="library">
+    <section><h2>我的板子</h2><div class="grid" id="recent"></div></section>
+    <section><h2>示例 <small>打开后用独立副本</small></h2><div class="grid" id="samples"></div></section>
+  </div>
 </main>
 <div id="notice" role="alert" hidden></div>
 </body></html>
