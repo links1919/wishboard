@@ -1,2 +1,4 @@
 runs/2026-12-12_gpt-6.3-astra_case01-*/** -text whitespace=cr-at-eol
 /test/fixtures/adc-module/*.json text eol=lf
+# 双击入口在 GitHub 的 ZIP 里也要是 CRLF，否则 cmd 读错行，双击就报错
+*.cmd text eol=crlf
