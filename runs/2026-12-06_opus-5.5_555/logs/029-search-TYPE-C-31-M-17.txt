@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --q TYPE-C-31-M-17 --limit 10
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:54:07
 {
   "ok": true,

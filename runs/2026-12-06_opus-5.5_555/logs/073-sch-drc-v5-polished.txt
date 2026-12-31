@@ -1,5 +1,5 @@
-$ node scripts/eda.js sch-drc --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project'
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/eda.js sch-drc --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project'
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-07 02:38:01
 {
   "ok": true,

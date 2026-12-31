@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --q $'USB-C 6P æ¯\215åº§' --limit 10
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:54:37
 {
   "ok": true,

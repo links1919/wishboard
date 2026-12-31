@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --q TLC555 --limit 8
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:34:34
 {
   "ok": true,

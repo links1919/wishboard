@@ -1,5 +1,5 @@
-$ node scripts/netcheck.js --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --design $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/design/design.json'
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/netcheck.js --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project' --design $'<repo>/runs/2026-12-06_fable-5.2_555/design/design.json'
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-07 02:45:18
 schematic: 93 pins / 25 nets / 31 parts
 pcb PCB1: 99 pads

@@ -1,9 +1,9 @@
 {
   "schema": "eprj3-netlist-audit/1",
   "project": {
-    "dir": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project",
+    "dir": "<repo>\\runs\\2026-12-06_fable-5.2_555\\project",
     "name": "LiPo-555-Breathing-LED",
-    "designFile": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\design\\design.json"
+    "designFile": "<repo>\\runs\\2026-12-06_fable-5.2_555\\design\\design.json"
   },
   "spec": {
     "name": "LiPo-555-Breathing-LED",

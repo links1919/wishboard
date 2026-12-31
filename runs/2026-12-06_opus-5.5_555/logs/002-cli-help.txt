@@ -1,5 +1,5 @@
 $ lceda-pro --help
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:33:02
 
 JLCEDA Pro 4.1.126.e878aa07

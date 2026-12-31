@@ -1,7 +1,7 @@
-$ node scripts/build.js --design $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/design/design.json' --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --report $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/reports/build-v1.json'
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/build.js --design $'<repo>/runs/2026-12-06_fable-5.2_555/design/design.json' --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project' --report $'<repo>/runs/2026-12-06_fable-5.2_555/reports/build-v1.json'
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 19:55:41
-created LiPo-555-Breathing-LED at c:\Users\42040\Desktop\text\my text\AIç”»PCBé¡¹ç›®\wishboard\runs\2026-12-06_fable-5.2_555\project
+created LiPo-555-Breathing-LED at <repo>\runs\2026-12-06_fable-5.2_555\project
 schematic: 31 parts in 6 blocks across 1 sheet(s), 141 wire segments, 22 power flags, 0 net ports
 library: placing 31 symbol(s) and updating the PCB from the schematic through the EDA client (headless â€” no window opens)
   client: schematic netlist 31/31 part(s); removed 0 stale footprint(s), moved 31
@@ -42,5 +42,5 @@ drc score 78/100 (0 error(s), 7 warning(s))
 sch drc (client): 0 fatal / 0 error / 1 warn
   sch drc warn ATTRMATCHCODE: C3($1I17), C5($1I22), C7($1I26)
 netcheck: OK â€” schematic â†” PCB netlists match (93 pins)
-LiPo-555-Breathing-LED.eprj3 at c:\Users\42040\Desktop\text\my text\AIç”»PCBé¡¹ç›®\wishboard\runs\2026-12-06_fable-5.2_555\project â€” 31 components, 141 wire segments, lint 82/100, drc 78/100 (routed).
+LiPo-555-Breathing-LED.eprj3 at <repo>\runs\2026-12-06_fable-5.2_555\project â€” 31 components, 141 wire segments, lint 82/100, drc 78/100 (routed).
 # exit: 0  end: 2026-12-06 19:57:54

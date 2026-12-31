@@ -1,5 +1,5 @@
 $ python tools/save_exports.py logs/088-export-manufacturing.txt outputs
-# cwd: /c/Users/42040/Desktop/text/my text/AI画PCB项目/wishboard/runs/2026-12-06_fable-5.2_555
+# cwd: <repo>/runs/2026-12-06_fable-5.2_555
 # start: 2026-12-07 03:06:35
 gerber: Gerber_LiPo-555-Breathing-LED.zip (58948 bytes)
     Gerber_TopLayer.GTL                                 62597

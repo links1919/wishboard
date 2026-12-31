@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --q SK12D07VG4 --limit 8
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:38:54
 {
   "ok": true,

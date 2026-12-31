@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --lcsc C20526
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:35:53
 {
   "ok": true,

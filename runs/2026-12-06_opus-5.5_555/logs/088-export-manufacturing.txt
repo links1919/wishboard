@@ -1,5 +1,5 @@
-$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/export.js' --pcb --timeout 400000
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/eda.js run --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project' --file $'<repo>/runs/2026-12-06_fable-5.2_555/tools/export.js' --pcb --timeout 400000
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-07 02:57:41
 {
   "ok": true,

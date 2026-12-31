@@ -19,7 +19,7 @@
 | 项 | 记录 |
 | --- | --- |
 | 执行模型 | **claude-opus-5-5**（Claude Opus 5.5） |
-| 预定模型与目录名 | 任务原本预定由 Fable 5.2 执行，目录最初命名为 `2026-12-06_fable-5.2_555`，2026-12-07 改为 `2026-12-06_opus-5.5_555`。`logs/`、`reports/`、`review/` 里的路径是运行当时的原始记录，仍是旧名，未作改动。会话记录显示，Fable 5.2 在第一次回复前就停止了：2026-12-07 02:24:04 UTC 提示 “Fable 5.2 now requires usage credits”，没有执行任何命令。用户随后执行 `/model opus`，此后全部设计和命令（logs #001–#094）都由 claude-opus-5-5 完成。会话记录中 778 条助手消息全部来自 claude-opus-5-5。 |
+| 预定模型与目录名 | 任务原本预定由 Fable 5.2 执行，目录最初命名为 `2026-12-06_fable-5.2_555`，2026-12-07 改为 `2026-12-06_opus-5.5_555`。`logs/`、`reports/`、`review/` 里的路径是运行当时的原始记录，仍是旧名，未作改动；2026-12-30 只把其中本机的用户目录和仓库位置换成 `<home>`、`<repo>`，别的没动。会话记录显示，Fable 5.2 在第一次回复前就停止了：2026-12-07 02:24:04 UTC 提示 “Fable 5.2 now requires usage credits”，没有执行任何命令。用户随后执行 `/model opus`，此后全部设计和命令（logs #001–#094）都由 claude-opus-5-5 完成。会话记录中 778 条助手消息全部来自 claude-opus-5-5。 |
 | 中断 | 04:38 UTC 触发 5 小时用量上限，之后接着做；上下文也被压缩续接过几次。产物和日志都在磁盘上，不受影响。 |
 | EDA 客户端 | 嘉立创EDA专业版 `lceda-pro` 4.1.126.e878aa07（build v41.2.1-jlc-sa-win-x64.6），`D:/立创EDA/lceda-pro/lceda-pro.exe`。`doctor`：connected、versionMatch=true；`mode query`：ONLINE（logs #001–#005） |
 | Skill | `easyeda-cli`（~/.claude/skills/easyeda-cli，SKILL.md 未标版本号）；`easyeda-eprj3` **v2.2.11**（package.json）。未修改 skill 代码。 |

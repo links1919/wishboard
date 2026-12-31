@@ -1,5 +1,5 @@
-$ node scripts/eda.js run --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --file $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/tools/probe_merge.js' --args \{\"removeId\":\"18f42545ed03d394\"\,\"line\":\[620\,630\,720\,630\,720\,620\]\,\"hostId\":\"22592bc4cae96f11\"\}
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/eda.js run --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project' --file $'<repo>/runs/2026-12-06_fable-5.2_555/tools/probe_merge.js' --args \{\"removeId\":\"18f42545ed03d394\"\,\"line\":\[620\,630\,720\,630\,720\,620\]\,\"hostId\":\"22592bc4cae96f11\"\}
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-07 02:27:03
 {
   "ok": true,

@@ -1,5 +1,5 @@
-$ node scripts/build.js --design $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/design/design.json' --dir $'c:/Users/42040/Desktop/text/my text/AIç\224»PCBé¡¹ç\233®/wishboard/runs/2026-12-06_fable-5.2_555/project' --geometry
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+$ node scripts/build.js --design $'<repo>/runs/2026-12-06_fable-5.2_555/design/design.json' --dir $'<repo>/runs/2026-12-06_fable-5.2_555/project' --geometry
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:46:46
 {
   "units": {

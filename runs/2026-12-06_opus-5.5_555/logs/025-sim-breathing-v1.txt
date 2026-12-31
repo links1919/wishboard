@@ -1,5 +1,5 @@
 $ node sim_breathing.js
-# cwd: /c/Users/42040/Desktop/text/my text/AI画PCB项目/wishboard/runs/2026-12-06_fable-5.2_555/design
+# cwd: <repo>/runs/2026-12-06_fable-5.2_555/design
 # start: 2026-12-06 18:42:07
 variant	beta	vdd	period_s	ledPeak_mA	ledAvg_mA	icSat_mA	vxMin	vxMax	darkFrac	nearPeakFrac	maxLstarStepPer10ms
 A  RI=33k CI=22u RB=33k	100	3.3	3.12	3.89	1.66	8.84	0.18	1.96	0.33	0.22	0.068

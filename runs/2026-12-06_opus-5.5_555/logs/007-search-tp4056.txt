@@ -1,5 +1,5 @@
 $ node scripts/eda.js search --q TP4056 --limit 10
-# cwd: /c/Users/42040/.claude/skills/easyeda-eprj3
+# cwd: <home>/.claude/skills/easyeda-eprj3
 # start: 2026-12-06 18:33:18
 {
   "ok": true,

@@ -1,6 +1,6 @@
 {
-  "dir": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project",
-  "design": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\design\\design.json",
+  "dir": "<repo>\\runs\\2026-12-06_fable-5.2_555\\project",
+  "design": "<repo>\\runs\\2026-12-06_fable-5.2_555\\design\\design.json",
   "name": "LiPo-555-Breathing-LED",
   "schematic": {
     "parts": 31,
@@ -405,7 +405,7 @@
     "sheets": [
       {
         "sheet": "Schematic1/P1",
-        "file": "c:\\Users\\42040\\Desktop\\text\\my text\\AI画PCB项目\\wishboard\\runs\\2026-12-06_fable-5.2_555\\project\\sch\\Schematic1\\P1.esch2",
+        "file": "<repo>\\runs\\2026-12-06_fable-5.2_555\\project\\sch\\Schematic1\\P1.esch2",
         "findings": [
           {
             "code": "L010",
