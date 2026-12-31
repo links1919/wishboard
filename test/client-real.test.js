@@ -20,7 +20,7 @@ test('真实客户端：L1 设计的第 8 步（构建、几何比较、泪滴�
     t.after(() => { if (process.env.WISH_KEEP_WORK !== '1') fs.rmSync(w, { recursive: true, force: true }); });
     for (const f of ['design.json', 'geometry.json']) fs.copyFileSync(path.join(FIX, f), path.join(w, f));
     t.diagnostic(`工作目录：${w}（命令日志在 logs/；测试结束后删除，WISH_KEEP_WORK=1 保留）`);
-    const client = connect({ logDir: path.join(w, 'logs') });
+    const client = connect({ logDir: path.join(w, 'logs'), full: true });
     if (!client.ok) { t.skip(`跳过：客户端不可用（${client.reason}）`); return; }
     t.diagnostic(`客户端 ${client.version}，官方 Skill ${client.skill.version}`);
     const b = await runBuild({ work: w, client });

@@ -16,6 +16,7 @@ import { suggest, updateNets, choose } from '../src/stages/nets.js';
 import { initial, progress, pass, back, inspect, boardDir } from '../src/stages/progress.js';
 import { stages } from '../src/ui/stages.js';
 import { finish } from '../src/stages/finish.js';
+import { main } from '../src/cli/main.js';
 import { writeReport } from '../src/stages/final-report.js';
 import { stitchVias } from '../src/floorplan/expand.js';
 
@@ -271,7 +272,7 @@ test('终审打地孔保留锁网，未锁地时仍补孔', t => {
   assert.ok(design.pcb.vias.every(v=>v.net==='GND'));
 });
 
-test('断网停在 drc-lite，客户端未开记未跑，不可过关', async t => {
+test('断网停在 drc-lite；客户端不在照样交工程，写明嘉立创检查没做', async t => {
   const {dir,design,tracks} = routed(t);
   design.parts.push({id:'MH1',ic:'安装孔',pins:{}});
   design.pcb.place.MH1 = [450,470,0];
@@ -287,12 +288,21 @@ test('断网停在 drc-lite，客户端未开记未跑，不可过关', async t 
   process.env.WISH_NO_CLIENT = '1';
   t.after(()=>{ if (old===undefined) delete process.env.WISH_NO_CLIENT; else process.env.WISH_NO_CLIENT=old; });
   const absent = finish(dir,{exportProject:delivery.exportProject});
-  assert.equal(absent.ok,false);
-  assert.equal(absent.steps.at(-1).status,'未跑');
-  assert.throws(()=>pass(dir,'作者'),/未跑/);
+  assert.equal(absent.ok,true);
+  assert.match(absent.conclusion,/^工程已导出，嘉立创正式检查没做/);
+  assert.equal(absent.steps.at(-1).status,'没做');
+  assert.match(fs.readFileSync(path.join(dir,'终审报告.md'),'utf8'),/没做的原因：[\s\S]*检查DRC/);
   const {check} = await stages({reviewDir:path.join(dir,'review')},null,{n:5});
-  assert.equal(check.report.conclusion,absent.conclusion);
-  assert.equal(check.ok,false);
+  assert.equal(check.report.unchecked,absent.unchecked);
+  assert.equal(check.ok,true);
+  // 没查过的，哪里都不能写成通过。
+  const io=[];
+  await main(['stage','check','--board',dir],{stdout:s=>io.push(s),stderr:s=>io.push(s)});
+  assert.match(io.join(''),/没做 · 嘉立创正式检查/);
+  pass(dir,'作者');
+  const summary=progress(dir).步骤[4].检查摘要;
+  assert.ok(summary.includes('嘉立创正式检查：没做'));
+  assert.ok(!summary.some(s=>/终审|可以下单/.test(s)));
 });
 
 test('已有 PCB 要核对网表和板框，跳过 2～4，退回不取消跳过；拒绝异常进度', t => {

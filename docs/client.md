@@ -1,7 +1,17 @@
 # 客户端闭环：第 8 步 build、第 10 步 export（任务 04）
 
-第 8、10 步需要嘉立创EDA专业版客户端（`lceda-pro` ≥ 4.1.126）和官方 easyeda-eprj3 Skill。
-其余步骤（第 1～7、9 步）全部离线。本文说明这两步做什么、写哪些文件、怎么判定，以及客户端相关的实测结论。
+流水线的第 8、10 步需要嘉立创EDA专业版客户端（`lceda-pro` ≥ 4.1.126）和官方 easyeda-eprj3 Skill。
+其余步骤（第 1～7、9 步）全部离线。
+
+**用哪份官方 Skill**（两份不混用）：
+
+| 做什么 | 用哪份 |
+|---|---|
+| 看板、画板五步、取器件、导出 `.epro2` | 总是用仓库自带的 `vendor/easyeda-eprj3/`（2.2.11 版里的几个脚本，没有改动，清单见 [NOTICE](../NOTICE)）。用户装没装官方 Skill 都一样，结果不会因人而异 |
+| 十步流水线的第 8、10 步，`wish verify` 的官方检查 | 用户装的完整 Skill，依次找 `~/.claude/skills/`、`~/.codex/skills/`、`~/.agents/skills/` |
+| 设了 `WISH_EPRJ3_DIR` | 两类都用指定的那份；目录里脚本不全时退回上面的规则 |
+
+**怎样找客户端**：环境变量 `LCEDA_PRO_CLI` → `PATH` → 默认安装目录 → Windows 的卸载信息里登记的安装目录。全在线模式连不上，会提示改成半离线。用 `wish doctor` 看找到了没有。本文说明这两步做什么、写哪些文件、怎么判定，以及客户端相关的实测结论。
 
 ## 1. 原则
 
@@ -10,7 +20,7 @@
   `eda.js` 的 `doctor`、`sch-drc`、`screenshot`、`route`、`run`。不调用 `open.js`、`init.js`，不打开有界面的客户端窗口。
   `eda.js` 每条命令自己开、关一个无界面会话。
 - **客户端里运行的脚本是 WishBoard 自己写的**，在 `src/client/scripts/`，经 `eda.js run --file` 执行；
-  思路参考基线 `runs/2026-12-06_opus-5.5_555/tools/`（复制改写），没有复制官方 Skill 或 easyeda-agent 的代码。
+  思路参考基线 `runs/2026-12-06_opus-5.5_555/tools/`（复制改写）。官方 Skill 的文件单独放在 `vendor/`，没有混进来；没有复制 easyeda-agent 的代码。
 - **每条命令都记日志**：`<work>/logs/NNN-<标签>.txt`，目录 `logs/index.md`（见第 3 节）。`wish check` 的提示里写日志编号。
 - **找不到客户端时停下，不报错**：没有官方 Skill、`eda.js doctor` 连不上、版本低于 4.1.126，或设了 `WISH_NO_CLIENT=1`，
   第 8、10 步都打印
@@ -21,7 +31,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `src/client/index.js` | 唯一入口：找官方 Skill、`doctor` 查版本、`plan` / `geometry` / `build` / `run` / `schDrc` / `screenshot` / `autoroute` |
+| `src/client/index.js` | 唯一入口：找官方 Skill 和客户端、`doctor` 查版本和运行模式、`plan` / `geometry` / `build` / `run` / `schDrc` / `screenshot` / `autoroute` |
 | `src/client/runlog.js` | 命令日志（基线 `tools/rl.sh` 的 Node 版） |
 | `src/client/stage.js` | 第 8 步 `runBuild`、第 10 步 `runExport` 的流程；`client` 可换成假客户端（测试用） |
 | `src/client/scripts/pour.js` | 客户端脚本：按 `meta.layout.pours` 铺铜、删除孤岛、统计铜块和飞线 |

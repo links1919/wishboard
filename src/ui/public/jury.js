@@ -115,7 +115,7 @@ function juryRound(round, connected) {
 function juryNote() {
   const box = document.querySelector('.confirmation'), old = $('seeJury'), now = juryNow?.rounds[0];
   const left = now && !now.old ? now.items.filter(i => !i.state).length : 0;
-  const say = juryNow?.run ? '陪审团正在看，不想等可以直接确认' : left ? '陪审团有 ' + left + ' 条意见，看看再确认 →' : '';
+  const say = juryNow?.run ? '陪审团正在看' + ($('passStep') ? '，不想等可以直接确认' : '') : left ? '陪审团有 ' + left + ' 条意见，' + ($('passStep') ? '看看再确认 →' : '点开看 →') : '';
   if ($('juryTab')) $('juryTab').lastElementChild.textContent = juryNow?.run ? '在看' : left || '';
   if (!box || !say) return old?.remove();
   if (old) { if (old.textContent !== say) old.textContent = say; return; }

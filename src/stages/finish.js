@@ -146,8 +146,7 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
       }
       name = '客户端 PCB DRC 和铺铜连通';
       const check = verify(work,design,geometry,base ? out : undefined,{board});
-      if (check.skipped) return stop([{rule:name,step:5,text:'请打开嘉立创专业版后重跑。'+check.reason}],'未跑',check.reason);
-      const mismatch = check.issues.find(i=>i.rule==='Netlist Error');
+      const mismatch = check.issues?.find(i=>i.rule==='Netlist Error');
       if (base && mismatch) {
         // 客户端按标签原文分网。用交付副本复核，不能沿用导入时的别名推断。
         const {cmp} = importProject(out,{board,netlist:'pcb',allowNetlistDiff:true,labelAlias:'none',powerAlias:'none'});
@@ -156,9 +155,14 @@ export function finish(dir,{exportProject=pcbProject,verify=verifyPcb}={}) {
         if (merged?.length) mismatch.text += ' 关闭别名推断后原理图 '+cmp.stats.schNets+
           ' 网，PCB '+cmp.stats.pcbNets+' 网。PCB 合并了 '+merged.join('、')+'。先核对原理图标签，勿直接应用拆网变更。';
       }
-      if (check.issues.length) return stop(check.issues,'未通过',check.summary);
+      if (check.issues?.length) return stop(check.issues,'未通过',check.summary);
       if (base) sourceBytes(input);
       if (finishInput(dir).signature !== input.signature) throw Error('检查期间板子已变化，请重新终审');
+      if (check.skipped) {
+        // 连不上客户端也把工程交出来，写明这项没做，由用户导入后自己查。
+        steps.push({name,status:'没做',detail:check.reason});
+        return writeReport(dir,input,{steps,advice,issues:[],out,unchecked:check.reason});
+      }
       pass(check.summary);
     } catch (e) {
       return stop([{rule:name,step:draft || !design || !geometry ? 4 : 5,text:e.message}]);

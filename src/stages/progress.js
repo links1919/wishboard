@@ -78,7 +78,7 @@ function analyze({design,geometry,localPower}) {
     get lint() { return hit.lint ??= finishLint({design,geometry,localPower}); },
   };
 }
-function routed(dir,n,add,advise) {
+function routed(dir,n,add,advise,items) {
   const start = 'wish route review start --place <板目录>';
   const board = currentBoard(dir,n===5);
   const {design,geometry,draft} = board;
@@ -93,7 +93,10 @@ function routed(dir,n,add,advise) {
     const {lint,errors} = analyze(input);
     advise([...lintIssues(lint,dir),...moduleAdvice(dir)]);
     add('drc-lite 错误为 0',errors ? [errors+' 处'] : [],cmd);
-    add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
+    if (report?.unchecked) {
+      add('工程已导出',[],cmd);
+      items.push({label:'嘉立创正式检查',ok:true,unchecked:true,detail:'没做，'+report.unchecked,command:cmd});
+    } else add('终审通过',report?.ok ? [] : [report?.conclusion || '终审未跑或已过期'],cmd);
     return {report};
   }
   add('已有复查版本',ready ? [] : missing,start);
@@ -129,7 +132,7 @@ export function inspect(dir,n) {
     const board = p.已有PCB ? b?.board : b;
     add('有板框',board?.width > 0 && board.height > 0 ? [] : ['缺少有效板框'],'补板框后 wish stage check --board <板目录>');
   } else if (n <= 3) plan = placement(dir,n,add,advise);
-  else routing = routed(dir,n,add,advise);
+  else routing = routed(dir,n,add,advise,items);
   const pins = n>1 ? swapped(dir) : [];
   if (pins.length) advise([{rule:'换过引脚',text:pins.length+' 个，程序要按 sch/换脚对照.md 写：'+pins.slice(0,6).map(r=>r.name+' 接 '+(r.to ?? '空')).join('、')+(pins.length>6 ? ' 等' : '')}]);
   return { n, name:names[n-1], items, plan, ...routing, ok:items.every(item => item.ok) };
@@ -140,7 +143,7 @@ export function pass(dir,who,expected) {
     if (step.状态 !== '进行中' || (expected !== undefined && n !== expected)) throw Error('步骤已变化或已完成，请刷新');
     const check = inspect(dir,n);
     if (!check.ok) throw Error('不能过关：'+check.items.filter(x => !x.ok).map(x => x.label+'：'+x.detail).join('；'));
-    Object.assign(step,{ 状态:'已过关', 过关时间:new Date().toISOString(), 确认人:who, 检查摘要:check.items.map(x => x.label+(x.advice?'：建议 '+x.detail:'：通过')) });
+    Object.assign(step,{ 状态:'已过关', 过关时间:new Date().toISOString(), 确认人:who, 检查摘要:check.items.map(x => x.label+(x.advice?'：建议 '+x.detail:x.unchecked?'：没做':'：通过')) });
     const next = p.步骤.findIndex(s => s.状态 === '未开始');
     if (next >= 0) { p.当前 = next+1; p.步骤[next].状态 = '进行中'; }
     save(file(dir),p);

@@ -454,5 +454,9 @@ async function init() {
   await load(sch.current);
   await refresh();
   setInterval(refresh, 1200);
+  if (location.hash === '#draw') {
+    history.replaceState(null, '', location.pathname); // 刷新页面不再开工
+    await startDrawing();
+  }
 }
 if (document.body.classList.contains('sch')) init().catch(e => { $('title').textContent = '无法打开原理图'; notice(e.message); });

@@ -99,6 +99,44 @@ function expandReports() {
     li.append(more);
   }
 }
+// 连接窗口里的自查结果：AI 装没装、登没登录，嘉立创EDA 能不能用。
+const checked={};
+function paintReady() {
+  const lines=[], line=(state,text,item)=>{
+    const li=element('li',text);
+    li.dataset.state=state;
+    if (item?.url) {
+      const a=element('a',item.id==='client' ? '去下载' : '去安装');
+      a.href=item.url; a.target='_blank'; a.rel='noreferrer';
+      li.append(' ',a);
+    }
+    lines.push(li);
+  };
+  const ai=checked.ai?.find(i=>i.id===$('provider').value), eda=checked.client?.[0];
+  if (checked.error) line('bad',checked.error);
+  if (ai && $('executable').value) line('ok','用你填的程序路径');
+  else if (ai) line(ai.ok ? 'ok' : 'bad',ai.text+(ai.ok ? '' : ai.url ? '，装好登录后点「重新检查」' : '，再点「重新检查」'),ai);
+  else if (!checked.error) line('wait','正在看 AI 装好没有…');
+  if (eda) line(eda.ok ? 'ok' : 'warn',eda.text+(eda.ok ? '' : '，'+eda.lost+(eda.url ? '' : '。'+eda.fix)),eda);
+  else if (!checked.error) line('wait','正在看嘉立创EDA…');
+  if (!ai?.ok && ai || eda && !eda.ok || checked.error) {
+    const again=button('重新检查',()=>checkReady());
+    again.type='button';
+    lines.at(-1).append(' ',again);
+  }
+  $('ready').replaceChildren(...lines);
+}
+async function checkReady(pick) {
+  delete checked.ai; delete checked.client; delete checked.error;
+  paintReady();
+  await Promise.all(['ai','client'].map(async part=>{
+    try { checked[part]=(await api('ready/'+part)).items; } catch(e) { checked.error=e.message; }
+    // 没选过就先挑能用的那个。
+    const works=checked.ai?.find(i=>i.ok);
+    if (part==='ai' && pick && works && $('provider').value===pick && !checked.ai.find(i=>i.id===pick)?.ok) $('provider').value=works.id;
+    paintReady();
+  }));
+}
 const longTime=ms=>{ const m=Math.round(ms/60000); return m<1 ? '不到 1 分钟' : m<60 ? m+' 分钟' : Math.floor(m/60)+' 小时'+(m%60 ? ' '+m%60+' 分' : ''); };
 const manyTokens=n=>n<10000 ? n+' token' : (n/10000).toFixed(n<1e6 ? 1 : 0)+' 万 token';
 // 整块板累计用了多少时间和额度，展开看每一段对话。
@@ -155,9 +193,11 @@ function paintLive(s) {
   paintTip();
   $('stopAI').hidden=!s.busy && !s.queued;
   $('linkAI').textContent=s.connected?'连接设置':'连接 AI';
-  $('activity').hidden = false;
-  $('activity').classList.remove('failed');
+  const box=$('activity'), key=JSON.stringify([s.error,s.busy,s.queued,s.elapsed,s.detail,s.quiet,s.tool]);
+  box.hidden = false;
   if (!s.connected) {
+    box.classList.remove('failed');
+    delete box.dataset.key;
     const away = document.body.classList.contains('away');
     $('activity').textContent = away ? '还没连接 AI，消息会先存着。' : $('ai').textContent;
     if (away) $('ai').textContent = '未连接 AI';
@@ -167,36 +207,63 @@ function paintLive(s) {
   const name=s.provider==='codex'?'Codex':'Claude Code';
   $('ai').textContent=name+' · '+(s.error?'出错':s.busy?'正在做':'空闲')+(s.queued?' · 排队 '+s.queued:'');
   const time=s.elapsed!=null ? '刚才这段 '+longTime(s.elapsed)+(s.tokens!=null?' · '+manyTokens(s.tokens):''):'';
-  $('activity').classList.toggle('failed',!!s.error);
-  $('activity').replaceChildren(element('b',s.error?'调用出错':s.busy || s.queued?'AI 正在做':time||'已连接，等你说话'),
+  if (box.dataset.key===key) return; // 没变就不重画，免得正要点的按钮被换掉
+  box.dataset.key=key;
+  box.classList.toggle('failed',!!s.error);
+  box.replaceChildren(element('b',s.error?'调用出错':s.busy || s.queued?'AI 正在做':time||'已连接，等你说话'),
     element('span',(s.error || s.detail)+(s.quiet<3 ? '' : s.tool ? ' · 这条命令已经跑了 '+s.quiet+' 分钟，布线和试布本来就慢，等它跑完就好。'
       : ' · 已经 '+s.quiet+' 分钟没有新动静。可能在想，也可能网络断了，它会自己重连。不想等就点「停止」，已做的会保留。')));
+  if (!s.error) return;
+  const retry=button('重试',async()=>{
+    retry.disabled=true;
+    try { paintLive(await api('live',{action:'again'})); } catch(e) { openSettings(e.message); } finally { retry.disabled=false; }
+  });
+  retry.className='primary';
+  box.append(retry);
+}
+function openSettings(reason='') {
+  if (!connection) return;
+  const old=connection.saved || {}, now=connection.connected ? connection : old;
+  $('paths').textContent=connection.root+'\n'+connection.dir;
+  $('unlink').hidden=!connection.connected;
+  $('provider').value=now.provider || 'codex';
+  for (const id of ['executable','model','effort']) $(id).value=old.provider===$('provider').value && old[id] || '';
+  $('pause').value=now.mode || 'end';
+  $('access').value=now.access || 'full';
+  $('liveError').textContent=reason;
+  fillJury();
+  $('more').open=juryWants;
+  if (!$('settings').open) $('settings').showModal();
+  checkReady(!now.provider && $('provider').value);
+}
+// 新建的板子：用上次选的 AI 直接开工，第一次或连不上就打开连接窗口。
+async function startDrawing() {
+  try {
+    const s=await api('live',{action:'again'});
+    paintLive(s);
+    if (s.first) openSettings();
+  } catch(e) { openSettings(e.message); }
 }
 function initLive() {
   initJury();
   $('connectNow').onclick = () => $('linkAI').click();
   $('said').ontoggle=()=>{ if (connection) paintSaid(connection.said).then(expandReports).catch(()=>{ saidSize=0; }); };
   const dialog=$('settings');
-  $('linkAI').onclick=()=>{
-    if (!connection) return;
-    $('paths').textContent=connection.root+'\n'+connection.dir;
-    $('unlink').hidden=!connection.connected;
-    $('pause').value=connection.mode||'end';
-    $('provider').value=connection.provider||'codex';
-    $('access').value=connection.access||'full';
-    $('liveError').textContent='';
-    fillJury();
-    dialog.showModal();
-  };
-  $('provider').onchange=()=>{ $('model').value=$('executable').value=$('effort').value=''; };
+  $('linkAI').onclick=()=>openSettings();
+  $('provider').onchange=()=>{ $('model').value=$('executable').value=$('effort').value=$('liveError').textContent=''; paintReady(); };
+  $('executable').onchange=paintReady;
   $('cancelAI').onclick=()=>dialog.close();
   async function sendControl(action) {
+    const go=$('connection').querySelector('.primary'), label=go.textContent;
+    go.disabled=true;
+    if (action==='connect') { go.textContent='正在连接…'; $('liveError').textContent=''; }
     try {
       paintLive(await api('live',{action,provider:$('provider').value,executable:$('executable').value.trim(),
         model:$('model').value.trim(),effort:$('effort').value,access:$('access').value,mode:$('pause').value}));
       dialog.close();
       await refresh();
     } catch(e) { if (dialog.open) $('liveError').textContent=e.message; else notice(e.message); }
+    finally { go.disabled=false; go.textContent=label; }
   }
   $('connection').onsubmit=async e=>{
     e.preventDefault();

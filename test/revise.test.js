@@ -9,7 +9,9 @@ import { readZipEntries } from '../src/import/zip.js';
 import { writeZip } from '../src/client/zip.js';
 import { importProject, openProject } from '../src/import/index.js';
 import { exportEpro2 } from '../src/import/export.js';
-import { findSkill } from '../src/verify/official.js';
+import { openChanges, exportBoard } from '../src/ui/changes.js';
+import { current, home } from '../src/ui/library.js';
+import { finish } from '../src/stages/finish.js';
 import { load, read } from '../src/exam/pack.js';
 import { assemble } from '../src/exam/run.js';
 import { baseline } from '../src/exam/placement.js';
@@ -33,8 +35,8 @@ const r9 = rec('COMPONENT','s_r9',{partId:'part1',x:900,y:-100,rotation:0,isMirr
   [['w91',870,'SIG'],['w92',930,'GND']].map(([id,x,net])=>rec('WIRE',id,{})+rec('LINE',id+'l',{lineGroup:id,startX:x,startY:-100,endX:x,endY:-60})+rec('ATTR',id+'n',{parentId:id,key:'NET',value:net})).join('');
 const blank = buildFixture({blank:true});
 
-async function board(t,bytes=blank,size) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wish-revise-'));
+async function board(t,bytes=blank,size,root=os.tmpdir()) {
+  const dir = fs.mkdtempSync(path.join(root,'wish-revise-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   fromSchematic(dir,importProject(bytes).project,'小板');
   fs.writeFileSync(path.join(dir,'original.epro2'),bytes);
@@ -64,7 +66,22 @@ const copper = (d,...nets) => ['tracks','vias'].flatMap(k=>d.pcb[k].filter(t=>ne
 const files = dir => fs.readdirSync(dir,{recursive:true}).filter(f=>fs.statSync(path.join(dir,f)).isFile()).sort()
   .map(f=>[f,fs.readFileSync(path.join(dir,f)).toString('base64')]);
 
-test('换值：摆放、走线、确认都保留，停在第 4 步并带上布线，交付后网表一致', {skip:!!findSkill().notFound}, async t=>{
+test('从原理图做起的板：终审前后都能在看板导出，终审过的给终审那一份', async t=>{
+  const dir = await board(t,blank,undefined,home()), review = path.join(dir,'review');
+  const model = ()=>openChanges(review,current(review));
+  const first = exportBoard(model(),dir);
+  assert.ok(!first.final);
+  assert.ok(importProject(first.bytes).cmp.ok);
+  for (const [verify,ok] of [[()=>({skipped:true,reason:'没装嘉立创EDA'}),true],[()=>({issues:[],summary:'违规 0'}),true],[()=>({issues:[{rule:'间距',text:'太近',step:4}],summary:'违规 1'}),false]]) {
+    const report = finish(dir,{verify}), got = exportBoard(model(),dir);
+    assert.equal(report.ok,ok,report.conclusion);
+    assert.equal(!!got.final,ok);
+    if (ok) assert.deepEqual(got.bytes,fs.readFileSync(report.out));
+    assert.ok(importProject(got.bytes).cmp.ok);
+  }
+});
+
+test('换值：摆放、走线、确认都保留，停在第 4 步并带上布线，交付后网表一致', async t=>{
   const dir = await board(t), rows = get(dir,'placement.json'), old = currentBoard(dir).design;
   setLock(dir,'SIGNAL',true);
   const {report,step,text} = revise(dir,edit(blank,s=>s.replace('"value":"10k"','"value":"22k"')));
@@ -88,7 +105,7 @@ test('换值：摆放、走线、确认都保留，停在第 4 步并带上布�
   assert.ok(importProject(out).cmp.ok);
 });
 
-test('四层板改原理图：层数和内层铺铜不变，写回的工程仍是四层', {skip:!!findSkill().notFound}, async t=>{
+test('四层板改原理图：层数和内层铺铜不变，写回的工程仍是四层', async t=>{
   const dir = await board(t,blank,{layers:4,inner:{16:{net:'VCC',tracks:true}}}), file = get(dir,'板子.json');
   assert.deepEqual([file.层数,file.内层[15].网络,file.内层[16].网络],[4,'GND','VCC']);
   revise(dir,edit(blank,s=>s.replace('"value":"10k"','"value":"22k"')));
@@ -209,7 +226,7 @@ test('出错时原样恢复：坏文件、缺 Unique ID、挪到一半失败', a
   assert.deepEqual(['交接.md','试摆.json','摆放.png'].map(has),[[true,true],[true,true],[false,true]]);
 });
 
-test('已有 PCB 转成五步板：摆放、板框、孔和走线带过来，PCB 清空，丢失内容写进报告', {skip:!!findSkill().notFound}, t=>{
+test('已有 PCB 转成五步板：摆放、板框、孔和走线带过来，PCB 清空，丢失内容写进报告', t=>{
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wish-revise-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const bytes = buildFixture(), r = importProject(bytes);

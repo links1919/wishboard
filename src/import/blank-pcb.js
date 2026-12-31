@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { findSkill } from '../verify/official.js';
+import { bridgeSkill } from '../verify/official.js';
 import { outline } from '../client/pcb-project.js';
 import { writeZip } from '../client/zip.js';
 import { readZipEntries } from './zip.js';
@@ -23,9 +23,7 @@ function instanceAttrs({attrs,devAttrs,page,id,serial}) {
 // wish new 的空板没有 COMPONENT / PAD_NET。先用原库和原理图身份补齐，
 // 再走与已有 PCB 相同的写回、网络匹配和读回校验。
 export function populateBlank(bytes,r,design,dir) {
-  const skill = findSkill();
-  if (skill.notFound) throw Error('初始化空板需要 easyeda-eprj3');
-  const E = createRequire(import.meta.url)(path.join(skill.dir,'scripts/lib/eprj3.js'));
+  const E = createRequire(import.meta.url)(path.join(bridgeSkill().dir,'scripts/lib/eprj3.js'));
   const entries = readZipEntries(bytes,{directories:true});
   const data = entries.find(e=>e.name===r.project.epruName).data();
   const board = r.project.docs.find(d=>d.docType==='BOARD');

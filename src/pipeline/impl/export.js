@@ -10,7 +10,7 @@ export function blocked() {
 }
 
 export async function run(ctx) {
-  const client = ctx.client || connect({ logDir: path.join(ctx.work, 'logs') });
+  const client = ctx.client || connect({ logDir: path.join(ctx.work, 'logs'), full: true });
   const result = await runExport({ work: ctx.work, client });
   if (result.ok) {
     const { replacements, skipped } = sanitizeRun(ctx.work);

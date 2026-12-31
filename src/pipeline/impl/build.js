@@ -10,6 +10,6 @@ export function blocked() {
 }
 
 export async function run(ctx) {
-  const client = ctx.client || connect({ logDir: path.join(ctx.work, 'logs') });
+  const client = ctx.client || connect({ logDir: path.join(ctx.work, 'logs'), full: true });
   return runBuild({ work: ctx.work, client });
 }

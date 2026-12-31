@@ -31,6 +31,7 @@ export function lintIssues(results,dir) {
     text:[r.severity,r.title,rationale.get(r.id),...(r.evidence||[]),r.fix].filter(Boolean).join('，')}]);
 }
 
+export const UNCHECKED = '工程已导出，嘉立创正式检查没做';
 const clean = v => String(v).replace(/[\r\n]+/g,' ').replaceAll('|','｜');
 function locate(issues,design,geometry,offset=0) {
   const pads = design && geometry ? buildContext({design,geometry}).pads : [];
@@ -69,14 +70,15 @@ export function writeReport(dir,board,result) {
   const {design,geometry,version,signature} = board;
   const issues = locate(result.issues,design,geometry);
   const advice = locate(result.advice || [],design,geometry,issues.length);
-  const {steps,out,stop} = result;
+  const {steps,out,stop,unchecked} = result;
   const ok = !stop;
   const conclusion = !ok ? `暂不能下单，停在${stop}（${steps.at(-1).status}），共 ${issues.length} 项`
-    : (board.source ? '可以下单' : '电气检查通过；缺原理图和丝印，不能直接下单') + (advice.length ? `，有 ${advice.length} 条建议先看` : '');
-  const report = {ok,version,signature,conclusion,stop,steps,out,issues,advice};
+    : (unchecked ? UNCHECKED+(board.source ? '' : '；缺原理图和丝印') : board.source ? '可以下单' : '电气检查通过；缺原理图和丝印，不能直接下单') + (advice.length ? `，有 ${advice.length} 条建议先看` : '');
+  const report = {ok,version,signature,conclusion,stop,steps,out,unchecked,issues,advice};
   const lines = ['# 终审报告 · '+version,'','**'+conclusion+'**','',
     ...steps.map(s=>'- '+s.name+' · '+s.status+' · '+clean(s.detail)),''];
   if (out) lines.push('导出工程 `'+out+'`','');
+  if (unchecked) lines.push('没做的原因：'+clean(unchecked)+'。下单前在嘉立创EDA 专业版里导入这个工程，按 Shift+B 重建铺铜，再点 设计 → 检查DRC，要 0 错误、没有剩余飞线。','');
   if (design && geometry) {
     save(path.join(dir,'终审整板.svg'),Buffer.from(boardImage(design,geometry,[...issues,...advice])));
     lines.push('![终审整板](终审整板.svg)','');

@@ -2,23 +2,31 @@
 //
 //   - 本地导入 .epro2 用官方 CLI 的空会话和 invoke。其余调用官方 easyeda-eprj3 Skill 的 build.js 和
 //     eda.js 的 doctor、sch-drc、screenshot、route、run 子命令；不调用 open.js、init.js（任务 04 第 9 节）；
+//   - 画板五步和取器件用仓库自带的几个官方脚本；十步流水线要 build.js，仍用用户装的完整 Skill（full）；
 //   - 客户端里运行的脚本是 WishBoard 自己写的，放在 src/client/scripts/，经 `eda.js run --file` 执行；
 //   - 每条命令都经 runlog 记到工作目录的 logs/（命令行、开始结束时间、退出码、完整输出）；
 //   - 找不到客户端或版本太旧时，给出统一的中文提示 CLIENT_MISSING_TEXT，调用方据此停下，不报错退出。
 //
 // 环境变量：
 //   WISH_NO_CLIENT=1   当作没有客户端（离线回放、测试用）；
-//   WISH_EPRJ3_DIR     官方 Skill 的目录（与 wish verify 相同的查找顺序）。
+//   WISH_EPRJ3_DIR     指定官方 Skill 的目录；
+//   LCEDA_PRO_CLI      指定客户端程序，平时自动找（find.js）。
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { findSkill } from '../verify/official.js';
+import { findSkill, bridgeSkill } from '../verify/official.js';
+import { findClient } from './find.js';
 import { createRunLog, jsonFromOutput } from './runlog.js';
 
 export const MIN_CLIENT_VERSION = '4.1.126';
 export const CLIENT_MISSING_TEXT = `需要嘉立创EDA专业版 ≥ ${MIN_CLIENT_VERSION}。离线部分（第 1～7、9 步）已经完成，可以停在这里。`;
+export const DOWNLOAD_URL = 'https://lceda.cn/page/download';
+export const ONLINE_TEXT = '嘉立创EDA 现在是全在线模式，连不上。点它右上角的齿轮，把运行模式改成半离线';
+export const SILENT_TEXT = '嘉立创EDA 没有回应。把它打开，等开始页出来再试，运行模式要选半离线';
+/** `lceda-pro mode query` 的结果 → online / half / offline；老版本没有这条命令，记 null。 */
+export const modeOf = (j) => ({ ONLINE: 'online', HALF_OFFLINE: 'half', OFFLINE: 'offline' })[j?.value?.mode?.toUpperCase()] ?? null;
 export const SCRIPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scripts');
 
 /** 版本比较：'4.1.126.e878aa07' ≥ '4.1.126'。 */
@@ -51,24 +59,28 @@ export function clientUnavailable(env = process.env, { home = null } = {}) {
 }
 
 /**
- * 打开一个客户端连接（只做检查，不启动任何窗口）：找官方 Skill，运行 `eda.js doctor` 检查版本。
- * @param {{logDir: string, env?: object, runlog?: object}} o
+ * 打开一个客户端连接（只做检查，不启动任何窗口）：找客户端，运行 `eda.js doctor` 检查版本，再看运行模式。
+ * @param {{logDir: string, env?: object, runlog?: object, full?: boolean}} o full：要 build.js，用用户装的完整 Skill
  * @returns {Client | {ok: false, message: string, reason: string}}
  */
-export function connect({ logDir, env = process.env, runlog = null, home = null }) {
+export function connect({ logDir, env = process.env, runlog = null, home = null, full = false }) {
   const log = runlog || createRunLog(logDir);
   if (env.WISH_NO_CLIENT === '1') {
     return { ok: false, reason: 'WISH_NO_CLIENT=1（当作没有客户端）', message: CLIENT_MISSING_TEXT, log };
   }
-  const cs = clientSkill(env, home);
-  if (cs.error) {
-    log.note('client-missing', cs.error);
-    return { ok: false, reason: cs.error, message: CLIENT_MISSING_TEXT, log };
+  const cs = full ? clientSkill(env, home) : { skill: bridgeSkill(env) };
+  const bin = findClient(env), error = cs.error || (bin ? null : `没找到嘉立创EDA 专业版，请到 ${DOWNLOAD_URL} 下载安装`);
+  if (error) {
+    log.note('client-missing', error);
+    return { ok: false, reason: error, message: CLIENT_MISSING_TEXT, log };
   }
+  process.env.LCEDA_PRO_CLI = bin; // 官方脚本和它的子进程按这个找
   const client = makeClient(cs.skill, log);
   const d = client.doctor();
   if (!d.ok) return { ok: false, reason: d.reason, message: CLIENT_MISSING_TEXT, log, doctor: d };
   client.version = d.version;
+  client.mode = modeOf(jsonFromOutput(log.run('mode', bin, ['mode', 'query'], { timeout: 20000 }).stdout));
+  if (client.mode === 'online') return { ok: false, reason: ONLINE_TEXT, message: CLIENT_MISSING_TEXT, log };
   return client;
 }
 
@@ -115,9 +127,11 @@ function makeClient(skill, log) {
     doctor() {
       const r = node('doctor', 'eda.js', ['doctor'], 180000);
       const e = envelope(r);
+      // 没开、正在启动或电脑太忙，都是这几种，和版本无关。
+      if (r.timedOut || ['CLI_NOT_CONNECTED', 'CLI_VERSION_UNKNOWN'].includes(e.error?.code)) return { ok: false, reason: SILENT_TEXT, log: r.n };
       if (!e.ok || !e.value) return { ok: false, reason: `eda.js doctor 失败（日志 #${r.n}）：${e.error && (e.error.message || e.error) || '未知原因'}`, log: r.n };
       const v = e.value.rawVersion || e.value.version;
-      if (!e.value.connected) return { ok: false, reason: `客户端没有连上（日志 #${r.n}）`, log: r.n };
+      if (!e.value.connected) return { ok: false, reason: SILENT_TEXT, log: r.n };
       if (!versionAtLeast(e.value.version, MIN_CLIENT_VERSION)) return { ok: false, reason: `客户端版本 ${v} 低于 ${MIN_CLIENT_VERSION}（日志 #${r.n}）`, log: r.n };
       return { ok: true, version: v, log: r.n };
     },

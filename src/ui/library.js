@@ -20,13 +20,26 @@ export const uploadLimit = 50 * 1024 ** 2;
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const samples = new Map([['51-ai', '51 核心板（AI 布的）'], ['51-hand', '51 核心板（手画）'], ['555', '555 定时器']]);
 
-export function home() {
-  const dir = path.resolve(process.env.WISHBOARD_HOME || path.join(os.homedir(), 'WishBoard'));
+const inRepo = (dir, repo) => {
+  const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(dir));
+  return !path.isAbsolute(rel) && !rel.startsWith('..' + path.sep) && rel !== '..';
+};
+export function home(repo = root) {
+  const own = process.env.WISHBOARD_HOME;
+  let dir = path.resolve(own || path.join(os.homedir(), 'WishBoard'));
+  // 仓库放在用户目录下时，在 Windows 和 macOS 上正好和它同名，板子另放一处。
+  if (!own && fs.existsSync(dir) && inRepo(dir, repo)) dir += '-data';
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   ensureDir(dir);
-  const rel = path.relative(fs.realpathSync(root), fs.realpathSync(dir));
-  if (!path.isAbsolute(rel) && !rel.startsWith('..' + path.sep) && rel !== '..') throw Error('请将 WISHBOARD_HOME 设在仓库外');
+  if (inRepo(dir, repo)) throw Error('请将 WISHBOARD_HOME 设在仓库外');
   return dir;
+}
+
+// 上次用的 AI，新建板子时直接接着用。
+const choice = () => path.join(home(), 'ai.json');
+export const savedAI = () => read(choice());
+export function saveAI({ provider, executable = '', model = '', effort = '', access = 'full', mode = 'end' }) {
+  save(choice(), { provider, executable, model, effort, access, mode });
 }
 
 function catalog() {
@@ -132,7 +145,7 @@ export function library() {
     if (alias) { recent.find(r => r.id === id).pending += pending; continue; }
     recent.push({ id, name: stage ? `${name} · ${stage}` : name, at, pending });
   }
-  return { recent, samples: Array.from(samples, ([id, name]) => ({ id, name })) };
+  return { ai: savedAI()?.provider, recent, samples: Array.from(samples, ([id, name]) => ({ id, name })) };
 }
 function sample(id) {
   const dir = path.join(root, 'examples', 'boards', id);

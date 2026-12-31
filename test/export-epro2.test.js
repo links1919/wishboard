@@ -13,7 +13,6 @@ import { buildEpro2, exportEpro2 } from '../src/import/export.js';
 import { buildFixture } from './fixtures/import/make-fixture.js';
 import { material } from '../src/exam/pack.js';
 import { frame, baseline } from '../src/exam/placement.js';
-import { findSkill } from '../src/verify/official.js';
 
 const fixture = path.join(TEST_DIR, 'fixtures/import/mini.epro2');
 const base = fs.readFileSync(fixture);
@@ -27,7 +26,7 @@ function editStream(bytes, edit) {
     e.name.endsWith('.epru') ? edit(e.data().toString()) : e.data(), e.utf8]));
 }
 
-test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t=>{
+test('空板从原理图复用器件和封装', t=>{
   const base = buildFixture({blank:true}), src = importProject(base);
   const data = material(src.project,'C',{});
   const out = path.join(temp(t),'copy.epro2');
@@ -41,7 +40,7 @@ test('空板从原理图复用器件和封装', {skip:!!findSkill().notFound}, t
   assert.ok(back.pcb.pours.every(p=>Array.isArray(p.path[0])));
 });
 
-test('空板写回：没起名的线用嘉立创的自动名，阻值容值和通道编号跟着原理图', {skip:!!findSkill().notFound}, t=>{
+test('空板写回：没起名的线用嘉立创的自动名，阻值容值和通道编号跟着原理图', t=>{
   // 换成客户端的 e 编号和占位记录，去掉 SIG 标签，器件库里电阻默认 1k（R1 在图上改成了 10k）。
   const skip = (type,max) => line => `${JSON.stringify({type:'ELE_PLACEHOLDER',ticket:1,id:'skip'+type})}||${JSON.stringify({dataType:type,max})}|\n${line}`;
   const ids = {s_j1:'e21',s_r1:'e22',s_c1:'e23',s_r2:'e24'};

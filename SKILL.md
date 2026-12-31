@@ -1,9 +1,11 @@
 ---
 name: wishboard
-description: 检查、修改嘉立创 EDA 工程，在本机看板上和用户协作摆放与布线，导出新的 .epro2；也可从原理图开始摆放，或用一句话演示硬件设计流水线。
+description: 安装、打开 WishBoard；一句话画嘉立创 EDA 的原理图和 PCB；检查、修改已有工程，在本机看板上和用户协作摆放与布线，导出新的 .epro2。
 ---
 
 # WishBoard 许愿板
+
+**先看用户要什么**：要装、要打开、说打不开或连不上 AI，看 [INSTALL.md](INSTALL.md)，按它做完就停，不要开始画板；缺什么用 `wish doctor` 查。要画板、改板、检查，往下看。
 
 模型负责提出方案，WishBoard 负责检查、记录用户决定、读写嘉立创工程。下文 `wish` 是在仓库根目录执行的 `node bin/wish.js`。
 

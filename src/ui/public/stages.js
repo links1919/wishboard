@@ -56,7 +56,7 @@ function showFinal(gate,report,hasCard) {
     if (s.status === '通过') passed.push(row);
     else gate.append(row);
   }
-  if (report.out) gate.append(element('p','导出工程：'+report.out.split(/[\\/]/).pop()));
+  if (report.out && !downloadButton().length) gate.append(element('p','导出工程：'+report.out.split(/[\\/]/).pop()));
   for (const i of [...report.issues,...(report.advice||[])]) {
     const row = button(i.line,()=>{
       if (!i.at) return fit();
@@ -98,6 +98,15 @@ function showStale() {
   box.showModal();
   return new Promise(()=>{});
 }
+// 拿到工程以后要在嘉立创EDA 里做的事。嘉立创检查没做的，要用户自己查。
+function afterDelivery(unchecked) {
+  const list = element('ol');
+  list.className = 'after';
+  list.append(...['文件 → 导入 → 嘉立创EDA(专业版)','打开 PCB，按 Shift+B 重建铺铜',
+    '设计 → 检查DRC，要 0 错误、没有飞线'+(unchecked ? '（必做）' : ''),'下单 → PCB下单'].map(s => element('li',s)));
+  return list;
+}
+const downloadButton = () => page.status?.exportable && finalReport?.out ? [button('下载 .epro2',e => downloadBoard(e.target))] : [];
 function stageAction(data) { return enqueue(() => showStage(data)); }
 async function showStage({poll,n,action,changes,open} = {}) {
   if (poll && fetchingStep) return;
@@ -161,6 +170,7 @@ async function showStage({poll,n,action,changes,open} = {}) {
   const hasCard = p.当前 === n && p.步骤[n-1].状态 === '进行中' && !(waiting && review);
   const failed = finalReport?.issues.length || check.items.filter(i => !i.ok && !i.advice).length;
   gate.dataset.failed = check.ok ? '' : failed || '未通过';
+  gate.dataset.empty = String(!!finalReport?.unchecked); // 没查过的不打勾
   if (finalReport) showFinal(gate,finalReport,hasCard);
   else for (const item of check.items.filter(i=>!i.advice)) {
     const line = element('div',(item.ok ? '✓ ' : '○ ') + item.label.replace('drc-lite 错误为 0','间距和连接检查没有错误').replace('已有复查版本','已有布线图'));
@@ -218,7 +228,11 @@ async function showStage({poll,n,action,changes,open} = {}) {
     description.id = 'stepNote';
     description.dataset.hints = hints ? ' · '+hints+'\u00a0条建议' : '';
     description.dataset.normal = (check.ok ? note[n] : '未通过的原因见下方检查')+(pins ? ' · 换过 '+parseInt(pins.detail)+' 个引脚，程序要按新的对照表写' : '');
-    box.append(description,next,button('我要改',async()=>{
+    if (finalReport?.unchecked) {
+      description.dataset.normal = '原因见下方。工程可以先拿走，下单前在嘉立创EDA 里自己查一遍';
+      box.append(description,afterDelivery(true),...downloadButton());
+    } else box.append(description,...(finalReport?.ok ? downloadButton() : []));
+    box.append(next,button('我要改',async()=>{
       const changes=await question('这一步要怎么改？',{send:'发给 AI'},true);
       if (changes) { await stageAction({n,action:'revise',changes}); notice('已发送修改要求'); }
     }));
@@ -226,6 +240,12 @@ async function showStage({poll,n,action,changes,open} = {}) {
     $('decision').append(box);
     proposalNote();
     juryNote();
+  }
+  if (n===5 && p.步骤[4].状态==='已过关' && finalReport?.ok) {
+    const box=element('section');
+    box.className='confirmation';
+    box.append(element('b',finalReport.unchecked ? '已交付，嘉立创正式检查没做' : '已交付'),...downloadButton(),element('p','接下来在嘉立创EDA 专业版里：'),afterDelivery(finalReport.unchecked));
+    $('decision').append(box);
   }
   if (p.步骤[n-1].状态==='已过关') title.after(button('退回这一步',()=>stageAction({n,action:'back'})));
   circuit.hidden = n !== 1;

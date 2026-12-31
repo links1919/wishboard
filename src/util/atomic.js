@@ -27,7 +27,13 @@ export function read(file, fallback = null) {
 export function save(file, data) {
   const tmp = `${file}.${randomUUID()}.tmp`;
   fs.writeFileSync(tmp, Buffer.isBuffer(data) ? data : JSON.stringify(data, null, 2), { flag: 'wx', mode: 0o600 });
-  fs.renameSync(tmp, file);
+  // Windows 上别的程序（看板、杀毒软件）正读着这个文件时换不进去，等它读完，最多约两秒。
+  for (let left = 120; ; left--) {
+    try { return fs.renameSync(tmp, file); } catch (e) {
+      if (!left || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { fs.rmSync(tmp, { force: true }); throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 16);
+    }
+  }
 }
 
 // 沿用考场的排他创建、检查 PID 回收中断残锁。等待消息时不持锁。

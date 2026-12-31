@@ -47,7 +47,7 @@ async function execute(name,argv,io) {
     const c = inspect(dir,a.stage === undefined ? undefined : Number(a.stage));
     const tips = c.items.filter(i=>i.advice), brief = i=>i.label+' '+i.detail.replace(/^(must|should|advisory)，/,'').split(/[，。]/)[0].slice(0,40);
     // 建议的全文很长，反复检查时只列标题。
-    io.stdout([`第 ${c.n} 步 ${c.name}`,...(all ? c.items : c.items.filter(i=>!i.advice || ['WL-RTE-001','换过引脚'].includes(i.label))).map(i => i.advice ? (i.label==='WL-RTE-001'?'🔴 ':'')+'建议 · '+i.label+' '+i.detail : `${i.ok ? '通过' : '未通过'} · ${i.label}` + (i.ok ? '' : `：${i.detail}；${i.command}`)),
+    io.stdout([`第 ${c.n} 步 ${c.name}`,...(all ? c.items : c.items.filter(i=>!i.advice || ['WL-RTE-001','换过引脚'].includes(i.label))).map(i => i.advice ? (i.label==='WL-RTE-001'?'🔴 ':'')+'建议 · '+i.label+' '+i.detail : `${i.unchecked ? '没做' : i.ok ? '通过' : '未通过'} · ${i.label}` + (i.unchecked ? `：${i.detail}` : i.ok ? '' : `：${i.detail}；${i.command}`)),
       ...(all || !tips.length ? [] : ['另有 '+tips.length+' 条建议，不影响过关，加 --all 看位置和改法：'+tips.map(brief).join('；')])].join('\n'));
     return c.ok ? 0 : 1;
   } else if (op === 'next') {

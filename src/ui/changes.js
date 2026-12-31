@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { routesHash } from '../route/provenance.js';
@@ -7,6 +8,9 @@ import { buildEpro2 } from '../import/export.js';
 import { ensureDir, plain, read, save, locked } from '../util/atomic.js';
 import { inspect, applyAction } from './pcb.js';
 import { home } from './library.js';
+import { currentReport, finishInput } from '../stages/finish.js';
+import { boardName } from '../stages/current.js';
+import { progress } from '../stages/progress.js';
 
 function originalFile(dir, work) {
   const base = path.dirname(dir), file = path.join(base, 'original.epro2');
@@ -91,11 +95,19 @@ export async function change(dir, model, action) {
   });
 }
 
-export function exportBoard(model) {
+// 终审导出过这一版就给那一份，没有就照终审的写法现做。dir 是五步板的目录，旧目录没有。
+export function exportBoard(model, dir) {
   if (!model.original || !plain(model.original)) throw Error('没有原工程');
   if (model.status.dirty) throw Error('请先保存当前草稿');
   if (model.info.errors.length || model.info.unconnected.length) throw Error('还有错误或未布完，不能导出');
-  const built = buildEpro2(fs.readFileSync(model.original), model.design, model.geometry);
-  built.verify(built.bytes);
-  return built.bytes;
+  const report = dir && currentReport(dir, finishInput(dir));
+  if (report?.ok && plain(report.out)) return { bytes: fs.readFileSync(report.out), final: true };
+  // 从原理图做起的板，原工程里的 PCB 是空的，要先放进器件。
+  const p = dir && progress(dir), temp = p && !p.已有PCB && fs.mkdtempSync(path.join(os.tmpdir(), 'wish-export-'));
+  try {
+    const built = buildEpro2(fs.readFileSync(model.original), model.design, model.geometry, undefined,
+      p ? { preserveSilk: true, blankDir: temp || undefined, board: boardName(dir, p) } : {});
+    built.verify(built.bytes);
+    return { bytes: built.bytes };
+  } finally { if (temp) fs.rmSync(temp, { recursive: true, force: true }); }
 }

@@ -23,8 +23,10 @@ async function control(info, action) {
 
 function launch(ctx) {
   return new Promise((resolve, reject) => {
-    const child = fork(new URL('./daemon.js', import.meta.url), [], { detached: true, stdio: 'ignore', windowsHide: true, execArgv: [] });
-    child.once('error', reject);
+    const fail = e => reject(/^(EPERM|EACCES)$/.test(e.code) ? Error('看板服务被沙箱或安全软件拦住了，没能启动。AI 请申请在沙箱外运行这条命令；也可以请用户双击“打开看板”') : e);
+    let child;
+    try { child = fork(new URL('./daemon.js', import.meta.url), [], { detached: true, stdio: 'ignore', windowsHide: true, execArgv: [] }); } catch (e) { return fail(e); }
+    child.once('error', fail);
     child.once('exit', () => reject(Error('本机服务未能启动')));
     child.once('message', message => {
       child.unref();

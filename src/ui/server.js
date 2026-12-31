@@ -7,7 +7,9 @@ import { Worker } from 'node:worker_threads';
 import { openChanges, change, exportBoard } from './changes.js';
 import { draw } from './pcb.js';
 import { draftFor } from './draft.js';
-import { current, home, library, thumbnail, openBoard, importBoard, newSheet, schCtx, uploadLimit } from './library.js';
+import { AI, loggedIn, program, root } from './ai-process.js';
+import { execFile } from 'node:child_process';
+import { savedAI, saveAI, current, home, library, thumbnail, openBoard, importBoard, newSheet, schCtx, uploadLimit } from './library.js';
 import { startService } from './cli.js';
 import { makePicker, displaySelection } from './selection.js';
 import { assist } from '../assist.js';
@@ -57,6 +59,23 @@ async function jsonBody(req, limit) {
   const body = JSON.parse((await readBody(req, limit)).toString());
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('无效请求');
   return body;
+}
+
+// 查一遍要几秒，放在另一个进程里，看板照常响应。
+const checking = new Map();
+function selfCheck(only) {
+  if (!checking.has(only)) checking.set(only, new Promise((resolve, reject) => execFile(process.execPath, [path.join(root, 'bin/wish.js'), 'doctor', '--json', '--only', only],
+    { windowsHide: true, timeout: 60000, maxBuffer: 1 << 20 }, (e, out) => { try { resolve(JSON.parse(out).items); } catch { reject(Error('没查出来，点「重新检查」再试')); } }))
+    .finally(() => checking.delete(only)));
+  return checking.get(only);
+}
+/** 连 AI：body 是窗口里选的，没有就用上次的。先看登录，没登录就不关窗口，直接说怎么办。 */
+async function connectAI(ai, body, checked) {
+  const { action, ...set } = body.action === 'connect' ? body : savedAI();
+  const tool = program(set);
+  if (checked && await loggedIn(tool) === false) throw Error(AI[tool.provider].login + '，再点一次');
+  ai.control({ ...set, action: 'connect', executable: tool.file });
+  saveAI(set);
 }
 
 function fields(body, names) {
@@ -159,6 +178,12 @@ export async function listen(ctx, { now = Date.now, every = setInterval, runner 
           const body = await jsonBody(req, limit);
           fields(body, ['name', 'wish']);
           target = newSheet(body.name, body.wish);
+        } else if (route === 'ai') {
+          const body = await jsonBody(req, limit), old = savedAI();
+          fields(body, ['provider']);
+          if (!Object.hasOwn(AI, body.provider)) throw Error('未知的 AI');
+          saveAI({ provider: body.provider, access: old?.access, mode: old?.mode });
+          return send(200, {});
         } else if (route === 'open') {
           const body = await jsonBody(req, limit);
           fields(body, ['id', 'restart']);
@@ -166,6 +191,7 @@ export async function listen(ctx, { now = Date.now, every = setInterval, runner 
         } else return deny();
         return send(200, { url: await startService(target) });
       }
+      if (!post && ['ready/ai', 'ready/client'].includes(route)) return send(200, { items: await selfCheck(route.slice(6)), saved: savedAI() });
       if (!post && route === 'said') return send(200, saidLog(ai.status().dir));
       if (!post && sketches && route === 'sketches') return send(200, sketches.list());
       if (!post && sketches && /^sketch\/[1-9]\d{0,6}$/.test(route)) {
@@ -191,9 +217,13 @@ export async function listen(ctx, { now = Date.now, every = setInterval, runner 
         return send(200, { url: await startService(schCtx(boardRoot)) });
       }
       if (route === 'live') {
-        ai.control(body);
-        if (body.action==='connect') {
-          await ai.begin(messages);
+        // again：用上次的选择连上。新建的板直接开工，出错后从断的地方接着做。
+        const again = body.action==='again';
+        if (again && !savedAI()) return send(200, { ...ai.status(), first: true });
+        if (!again && body.action!=='connect') ai.control(body);
+        else {
+          await connectAI(ai, body, !runner);
+          await ai.begin(messages, again);
           // AI 不在时对草稿提的、从陪审团采纳的意见先存着，连上就送。
           for (const r of messages.list()) if (r.status==='request' && (r.board?.sketch || r.board?.jury)) ai.enqueue(messages,r.id);
         }
@@ -313,8 +343,9 @@ export async function listen(ctx, { now = Date.now, every = setInterval, runner 
         } finally { writing = false; }
       }
       if (route === 'export') {
-        const bytes = exportBoard(model.pcb);
-        res.setHeader('Content-Disposition', 'attachment; filename="WishBoard-' + board.version + '.epro2"');
+        const { bytes, final } = exportBoard(model.pcb, boardRoot);
+        const name = (boardRoot ? placeName(boardRoot) : 'WishBoard').replace(/[\\/:*?"<>|]/g, '-') + (final ? '' : '-' + board.version);
+        res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(name + '.epro2'));
         return send(200, bytes, 'application/octet-stream');
       }
       if (route === 'send' && model.pcb.status.dirty) throw Error('请先保存手动修改，再告诉 AI');

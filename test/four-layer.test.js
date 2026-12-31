@@ -21,7 +21,7 @@ import { holeBody, libraryPads } from '../src/client/pcb-project.js';
 import { pourRules } from '../src/route/ground.js';
 import { runDrcLite, connectivity } from '../src/drc-lite/check.js';
 import { flipAngle, placePoint, rotate } from '../src/geom/index.js';
-import { findSkill } from '../src/verify/official.js';
+import { BUNDLED } from '../src/verify/official.js';
 import { buildFixture } from './fixtures/import/make-fixture.js';
 
 const temp = t => {
@@ -88,8 +88,7 @@ test('多板工程只改选中的板，另一块原样保留', t => {
   assert.throws(() => { delete design.meta.wishboard.import.source.board; const x = exportEpro2({ base, design, geometry, out:out + '2' }); if (!x.ok) throw Error(x.error); }, /--board/);
 });
 
-const skill = findSkill(), skip = { skip:!!skill.notFound };
-test('空板写成四层：内层开关、铺铜和内层走线齐全', skip, t => {
+test('空板写成四层：内层开关、铺铜和内层走线齐全', t => {
   const base = buildFixture({ blank:true }), data = material(importProject(base).project, 'C', {});
   const board = { ...frame({}).design.board, ...data.board, 层数:4, 内层:{ 15:{ 网络:'GND', 走线:false }, 16:{ 网络:'VCC', 走线:true } } };
   const ex = frame({ ...data, board }, baseline(data)), out = path.join(temp(t), 'four.epro2');
@@ -102,8 +101,8 @@ test('空板写成四层：内层开关、铺铜和内层走线齐全', skip, t 
   assert.equal(back.pcb.tracks[0].layer, 16);
 });
 
-test('改层数：连号的物理顺序给内层让出位置，改回双层也成立', skip, () => {
-  const E = createRequire(import.meta.url)(path.join(skill.dir, 'scripts/lib/eprj3.js'));
+test('改层数：连号的物理顺序给内层让出位置，改回双层也成立', () => {
+  const E = createRequire(import.meta.url)(path.join(BUNDLED, 'scripts/lib/eprj3.js'));
   const phys = (id, zIndex) => rec('LAYER_PHYS', JSON.stringify(['LAYER_PHYS', id]), { material:null, thickness:1, zIndex });
   const two = [layer(1,true), layer(2,true), layer(15,false), layer(16,false), phys(5,3), phys(1,4), phys(361,5), phys(2,6), phys(6,7)];
   const order = lines => lines.map(E.parseRecord).filter(r => r.head.type === 'LAYER_PHYS').sort((a, b) => a.body.zIndex - b.body.zIndex).map(r => JSON.parse(r.head.id)[1]);

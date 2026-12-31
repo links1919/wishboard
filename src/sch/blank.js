@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { findSkill } from '../verify/official.js';
+import { bridgeSkill } from '../verify/official.js';
 import { writeZip } from '../client/zip.js';
 
 const PART = 'pid8a0e77bacb214e';
@@ -49,7 +49,7 @@ function frameDocs() {
 
 /**
  * @param {{name: string, width?: number, height?: number}} o 板子的宽高单位 mil，默认 70×40 mm
- * @returns {Buffer} .epro2。没装官方 easyeda-eprj3 时不带 PCB，后面开始画板时会补上。
+ * @returns {Buffer} .epro2，带一块空 PCB
  */
 export function blankProject({ name, width = 2756, height = 1575 } = {}) {
   if (typeof name !== 'string' || !name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(name)) throw Error('工程名不能为空，也不能含 \\ / : * ? " < > |');
@@ -64,12 +64,9 @@ export function blankProject({ name, width = 2756, height = 1575 } = {}) {
     docText('SCH_PAGE', page, [['META', 'META', { title: 'P1', schematic: sch, zIndex: 1 }], ['CANVAS', 'CANVAS', { originX: 0, originY: 0 }],
       ['COMPONENT', frame, { groupId: '', locked: false, zIndex: 0, partId: PART, x: 0, y: 0, rotation: 0, isMirror: false, attrs: {} }],
       ...settings.map(([k, v], i) => ['ATTR', `e${i + 2}`, attr(k, v)])]);
-  const skill = findSkill();
-  if (!skill.notFound) {
-    const { buildPcbPreamble } = createRequire(import.meta.url)(path.join(skill.dir, 'scripts/lib/pcb-preamble.js'));
-    text += buildPcbPreamble({ uuid: id('pcb'), title: 'PCB', board, client: '0000000000000000', ms: 1,
-      outline: [0, 0, 'L', width, 0, width, height, 0, height, 0, 0] }).map(l => l.trimEnd()).join('\n') + '\n';
-  }
+  const { buildPcbPreamble } = createRequire(import.meta.url)(path.join(bridgeSkill().dir, 'scripts/lib/pcb-preamble.js'));
+  text += buildPcbPreamble({ uuid: id('pcb'), title: 'PCB', board, client: '0000000000000000', ms: 1,
+    outline: [0, 0, 'L', width, 0, width, height, 0, height, 0, 0] }).map(l => l.trimEnd()).join('\n') + '\n';
   const project = { title: name, cbb_project: false, editorVersion: '4.1.126', introduction: '', description: '', custom_tags: '[]' };
   return writeZip([['project2.json', JSON.stringify(project), true], [`${name}.epru`, text, true]]);
 }

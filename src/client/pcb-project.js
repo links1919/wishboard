@@ -2,7 +2,7 @@
 // 用官方文件夹工程写入器直接生成独立 PCB，客户端检查和交付使用同一工程。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { findSkill } from '../verify/official.js';
+import { bridgeSkill } from '../verify/official.js';
 import { cornerRadiusOf, flipAngle } from '../geom/index.js';
 import { copperLayers } from '../geom/layers.js';
 import { regions } from '../import/rewrite-pcb.js';
@@ -33,9 +33,7 @@ export function holeBody(pad) {
 }
 
 export function pcbProject(dir, design, geometry) {
-  const skill = findSkill();
-  if (skill.notFound) throw Error('导出需要 easyeda-eprj3 文件写入器');
-  const E = createRequire(import.meta.url)(path.join(skill.dir,'scripts/lib/eprj3.js'));
+  const E = createRequire(import.meta.url)(path.join(bridgeSkill().dir,'scripts/lib/eprj3.js'));
   const copper = copperLayers(design);
   const project = E.Project.create(dir,'WishBoard');
   const {file} = project.ensurePcbDocument('PCB1',{outline:outline(design)});

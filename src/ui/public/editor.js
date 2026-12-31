@@ -303,17 +303,20 @@ function editorInit() {
   $('health').onclick = jump;
   $('width').oninput = () => { if (wire) preview(); };
   $('toLayer').onchange = () => { if (wire) hint(wireHint()); };
-  $('export').onclick = () => enqueue(async () => {
-    $('export').disabled = true;
+  $('export').onclick = e => downloadBoard(e.target);
+}
+function downloadBoard(from) {
+  return enqueue(async () => {
+    from.disabled = true;
     try {
       const res = await fetch('export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(session()) });
       if (!res.ok) throw Error((await res.json()).error);
       const a = element('a'); a.href = URL.createObjectURL(await res.blob());
-      a.download = 'WishBoard-' + page.board.version + '.epro2';
+      a.download = decodeURIComponent(res.headers.get('Content-Disposition').split("''")[1]);
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      notice('已生成新工程，在嘉立创 EDA 里打开后，要自己重建一次铺铜');
-    } finally { $('export').disabled = false; }
+      notice('已下载 ' + a.download + (finalReport?.ok ? '' : '，这一版还没做第 5 步的检查') + '。在嘉立创EDA 里导入后按 Shift+B 重建铺铜');
+    } finally { from.disabled = false; }
   });
 }
 

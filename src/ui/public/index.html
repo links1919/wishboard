@@ -15,18 +15,24 @@
 <dialog id="settings">
   <form id="connection">
     <h2>连接本机 AI</h2>
-    <div class="config">
-      <label>使用<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-      <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
-      <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
-      <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
-      <label>暂停确认<select id="pause"><option value="end">一口气画完，交付前停（推荐）</option><option value="key">摆放好也停一次</option><option value="all">每步都停</option></select></label>
-      <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
-      <label title="给 AI 增加按分组代摆小件、自动整理、布局做法、布线规划和自解释提示；不改变检查结论"><span>辅助模式</span><span><input type="checkbox" id="aiArrange"> 弱模型用，强模型不用开</span></label>
-    </div>
-    <p>完全访问：AI 可以在这台电脑上运行命令和读写文件，不再逐条询问，请只用于你信任的工程。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。</p>
-    <p>连接后 AI 会自动开始，一口气做到交付前停下给你确认。中途摆放和走线会实时显示，看着不对随时发话或停止。发消息、点确认都会消耗你的 AI 额度，用了多少看“这块板累计”。每次新开对话，要求和取舍记在板子的 笔记.md 里。工作目录：</p>
-    <small id="paths"></small>
+    <label>用哪个<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+    <ul id="ready" aria-live="polite"></ul>
+    <p>连上后 AI 自动开始，画到交付前停下等你确认。发消息、点确认它就接着做，用的是你自己的 AI 额度。它可以在这台电脑上运行命令和读写文件，请只用于你信任的工程。</p>
+    <details id="more">
+      <summary>更多设置</summary>
+      <div class="panes">
+        <div class="config">
+          <label>程序路径<input id="executable" placeholder="留空自动查找"></label>
+          <label>模型<input id="model" placeholder="沿用 AI 设置"></label>
+          <label>思考强度<select id="effort"><option value="">沿用 AI 设置</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+          <label>暂停确认<select id="pause"><option value="end">一口气画完，交付前停（推荐）</option><option value="key">摆放好也停一次</option><option value="all">每步都停</option></select></label>
+          <label>权限<select id="access"><option value="full">完全访问（推荐）</option><option value="limited">受限</option></select></label>
+          <label title="给 AI 增加按分组代摆小件、自动整理、布局做法、布线规划和自解释提示；不改变检查结论"><span>辅助模式</span><span><input type="checkbox" id="aiArrange"> 弱模型用，强模型不用开</span></label>
+        </div>
+        <p>完全访问：AI 运行命令不再逐条询问。受限：Claude Code 只能运行 WishBoard 命令；Codex 可能无法运行命令，只能回答和挪动单个器件。每次新开对话，要求和取舍记在板子的 笔记.md 里。工作目录：</p>
+        <small id="paths"></small>
+      </div>
+    </details>
     <p id="liveError" role="alert"></p>
     <div class="row"><button type="button" id="unlink">断开连接</button><button type="button" id="cancelAI">取消</button><button class="primary">确认连接</button></div>
   </form>
@@ -72,7 +78,7 @@
         <b>草稿，还没定</b><span id="sketchLabel"></span>
         <button id="sketchToggle">看草稿</button>
       </nav>
-      <div id="download" hidden><button id="export" title="在嘉立创 EDA 里打开后，要自己重建一次铺铜">导出 .epro2</button></div>
+      <div id="download" hidden><button id="export" title="在嘉立创EDA 里导入后，按 Shift+B 重建一次铺铜">导出 .epro2</button></div>
       <button id="finish" hidden>完成</button>
     </div>
     <div id="canvas">

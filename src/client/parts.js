@@ -9,7 +9,7 @@ import { cachedPart, extractParts, normCode, savePart } from '../sch/library.js'
 import { COMMON, commonParts, hits, tokensOf, textOf } from '../sch/common-parts.js';
 
 const SCRIPT = path.join(SCRIPTS_DIR, 'parts.js');
-const noClient = (why) => Error(`用不了嘉立创EDA专业版：装好 ${MIN_CLIENT_VERSION} 或更新版本，打开它（不要用全在线模式），再重跑。原因：${why}`);
+const noClient = (why) => Error(`用不了嘉立创EDA专业版：${why}。要 ${MIN_CLIENT_VERSION} 或更新版本；运行 node bin/wish.js doctor 看差什么，改好再重跑`);
 const NET = '连不上立创器件库，检查网络后重跑';
 
 /** 只为能放器件的最小工程：一个板、一张原理图、一个空图页。 */
@@ -47,6 +47,7 @@ export function clientDriver(env = process.env) {
     try {
       const client = connect({ logDir: path.join(work, 'logs'), env });
       if (!client.ok) throw noClient(client.reason);
+      if (client.mode === 'offline') throw noClient('现在是全离线模式，取不到器件，点客户端右上角的齿轮改成半离线');
       return fn(client, work, drop);
     } finally { drop(work); }
   };

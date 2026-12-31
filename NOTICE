@@ -36,3 +36,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+
+vendor/easyeda-eprj3/ 里带了嘉立创EDA 官方 Skill 的几个文件，用来读写工程、连接客户端：
+
+  easyeda-eprj3-skill，2.2.11 版（标签 v2.2.11）
+  https://github.com/easyeda/easyeda-eprj3-skill
+  MIT License，许可全文见 vendor/easyeda-eprj3/LICENSE
+
+带了这些文件，内容没有修改：
+
+  package.json
+  scripts/eda.js
+  scripts/lib/cli.js
+  scripts/lib/eprj3.js
+  scripts/lib/frame-a4.js
+  scripts/lib/pcb-preamble.js
+
+什么时候用这份、什么时候用用户自己装的，见 docs/client.md。

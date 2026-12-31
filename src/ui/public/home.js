@@ -43,7 +43,7 @@ async function openBoard(id, upload, restart = false, fresh = null, board = null
       notice(''); document.body.inert = false;
       return chooseBoard(upload, boards);
     }
-    location.assign(url);
+    location.assign(url + (fresh ? '#draw' : ''));
   } catch (err) { notice(err.message); document.body.inert = false; }
 }
 // 字放在图内，随图居中，缩放后仍为 12px。
@@ -140,6 +140,20 @@ function card({ id, name, at, pending }) {
   }
   return item;
 }
+// 新建后直接用上次的 AI 开工，所以在按钮下面写明这次用谁，点一下换另一个。
+const makers = { codex: 'Codex', claude: 'Claude Code' };
+function paintWho(provider) {
+  if (!provider) return $('who').textContent = '第一次会先让你选用哪个 AI';
+  const other = Object.keys(makers).find(k => k !== provider), change = document.createElement('button');
+  change.type = 'button';
+  change.textContent = '更改';
+  change.title = '换成 ' + makers[other];
+  change.onclick = async () => {
+    try { await request('ai', { method: 'POST', body: JSON.stringify({ provider: other }), headers: { 'Content-Type': 'application/json' } }); paintWho(other); }
+    catch (err) { notice(err.message); }
+  };
+  $('who').replaceChildren('用 ', Object.assign(document.createElement('b'), { textContent: makers[provider] }), ' · ', change);
+}
 function upload(f) {
   if (!f || !/\.epro2$/i.test(f.name)) return notice('请选择 .epro2 工程文件');
   if (f.size > 50 * 1024 ** 2) return notice('工程文件不能超过 50 MB');
@@ -166,7 +180,8 @@ window.ondrop = e => { e.preventDefault(); highlight(false); upload(e.dataTransf
 window.onpageshow = async () => {
   document.body.inert = false; notice('');
   try {
-    const { recent, samples } = await request('list');
+    const { ai, recent, samples } = await request('list');
+    paintWho(ai);
     previews.disconnect();
     emptyPreviews.disconnect();
     $('recent').replaceChildren(...recent.map(card));

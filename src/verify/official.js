@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { classifyValidateErrors } from './false-positives.js';
 
@@ -44,6 +45,15 @@ export function findSkill(opts = {}) {
     return { dir: c.dir, from: c.from, version };
   }
   return { notFound: true, tried };
+}
+
+// 仓库自带官方 Skill 里写工程、连客户端的那几个脚本（来源见 NOTICE）。画板五步和取器件总用这份，
+// 用户不用另装 Skill；只有设了 WISH_EPRJ3_DIR 才换成指定的那份。十步流水线的 build.js 和官方检查仍要完整的 Skill。
+export const BUNDLED = fileURLToPath(new URL('../../vendor/easyeda-eprj3', import.meta.url));
+export function bridgeSkill(env = process.env) {
+  const own = env.WISH_EPRJ3_DIR && path.resolve(env.WISH_EPRJ3_DIR);
+  const dir = own && ['eda.js', 'lib/eprj3.js', 'lib/cli.js', 'lib/pcb-preamble.js'].every((f) => fs.existsSync(path.join(own, 'scripts', f))) ? own : BUNDLED;
+  return { dir, version: JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || null };
 }
 
 /** --project 可以是工程目录，也可以是其中的 .eprj3 文件。 */

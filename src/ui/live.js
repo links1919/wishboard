@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { alive, lockedSync, read, save } from '../util/atomic.js';
 import { boardDir, progress, inspect } from '../stages/progress.js';
-import { home, placeOf, placeCtx, remember, schCtx } from './library.js';
+import { home, savedAI, placeOf, placeCtx, remember, schCtx } from './library.js';
 import { goOn } from './sch.js';
 import { bytesOf, checkAll, hasBoard, stateOf } from '../sch/workspace.js';
 import { queue, deliverable, boardFlag, userMessage } from './events.js';
@@ -70,7 +70,7 @@ const goals={
   2:'这一步决定布线好坏。先想两三种整体布局：谁和谁连线多就挨着放、朝向顺着引脚，小件一起摆。用 place check 比飞线交叉和长度，用 place try 试布看过孔，几个候选可以一次比。每轮比交叉、过孔、绕线和用户的要求：交叉或过孔还在降就接着改，不是合格就停；都不再降，最多再试一轮就停，交最好的一版。模块预留框重叠只是提醒，不必为它把模块摊开；排针不必贴着板边。',
   3:'小件跟着引脚走，让线能直出。改完再 place try 比一次，过孔和交叉不能变多。',
   4:'先出多版（review start 默认 6 版）挑最好的，再看图亲手理顺：总线并排、电源先过电容、少过孔、少绕远、少长斜线。按 docs/route-review.md 的看图清单逐处改，每轮比过孔、绕线、整齐和用户的要求：过孔还在降就接着改，不是合格就停；不再降，最多再试一轮理顺斜线和拐弯就停，交最好的一版。报错、没接上的地、用户的要求要改完，不算在内。根子在摆放就直说，建议用户退回第 2 步。',
-  5:'终审通过即可。工具或客户端出错时说明原因，别去改板子。'
+  5:'终审通过即可。工具或客户端出错时说明原因，别去改板子。没有客户端时结论是“嘉立创正式检查没做”，照实告诉用户下单前要自己查，不能说成通过。'
 };
 
 // 默认（end）一口气画完，只在交付停。key 在原理图和摆放也停，all 每步都停。
@@ -165,6 +165,7 @@ async function passSheet(dir,text) {
   return '原理图已过关，板子已建好，进入第 1 步 看懂电路';
 }
 
+const resume='上次中断了，请把没做完的接着做完，用户最后的要求在板目录 笔记.md 的末尾。';
 const free='做法你定：可以自己算、自己写脚本、自己布线，也可以用工具，多做几版比一比，选更好的。工具建议可以不听。几处改动攒在一起再查，没改就不用重查；长输出存成文件，挑要紧的看。';
 // 从第 n 步连着做到第 last 步。last 是 2 时停下等用户看摆放，是 5 时停在交付。
 const onward = (n,last,end)=>(n<last ? '每步做好就运行 stage next --board 板目录 --note "这步的取舍，一句话"，用户已授权；检查没过会说明原因。'+(end ? '发现前面做得不好，用 stage back 退回去改。' : '') : '')+
@@ -242,7 +243,7 @@ export function live(ctx,runner=runAI,settled=()=>{}) {
     let said=0;
     try { said=fs.statSync(saidFile(dir)).size; } catch { /* 还没说过话 */ }
     return {connected:!!pid,provider,mode,access,busy,error,detail:seen?.length ? 'AI 已看到 '+seen.length+' 条留言 · '+detail : detail,
-      elapsed,tokens,spent:spent(dir),queued:paused ? 0 : jobs.length,root,dir,said,tool:!!tool,
+      elapsed,tokens,spent:spent(dir),queued:paused ? 0 : jobs.length,root,dir,saved:savedAI(),said,tool:!!tool,
       quiet:busy && at ? Math.floor((Date.now()-at)/60000) : 0};
   }
   function control(body) {
@@ -287,19 +288,21 @@ export function live(ctx,runner=runAI,settled=()=>{}) {
     tick();
   }
   // 第 1 步不用用户开口：连上就让 AI 整理好，用户只审批。
-  async function begin(messages) {
+  async function begin(messages,again) {
     if (ctx.schDir) {
       if (!state().pid || state().busy || state().jobs.length) return;
       const waiting=messages.list().filter(r=>r.status==='request');
       if (!waiting.length && !hasBoard(dir) && !checkAll(bytesOf(dir,stateOf(dir).当前)).parts)
         waiting.push(await messages.notify('用户连接了 AI，请按需求画原理图。',{stage:0}));
+      else if (again && !waiting.length) waiting.push(await messages.notify(resume,{stage:0}));
       for (const row of waiting) enqueue(messages,row.id);
       return;
     }
     if (!state().pid || !boardDir(ctx) || state().busy || state().jobs.length) return;
     const p=progress(dir);
-    if (p.当前!==1 || p.步骤[0].状态!=='进行中' || inspect(dir,1).ok) return;
-    const row=await messages.notify('用户连接了 AI，请从第 1 步开始。',{stage:1});
+    const fresh=p.当前===1 && p.步骤[0].状态==='进行中' && !inspect(dir,1).ok;
+    if (!fresh && !(again && p.步骤[p.当前-1].状态==='进行中')) return;
+    const row=await messages.notify(fresh ? '用户连接了 AI，请从第 1 步开始。' : resume,{stage:p.当前});
     enqueue(messages,row.id);
   }
   async function tick() {

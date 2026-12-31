@@ -481,6 +481,9 @@ aside {
 .turn #now { border-left: 3px solid var(--go); padding-left: 9px; background: var(--go-tint); }
 .working #now { background: var(--raise); }
 #now :is(#stopAI,#connectNow) { float: right; margin-left: 8px; }
+#now:has(.after) { max-height: min(300px,55%); }
+#now .after { width: 100%; list-style: decimal; padding-left: 18px; color: var(--muted); }
+#now .after li { border: 0; padding: 0; line-height: 1.6; }
 #activity { display: grid; gap: 4px; }
 #activity.failed { padding: 4px; margin-bottom: 8px; }
 .workbench #activity.failed ~ #decision .confirmation > :not(#reviseStep),#activity.failed ~ #messages { display: none; }
@@ -679,8 +682,19 @@ dialog.proposal { width: min(1400px,95vw); max-width: none; }
 fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 0; }
 legend { padding: 0 4px; font-weight: 600; }
 #settings { width: min(760px,95vw); padding: 16px 24px; font-size: 13px; }
-#connection { display: grid; gap: 8px 16px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-#connection > :not(.config,#jurySet) { grid-column: 1 / -1; }
+#connection { display: grid; gap: 12px; }
+.panes { display: grid; gap: 8px 16px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.panes > :not(.config,#jurySet) { grid-column: 1 / -1; }
+#ready { list-style: none; padding: 0; display: grid; gap: 6px; }
+#ready li::before { display: inline-block; width: 20px; font-weight: 700; content: '…'; color: var(--muted); }
+#ready [data-state=ok]::before { content: '✓'; color: var(--go); }
+#ready [data-state=bad]::before { content: '✕'; color: var(--error); }
+#ready [data-state=warn]::before { content: '!'; color: var(--warn); }
+#ready [data-state=wait] { color: var(--muted); }
+#ready a { color: var(--link); }
+:is(#ready,#who) button,:is(#ready,#who) button:hover:enabled { border: 0; padding: 0; height: auto; min-height: 24px; background: transparent; color: var(--link); }
+:is(#ready,#who) button:hover { text-decoration: underline; }
+#ready button { margin-left: 4px; }
 #connection label { justify-content: space-between; }
 #connection .config:has(+ #jurySet[hidden]) { grid-column: 1 / -1; }
 #connection .config label { display: grid; grid-template-columns: 1fr 72%; }
@@ -778,6 +792,7 @@ legend { padding: 0 4px; font-weight: 600; }
 #fresh h2 { font-size: 28px; }
 #fresh label { display: grid; grid-template-columns: minmax(0,1fr); }
 #fresh textarea { height: 96px; }
+#who { color: var(--muted); margin-top: -8px; }
 #drop { width: 100%; flex-direction: column; height: auto; padding: 20px 4px; margin-top: 12px; border: 1px dashed var(--field-edge); color: var(--link); }
 #drop.over { border-color: var(--go); background: var(--go-tint); color: var(--go); }
 .library section + section { margin-top: 32px; }
@@ -823,7 +838,7 @@ legend { padding: 0 4px; font-weight: 600; }
   footer { overflow-x: auto; }
 }
 @media (max-width: 700px) {
-  #connection { grid-template-columns: minmax(0,1fr); }
+  .panes { grid-template-columns: minmax(0,1fr); }
   body:is(.workbench,.sch) header { flex-wrap: wrap; height: auto; padding-block: 4px; }
   header h1 { flex: 1; }
   header #five { order: 1; width: 100%; }

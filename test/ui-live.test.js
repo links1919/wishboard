@@ -24,7 +24,7 @@ function fake(js,provider='claude',report=()=>{}) {
     assert.equal(opts.env.WISHBOARD_AI_BOARD,path.resolve(os.tmpdir()));
     assert.ok(!args.join(' ').includes(input));
     assert.ok(args.includes('--model') && args.includes('example'));
-    if (args[0]==='exec') assert.ok(args.includes('--ephemeral') && args.includes('--json') && args.includes('danger-full-access'));
+    if (args[0]==='exec') assert.ok(args.includes('--ephemeral') && args.includes('--skip-git-repo-check') && args.includes('--json') && args.includes('danger-full-access'));
     else assert.ok(args.includes('-p') && args.includes('stream-json') && args.includes('--effort'));
     return spawn(file,['-e',js],opts);
   });
