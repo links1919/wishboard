@@ -91,7 +91,6 @@ async function thumbnail(box) {
       svg.setAttribute('viewBox', ['x','y','width','height'].map(k => bounds.getAttribute(k)).join(' '));
     } else {
       svg.classList.add('paper');
-      colorSheet(svg);
     }
     if (!svg.querySelector(bounds ? '[data-kind="part"]' : '[data-ref]')) markEmpty(svg, !!bounds);
     box.replaceChildren(svg);

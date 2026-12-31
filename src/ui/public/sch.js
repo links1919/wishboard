@@ -161,7 +161,6 @@ async function load(v, keep = false) {
   const [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
   home = { x, y, w, h };
   svg.classList.add('paper');
-  colorSheet(svg);
   // 原始图框可能比按内容生成的纸张大。坐标内移，给放大的字留出上下边距。
   const ticks = svg.querySelectorAll(':scope > text[fill="#888"][x]');
   for (const tick of ticks) {

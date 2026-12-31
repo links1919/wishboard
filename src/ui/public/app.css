@@ -71,14 +71,6 @@
   --issue-8: #dcc3a0;
   --issue-9: #a9b1ff;
   --issue-10: #b9c6ce;
-  --sheet: #10252f;
-  --sheet-edge: var(--board-edge);
-  --sheet-grid: #18323e;
-  --sheet-symbol: #e88f86;
-  --sheet-label: #f2b8b1;
-  --sheet-net: #a9c8ff;
-  --sheet-title: #0d1e27;
-  --sheet-title-edge: #2f4a57;
   --change: #ffb45c;
 }
 /* hidden 始终优先于控件的 flex / grid 布局。 */
@@ -704,37 +696,15 @@ legend { padding: 0 4px; font-weight: 600; }
 #connection .row { margin: 0; border-top: 1px solid var(--line); padding-top: 8px; }
 #notice { position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); max-width: 80vw; overflow-wrap: anywhere; z-index: 4; background: var(--solid); color: var(--ink); padding: 8px 16px; border-radius: 8px; box-shadow: 0 4px 16px #0005; }
 
-/* 原理图和原理图缩略图 */
-@scope (svg.paper) {
-  :not(text)[fill="#fff"] { fill: var(--sheet); }
-  [stroke="#999"],[stroke="#9a6a6a"] { stroke: var(--sheet-edge); }
-  [stroke="#e4e4e4"] { stroke: var(--sheet-grid); }
-  text[fill="#888"] { fill: var(--axis); }
-  text[fill="#888"][x] { font-size: 15px; }
-  [stroke="#8b1a1a"] { stroke: var(--sheet-symbol); }
-  [fill="#8b1a1a"] { fill: var(--sheet-label); }
-  [stroke="#1d4f91"] { stroke: var(--copper-bottom); }
-  [fill="#1d4f91"] { fill: var(--copper-bottom); }
-  text[fill="#0b3d91"] { fill: var(--sheet-net); }
-  text[fill="#0f4c5c"] { fill: var(--pad); }
-  text[fill="#111"] { fill: var(--ink); stroke: none; }
-  text[fill="#333"] { fill: var(--pick); }
-  [stroke="#444"] { stroke: var(--muted); }
-  [stroke="#16a34a"] { stroke: var(--go); }
-  [fill="#16a34a"] { fill: var(--go); }
-  [stroke="#ea580c"] { stroke: var(--change); }
-  [fill="#ea580c"] { fill: var(--change); }
-  [stroke="#dc2626"] { stroke: var(--fault); }
-  [fill="#dc2626"] { fill: var(--fault); }
-  .titleBlock rect { fill: var(--sheet-title); stroke: var(--sheet-title-edge); stroke-dasharray: 6 4; }
-  .titleBlock text { fill: var(--axis); font-size: 15px; }
-}
+/* 原理图和原理图缩略图：白底，用图里自带的嘉立创配色，这里只管叠在图上的东西。 */
+.paper text[x][fill="#888"] { fill: #6b767c; font-size: 15px; pointer-events: none; }
+.titleBlock rect { fill: #f1f4f5; stroke: #c5d0d4; stroke-dasharray: 6 4; }
+.titleBlock text { fill: #6b767c; font-size: 15px; }
 .sch .board { grid-template-columns: minmax(0,1fr); }
 .sch #stage { position: relative; padding: 8px; }
-.paper text[x][fill="#888"] { pointer-events: none; }
 #stage [data-ref],#stage [data-net] { cursor: pointer; }
-.sch #stage [data-net].chosen :is(line,polyline) { stroke: var(--pick); stroke-width: 3.4; }
-.picks rect,.lasso { fill: var(--pick); fill-opacity: .06; stroke: var(--pick); stroke-width: 2; }
+.sch #stage [data-net].chosen :is(line,polyline) { stroke: #00a383; stroke-width: 3.4; }
+.picks rect,.lasso { fill: #00a383; fill-opacity: .1; stroke: #00856c; stroke-width: 2; }
 .lasso { stroke-dasharray: 6 3; }
 .blankNote {
   position: absolute;
@@ -745,13 +715,21 @@ legend { padding: 0 4px; font-weight: 600; }
   max-height: 54%;
   overflow: auto;
   overflow-wrap: anywhere;
+  padding: 16px;
+  border-radius: 8px;
+  background: #fff;
+  color: #1c262b;
 }
 .blankNote b { font-size: 20px; }
 .blankNote p { margin-top: 8px; }
-.blankNote p:last-child,.emptyChat { color: var(--muted); }
+.blankNote p:last-child { color: #5b6970; }
+.emptyChat { color: var(--muted); }
 .sch #layers,#legend { display: flex; align-items: center; gap: 4px; }
 #legend { font-size: 12px; color: var(--muted); }
 #legend i { width: 8px; height: 8px; margin-left: 4px; background: currentColor; }
+#legend .new { color: #16a34a; }
+#legend .mod { color: #ea580c; }
+#legend .del { color: #dc2626; }
 .new { color: var(--go); }
 .mod { color: var(--change); }
 .del { color: var(--fault); }
@@ -812,6 +790,8 @@ legend { padding: 0 4px; font-weight: 600; }
 .preview { position: relative; aspect-ratio: 16/10; pointer-events: none; }
 .preview :is(img,svg) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: left bottom; }
 .preview .emptyLabel { fill: var(--axis); text-anchor: middle; dominant-baseline: central; }
+.preview .paper { filter: brightness(.84); }
+.preview .paper .emptyLabel { fill: #5b6970; }
 .preview.pcb [fill="#334"],.preview .paper text[fill="#888"][x],.preview .paper > line[stroke="#e4e4e4"] { display: none; }
 .preview .paper [stroke] { vector-effect: non-scaling-stroke; stroke-width: 1; }
 .caption { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
